@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 
 type CompanyProfileFormValues = z.infer<typeof companyProfileFormSchema>;
@@ -65,7 +66,7 @@ const REVENUE_MODEL_LABELS: Record<Company["revenueModel"], string> = {
 export default function BusinessIntelligencePage() {
   const { company, loading, error } = useActiveCompany();
   const companyId = company?.id ?? "";
-  const profile = useApi<CompanyProfile | null>(companyId ? () => growthosApi.getCompanyProfile(companyId) : null, "company-profile");
+  const profile = useApi<CompanyProfile | null>(companyId ? () => growthosApi.getCompanyProfile(companyId) : null, `company-profile-${companyId}`);
   const form = useForm<CompanyProfileFormValues>({ resolver: zodResolver(companyProfileFormSchema), mode: "onChange", defaultValues: DEFAULT_VALUES });
   const [saving, setSaving] = useState(false);
   const toast = useToast();
@@ -142,13 +143,12 @@ export default function BusinessIntelligencePage() {
       ) : (
         <form onSubmit={form.handleSubmit(onSave)} className="space-y-6">
           <Card>
-            <CardHeader><CardTitle>Company overview</CardTitle><CardDescription>Name, website, business model and industry.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Company overview</CardTitle><CardDescription>Name, website and industry.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input label="Company name" {...form.register("name")} error={form.formState.errors.name?.message} />
                 <Input label="Website" {...form.register("website")} error={form.formState.errors.website?.message} />
               </div>
-              <Select label="Business model" value={form.watch("businessModel")} onChange={(value) => form.setValue("businessModel", value as Company["businessModel"])} options={BUSINESS_MODELS.map((model) => ({ value: model, label: BUSINESS_MODEL_LABELS[model] }))} error={form.formState.errors.businessModel?.message} />
               <Input label="Industry" {...form.register("industry")} />
             </CardContent>
           </Card>
@@ -156,32 +156,33 @@ export default function BusinessIntelligencePage() {
             <CardHeader><CardTitle>Product and service</CardTitle><CardDescription>What the company sells and describes.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <Input label="Main product or service" {...form.register("mainProductOrService")} />
-              <Input label="Company description" {...form.register("companyDescription")} />
+              <Textarea label="Company description" rows={4} {...form.register("companyDescription")} error={form.formState.errors.companyDescription?.message} />
+              <Textarea label="Product description" rows={4} {...form.register("productDescription")} error={form.formState.errors.productDescription?.message} />
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Target audience</CardTitle><CardDescription>Who the company serves.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
-              <Input label="Target audience" {...form.register("targetAudience")} />
+              <Textarea label="Target audience" rows={4} {...form.register("targetAudience")} error={form.formState.errors.targetAudience?.message} />
               <Input label="Primary market" {...form.register("primaryMarket")} />
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Market context</CardTitle><CardDescription>How the market is structured.</CardDescription></CardHeader>
-            <CardContent className="space-y-2">
-              <Input label="Market context" {...form.register("marketContext")} />
+            <CardContent>
+              <Textarea label="Market context" rows={4} {...form.register("marketContext")} error={form.formState.errors.marketContext?.message} />
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Competitor research</CardTitle><CardDescription>Landscape of relevant competitors.</CardDescription></CardHeader>
-            <CardContent className="space-y-2">
-              <Input label="Competitive landscape" {...form.register("competitiveLandscape")} />
+            <CardContent>
+              <Textarea label="Competitive landscape" rows={4} {...form.register("competitiveLandscape")} error={form.formState.errors.competitiveLandscape?.message} />
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Positioning</CardTitle><CardDescription>The business position in the market.</CardDescription></CardHeader>
-            <CardContent className="space-y-2">
-              <Input label="Positioning statement" {...form.register("positioningStatement")} />
+            <CardContent>
+              <Textarea label="Positioning statement" rows={4} {...form.register("positioningStatement")} error={form.formState.errors.positioningStatement?.message} />
             </CardContent>
           </Card>
           <Card>
@@ -205,7 +206,7 @@ export default function BusinessIntelligencePage() {
 
 function IntelligenceOverview({ companyId }: { companyId: string }) {
   const [refreshKey, setRefreshKey] = useState(0);
-  const profile = useApi<IntelligenceProfile | null>(() => growthosApi.getIntelligenceProfile(companyId), `bi-intelligence-${refreshKey}`);
+  const profile = useApi<IntelligenceProfile | null>(() => growthosApi.getIntelligenceProfile(companyId), `bi-intelligence-${companyId}-${refreshKey}`);
   const [generating, setGenerating] = useState(false);
   const toast = useToast();
 

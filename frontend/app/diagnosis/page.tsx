@@ -6,6 +6,7 @@ import { Building2, Sparkles } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
+import { trackProductEvent } from "@/lib/analytics";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -63,8 +64,8 @@ export default function DiagnosisPage() {
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
 
-  const objectives = useApi<GrowthObjective[]>(companyId ? () => growthosApi.listGrowthObjectives(companyId) : null, "company-objectives");
-  const findings = useApi<DiagnosticFinding[]>(companyId ? () => growthosApi.listDiagnosticFindings(companyId) : null, `diagnosis-diagnostic-findings-${refreshKey}`);
+  const objectives = useApi<GrowthObjective[]>(companyId ? () => growthosApi.listGrowthObjectives(companyId) : null, `company-objectives-${companyId}`);
+  const findings = useApi<DiagnosticFinding[]>(companyId ? () => growthosApi.listDiagnosticFindings(companyId) : null, `diagnosis-diagnostic-findings-${companyId}-${refreshKey}`);
 
   const counts = useMemo(() => {
     const result: Record<string, number> = {};
@@ -84,6 +85,7 @@ export default function DiagnosisPage() {
     setGenerateError(null);
     try {
       await growthosApi.generateDiagnostics(companyId);
+      trackProductEvent("diagnosis_started", { companyId });
       setRefreshKey((key) => key + 1);
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : "Failed to run diagnostics.");
@@ -159,7 +161,7 @@ export default function DiagnosisPage() {
 }
 
 function DiagnosticsSection({ companyId, findings, refreshKey }: { companyId: string; findings: UseApiResult<DiagnosticFinding[]>; refreshKey: number }) {
-  const runs = useApi<DiagnosticRun[]>(() => growthosApi.listDiagnosticRuns(companyId), `diagnosis-diagnostic-runs-${refreshKey}`);
+  const runs = useApi<DiagnosticRun[]>(() => growthosApi.listDiagnosticRuns(companyId), `diagnosis-diagnostic-runs-${companyId}-${refreshKey}`);
   if (runs.loading) return <Skeleton className="h-24 w-full" />;
   const list = findings.data ?? [];
   return (
@@ -192,7 +194,7 @@ function DiagnosticsSection({ companyId, findings, refreshKey }: { companyId: st
 }
 
 function IntelligenceReportSection({ companyId }: { companyId: string }) {
-  const reports = useApi<IntelligenceReport[]>(() => growthosApi.listIntelligenceReports(companyId), "diagnosis-intelligence-reports");
+  const reports = useApi<IntelligenceReport[]>(() => growthosApi.listIntelligenceReports(companyId), `diagnosis-intelligence-reports-${companyId}`);
   if (reports.loading) return null;
   const report = reports.data?.[0];
   return (

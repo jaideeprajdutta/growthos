@@ -106,6 +106,8 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
   const [learningOpen, setLearningOpen] = useState(false);
   const [deletingResultId, setDeletingResultId] = useState<string | null>(null);
   const [deletingResult, setDeletingResult] = useState(false);
+  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
 
   const refresh = () => setRefreshKey((key) => key + 1);
   const experiment = detail.data?.experiment;
@@ -129,6 +131,21 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
       toast.error(err instanceof Error ? err.message : "The status could not be changed.");
     } finally {
       setStatusBusy(false);
+    }
+  }
+
+  async function deleteTask() {
+    if (!companyId || !deletingTaskId || deletingTask) return;
+    setDeletingTask(true);
+    try {
+      await growthosApi.deleteTask(companyId, experimentId, deletingTaskId);
+      toast.success("Task deleted");
+      setDeletingTaskId(null);
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete the task.");
+    } finally {
+      setDeletingTask(false);
     }
   }
 
@@ -278,7 +295,7 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
                         <TaskActions companyId={companyId} experimentId={experimentId} task={task} onChange={refresh} />
                         <div className="flex gap-1.5">
                           <Button size="sm" variant="ghost" aria-label={`Edit task ${task.title}`} onClick={() => { setEditingTask(task); setTaskDialogOpen(true); }}>Edit</Button>
-                          <Button size="sm" variant="ghost" aria-label={`Delete task ${task.title}`} onClick={() => void growthosApi.deleteTask(companyId, experimentId, task.id).then(refresh).catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Failed to delete the task."))}>
+                          <Button size="sm" variant="ghost" aria-label={`Delete task ${task.title}`} onClick={() => setDeletingTaskId(task.id)}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -427,6 +444,17 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
       {measurementOpen ? <MeasurementFormDialog key={editingResult?.id ?? "new"} open onClose={() => setMeasurementOpen(false)} companyId={companyId} experimentId={experimentId} result={editingResult} onSaved={refresh} /> : null}
       {csvOpen ? <CsvImportDialog open onClose={() => setCsvOpen(false)} companyId={companyId} experimentId={experimentId} onImported={refresh} /> : null}
       {learningOpen ? <LearningFormDialog key={learning?.id ?? "new"} open onClose={() => setLearningOpen(false)} companyId={companyId} experimentId={experimentId} learning={learning} latestResult={latestResult} onSaved={refresh} /> : null}
+      <Dialog
+        open={Boolean(deletingTaskId)}
+        onClose={() => setDeletingTaskId(null)}
+        title="Delete task"
+        description={`Delete “${tasks.find((task) => task.id === deletingTaskId)?.title ?? "this task"}”? This cannot be undone.`}
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDeletingTaskId(null)} disabled={deletingTask}>Cancel</Button>
+          <Button variant="destructive" disabled={deletingTask} onClick={() => void deleteTask()}>{deletingTask ? "Deleting…" : "Delete"}</Button>
+        </div>
+      </Dialog>
       <Dialog open={Boolean(deletingResultId)} onClose={() => setDeletingResultId(null)} title="Delete measurement" description="Remove this recorded measurement from the experiment?">
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setDeletingResultId(null)} disabled={deletingResult}>Cancel</Button>

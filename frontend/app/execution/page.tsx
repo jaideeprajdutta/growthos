@@ -225,7 +225,18 @@ export default function ExecutionPage() {
         description="The manual, approval-gated work that carries approved experiments into the real world."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" aria-label="Add task" disabled={!selectedExperimentId && experiments.length === 0} onClick={() => { setSelectedExperimentId(experiments[0]?.id ?? ""); setTaskDialogOpen(true); }}>
+            <Button
+              variant="secondary"
+              aria-label="Add task"
+              disabled={experiments.length === 0}
+              onClick={() => {
+                // Keep an explicit user choice; only fall back when it is stale or empty.
+                if (!experiments.some((item) => item.id === selectedExperimentId)) {
+                  setSelectedExperimentId(experiments[0]?.id ?? "");
+                }
+                setTaskDialogOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" /> Add task
             </Button>
             <Button aria-label="Record action" onClick={() => { setEditingAction(null); actionForm.reset(ACTION_DEFAULTS); setActionDialogOpen(true); }}>

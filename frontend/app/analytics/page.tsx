@@ -106,7 +106,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>Measurement sources</CardTitle><CardDescription>Every measurement keeps its origin.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Measurement data sources</CardTitle><CardDescription>Recorded measurements grouped by their origin: user-entered, imported, connected source or estimate.</CardDescription></CardHeader>
           <CardContent>
             <CountRows counts={data.outcomesBySource} emptyLabel="No measurements recorded yet." />
           </CardContent>

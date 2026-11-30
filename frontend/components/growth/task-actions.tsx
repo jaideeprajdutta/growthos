@@ -52,19 +52,28 @@ export function TaskActions({ companyId, experimentId, task, onChange }: TaskAct
   }
 
   async function saveNote() {
+    if (busy) return;
     const parsed = taskNoteSchema.safeParse({ note, evidenceIds });
     if (!parsed.success) {
       setNoteError(parsed.error.issues[0]?.message ?? "Add a valid note.");
       return;
     }
     setNoteError(null);
-    await run(
-      () => growthosApi.addTaskNote(companyId, experimentId, task.id, parsed.data),
-      "Note added"
-    );
-    setNote("");
-    setEvidenceIds([]);
-    setNoteOpen(false);
+    setBusy(true);
+    try {
+      await growthosApi.addTaskNote(companyId, experimentId, task.id, parsed.data);
+      toast.success("Note added");
+      setNote("");
+      setEvidenceIds([]);
+      setNoteOpen(false);
+      onChange();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "The note could not be saved.";
+      setNoteError(message);
+      toast.error(message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const canApprove =

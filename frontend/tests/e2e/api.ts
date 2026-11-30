@@ -67,7 +67,7 @@ export async function seedObjective(
   objectiveType: string,
   opts: { isPrimary?: boolean } = {}
 ): Promise<GrowthObjective> {
-  return postJson(request, `/companies/${companyId}/growth-objective`, {
+  return postJson(request, `/companies/${companyId}/growth-objectives`, {
     objectiveType,
     isPrimary: opts.isPrimary ?? true,
   });

@@ -16,7 +16,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import { integrationSchema, INTEGRATION_PROVIDERS } from "@/lib/validation";
+import { integrationSchema, INTEGRATION_PROVIDERS, INTEGRATION_STATUSES } from "@/lib/validation";
 import { formatTimestamp } from "@/lib/utils";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
@@ -45,7 +45,7 @@ const STATUS_LABELS: Record<string, string> = {
   error: "Error",
 };
 
-const ADD_STATUS_OPTIONS = ["configured", "disconnected", "error"].map((status) => ({ value: status, label: STATUS_LABELS[status] ?? status }));
+const STATUS_OPTIONS = INTEGRATION_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] ?? status }));
 
 type IntegrationFormValues = z.infer<typeof integrationSchema>;
 
@@ -54,12 +54,13 @@ const EMPTY_FORM_VALUES: IntegrationFormValues = { provider: "other", status: "c
 export default function IntegrationsPage() {
   const { company: activeCompany, loading, error } = useActiveCompany();
   const companyId = activeCompany?.id ?? "";
-  const { data: integrations, loading: loadingIntegrations } = useApi<Integration[]>(companyId ? () => growthosApi.listIntegrations(companyId) : null, "integrations");
+  const { data: integrations, loading: loadingIntegrations } = useApi<Integration[]>(companyId ? () => growthosApi.listIntegrations(companyId) : null, `integrations-${companyId}`);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Integration | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const toast = useToast();
 
   const form = useForm<IntegrationFormValues>({
@@ -75,9 +76,13 @@ export default function IntegrationsPage() {
       let settings: Record<string, unknown> | undefined;
       if (settingsText) {
         try {
-          settings = JSON.parse(settingsText) as Record<string, unknown>;
+          const parsed: unknown = JSON.parse(settingsText);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not a JSON object");
+          settings = parsed as Record<string, unknown>;
         } catch {
-          toast.error("Settings are not valid JSON.");
+          const message = "Settings must be a valid JSON object, e.g. {}.";
+          setSettingsError(message);
+          toast.error(message);
           return;
         }
       }
@@ -114,11 +119,13 @@ export default function IntegrationsPage() {
   const catalog = integrations ?? [];
   const openAdd = () => {
     setEditing(null);
+    setSettingsError(null);
     setDialogOpen(true);
     form.reset(EMPTY_FORM_VALUES);
   };
   const openEdit = (integration: Integration) => {
     setEditing(integration);
+    setSettingsError(null);
     setDialogOpen(true);
     form.reset({
       provider: integration.provider,
@@ -131,7 +138,7 @@ export default function IntegrationsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Integrations"
-        description="GrowthOS integrations — connection status, configuration and disconnect for the active company."
+        description="A manual catalog of integrations for the active company. This deployment does not connect to third-party accounts or sync their data."
         actions={<Button onClick={openAdd}><Plus className="h-4 w-4" /> Record integration</Button>}
       />
 
@@ -154,13 +161,16 @@ export default function IntegrationsPage() {
       ) : (
         <>
           <Card>
-            <CardHeader><CardTitle>Available for future implementation</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle>Provider catalog</CardTitle>
+              <CardDescription>Manual records only — none of these providers is connected in this deployment.</CardDescription>
+            </CardHeader>
             <CardContent>
               <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
                 {KNOWN_INTEGRATIONS.map((integration) => (
                   <div key={integration.provider} className="flex items-center justify-between rounded-lg border border-line bg-bg px-3 py-2.5">
                     <span className="text-sm font-medium text-fg">{integration.label}</span>
-                    <Badge color="blue">Available</Badge>
+                    <Badge>Not connected</Badge>
                   </div>
                 ))}
               </div>
@@ -202,8 +212,15 @@ export default function IntegrationsPage() {
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} title={editing ? "Edit integration" : "Record an integration"} className="max-w-2xl">
         <div className="space-y-4">
           <Select label="Provider" value={form.watch("provider") ?? "other"} onChange={(value) => form.setValue("provider", value as IntegrationFormValues["provider"])} options={INTEGRATION_PROVIDERS.map((provider) => ({ value: provider, label: PROVIDER_LABELS[provider] ?? provider }))} error={form.formState.errors.provider?.message} />
-          <Select label="Status" value={form.watch("status") ?? "configured"} onChange={(value) => form.setValue("status", value as IntegrationFormValues["status"])} options={ADD_STATUS_OPTIONS} error={form.formState.errors.status?.message} />
-          <Input label="Settings (JSON)" placeholder="E.g. { projectId: 'my-project' }" {...form.register("settings")} />
+          <Select label="Status" value={form.watch("status") ?? "configured"} onChange={(value) => form.setValue("status", value as IntegrationFormValues["status"])} options={STATUS_OPTIONS} error={form.formState.errors.status?.message} />
+          <Input
+            label="Settings (JSON object)"
+            placeholder="{}"
+            hint={'Optional. Enter a JSON object, e.g. {"projectId":"my-project"}.'}
+            {...form.register("settings")}
+            onInput={() => setSettingsError(null)}
+            error={settingsError ?? undefined}
+          />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={submitting}>Cancel</Button>
             <Button onClick={() => void form.handleSubmit((values) => void saveIntegration(values))()} disabled={submitting}>

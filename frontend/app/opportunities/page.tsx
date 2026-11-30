@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus, Sparkles, Trash2, ArrowDownUp } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
-import { growthosApi } from "@/lib/api";
+import { ApiError, growthosApi } from "@/lib/api";
 import { opportunitySchema } from "@/lib/validation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -33,7 +33,11 @@ const OPPORTUNITY_STATUS_LABELS: Record<string, string> = {
   rejected: "Rejected",
   discovered: "Discovered",
   reviewing: "Reviewing",
+  approved: "Approved",
   experimenting: "Experimenting",
+  implemented: "Implemented",
+  archived: "Archived",
+  deferred: "Deferred",
 };
 
 const OPPORTUNITY_STATUS_FILTERS = [
@@ -67,7 +71,7 @@ export default function OpportunitiesPage() {
   const { company: activeCompany, loading: loadingCompany, error: companyError } = useActiveCompany();
   const companyId = activeCompany?.id ?? "";
   const [listKey, setListKey] = useState(0);
-  const { data: opportunities, loading, error } = useApi<Opportunity[]>(companyId ? () => growthosApi.listOpportunities(companyId) : null, `opportunities-${listKey}`);
+  const { data: opportunities, loading, error } = useApi<Opportunity[]>(companyId ? () => growthosApi.listOpportunities(companyId) : null, `opportunities-${companyId}-${listKey}`);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -82,13 +86,16 @@ export default function OpportunitiesPage() {
   const [detail, setDetail] = useState<OpportunityDetail | null>(null);
   const [statusDraft, setStatusDraft] = useState<OpportunityStatus>("proposed");
   const [updating, setUpdating] = useState(false);
-  const evidence = useApi<Evidence[]>(detail ? () => growthosApi.listEvidence(companyId) : null, detail ? `opp-evidence-${detail.opportunity.id}` : "opp-evidence");
+  const [creatingExperimentId, setCreatingExperimentId] = useState<string | null>(null);
+  const [experimentError, setExperimentError] = useState<string | null>(null);
+  const evidence = useApi<Evidence[]>(detail ? () => growthosApi.listEvidence(companyId) : null, detail ? `opp-evidence-${companyId}-${detail.opportunity.id}` : `opp-evidence-${companyId}`);
 
   async function openDetail(opportunityId: string) {
     try {
       const loaded = await growthosApi.getOpportunityDetail(companyId, opportunityId);
       setDetail(loaded);
       setStatusDraft(loaded.opportunity.status);
+      setExperimentError(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load the opportunity.");
     }
@@ -110,13 +117,24 @@ export default function OpportunitiesPage() {
   }
 
   async function createExperimentFor(opportunityId: string) {
+    if (creatingExperimentId) return;
+    setCreatingExperimentId(opportunityId);
+    setExperimentError(null);
     try {
       await growthosApi.createExperimentForOpportunity(companyId, opportunityId);
       toast.success("Experiment created — linked to the opportunity.");
       const reloaded = await growthosApi.getOpportunityDetail(companyId, opportunityId);
       setDetail(reloaded);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create the experiment.");
+      const message = err instanceof ApiError && err.status === 409
+        ? "An experiment already exists for this opportunity."
+        : err instanceof Error
+          ? err.message.replace(/^\d+:\s*/, "")
+          : "Failed to create the experiment.";
+      setExperimentError(message);
+      toast.error(message);
+    } finally {
+      setCreatingExperimentId(null);
     }
   }
 
@@ -176,7 +194,7 @@ export default function OpportunitiesPage() {
   const filtered = (opportunities ?? []).filter((opportunity) => {
     if (statusFilter && opportunity.status !== statusFilter) return false;
     if (!search) return true;
-    return opportunity.title.toLowerCase().includes(search.toLowerCase()) || opportunity.description.toLowerCase().includes(search.toLowerCase());
+    return opportunity.title.toLowerCase().includes(search.toLowerCase()) || (opportunity.description ?? "").toLowerCase().includes(search.toLowerCase());
   });
 
   const priorityValue = (opportunity: Opportunity) => opportunity.priorityScore ?? -1;
@@ -340,7 +358,10 @@ export default function OpportunitiesPage() {
                 </Table>
               </div>
             )}
-            <Button variant="primary" onClick={() => void createExperimentFor(detail.opportunity.id)}>Create experiment</Button>
+            <Button variant="primary" disabled={creatingExperimentId === detail.opportunity.id} onClick={() => void createExperimentFor(detail.opportunity.id)}>
+              {creatingExperimentId === detail.opportunity.id ? "Creating…" : "Create experiment"}
+            </Button>
+            {experimentError ? <p role="alert" className="text-sm text-destructive">{experimentError}</p> : null}
           </div>
           <div className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Status transition</h4>
