@@ -154,8 +154,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <div className="flex min-h-full flex-1 flex-col">
-          <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="flex min-h-full min-w-0 flex-1 flex-col">
+          <header className="flex items-center justify-between gap-2 border-b border-line px-6 py-4 sm:gap-4">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label="Select company"
                 value={activeCompany?.id ?? ""}
                 onChange={(event) => selectCompany(event.target.value)}
-                className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg"
+                className="w-24 min-w-0 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg sm:w-auto"
               >
                 <option value="">
                   {companies === null

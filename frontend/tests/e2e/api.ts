@@ -86,6 +86,18 @@ export async function seedOpportunity(
   });
 }
 
+export async function seedExperiment(
+  request: APIRequestContext,
+  companyId: string,
+  data: { name: string; hypothesis?: string }
+): Promise<{ id: string; name: string }> {
+  return postJson(request, `/companies/${companyId}/experiments`, {
+    name: data.name,
+    hypothesis: data.hypothesis ?? "A seeded experiment for layout verification.",
+    status: "proposed",
+  });
+}
+
 export async function getOpportunities(request: APIRequestContext, companyId: string): Promise<Opportunity[]> {
   const response = await request.get(`${BACKEND}/companies/${companyId}/opportunities`, { headers: authHeaders() });
   expect(response.ok()).toBeTruthy();
