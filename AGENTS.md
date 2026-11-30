@@ -8,17 +8,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# GrowthOS, Phase 2 — product shell + growth system
+# GrowthOS, Phase 5 — public product + pilot readiness
 
 ## State of this repo
 
-- GrowthOS Phase 2: the Next.js App Router app lives in `frontend/`; the FastAPI backend lives in `backend/`; the growth-system docs live in `docs/` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` for the feature status).
+- GrowthOS Phase 5: the Next.js App Router app lives in `frontend/`; the FastAPI backend lives in `backend/`; product and deployment docs live in `docs/` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` for the feature status and `docs/DEPLOYMENT.md` for live URLs).
 
 ## Commands
 
 From `backend/`:
 
-- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (115 passing).
+- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (129 passing after Phase 5 analytics/feedback/admin work).
 - `.venv/Scripts/alembic upgrade head` — apply migrations.
 - `.venv/Scripts/uvicorn app.main:app --reload --host 127.0.0.1 --port 8300` — start the API (dev backend on `http://localhost:8300`).
 - `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` — first-time setup.
@@ -37,22 +37,23 @@ From `frontend/`:
 ## Tech facts
 
 - TypeScript: strict, bundler moduleResolution, `@/*` alias → repo root (tsconfig).
-- Tailwind v4 — `globals.css` starts `@import "tailwindcss";` and uses `@theme inline` tokens (`--color-background`, `--color-foreground`, `--font-geist-sans`, `--font-geist-mono`).
+- Tailwind v4 — `globals.css` starts `@import "tailwindcss";` and uses `@theme inline` tokens (`--color-bg`, `--color-bg-muted`, `--color-muted`, `--color-fg`, `--color-fg-muted`, `--color-line`, `--color-border`, `--color-accent`, `--color-focus`).
 - ESLint: `eslint-config-next` (core-web-vitals + typescript).
 - Backend: FastAPI + SQLAlchemy + Alembic (`backend/`); PostgreSQL via `docker-compose.yml` (dev verification used SQLite; see `docs/DATABASE_DESIGN.md`).
 - `next.config.ts`: `cacheComponents` and `partialPrefetching` enabled; turbopack CSS rule via `@tailwindcss/turbopack`.
-- Phase 2 models (`app/models/`): `CompanyIntelligenceProfile`, `ResearchRun`/`ResearchPage`, `Evidence`, `IntelligenceFinding`/`IntelligenceReport`, `DiagnosticRun`/`DiagnosticFinding`, `OpportunityEvidence`.
+- Product models (`app/models/`): Phase 2 research/intelligence/diagnosis/opportunity models plus Phase 5 `ProductEvent` and `Feedback`; workspace/user/session models back authentication and tenant isolation.
 - AI: `AI_PROVIDER` (`openai`/`anthropic`), `AI_API_KEY` (or `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`), `AI_MODEL` — see `backend/.env.example`; AI features are **not active** in this environment (no credentials); attempts return 503 with a clear message.
-- Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` (idempotent forward alignment).
+- Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` (forward-only, guarded alignment).
 
 ## Product context
 
-GrowthOS is an AI-powered growth operating system for digital-first businesses — SaaS, e-commerce, agencies, online services. Workflow: Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn. This repo builds the product shell plus Phase 2 (research, business intelligence, growth diagnosis, opportunities); the AI-provider abstraction is built but inactive without credentials.
+GrowthOS is an AI-powered growth operating system for digital-first businesses — SaaS, e-commerce, agencies, online services. Workflow: Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn. This repo builds the publicly deployed product shell, the full growth system, authentication/workspaces, first-party product analytics, in-product feedback, and a secure product-owner admin view. The AI-provider abstraction is built but inactive without credentials.
 
 ## Development standards
 
 - Production-quality UI and UX: premium, professional B2B SaaS feel — clean typography, strong visual hierarchy, subtle borders/shadows, responsive across devices, accessible; no generic dashboard aesthetics.
 - Fully working features, not mockups: real behavior or clearly labelled demonstration data; no fabricated metrics or invented AI results.
 - Comprehensive testing and verification: run lint, typecheck and tests, start the app and verify features work; don't mark anything complete unverified.
+- Product analytics is first-party and privacy-conscious: allowlisted event metadata only, never form contents, emails, URLs, credentials or customer business data. Admin access is enforced server-side via `ADMIN_EMAILS`.
 - Detailed implementation and documentation.
 - Frequent, meaningful commits; write natural, human-sounding commit messages; push to the remote after milestones whenever a remote is configured.
