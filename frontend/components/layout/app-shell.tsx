@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertCircle,
   Beaker,
   Building2,
   ChevronLeft,
@@ -12,18 +13,22 @@ import {
   Lightbulb,
   LogOut,
   Menu,
+  MessageSquare,
   PlugZap,
   PlayCircle,
   Plus,
   ScanSearch,
   Settings,
+  ShieldCheck,
   Stethoscope,
   TrendingUp,
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { FeedbackDialog } from "@/components/feedback/feedback-dialog";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { growthosApi } from "@/lib/api";
+import { ApiError, growthosApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { Company } from "@/types";
 
@@ -40,6 +45,17 @@ const NAV_ITEMS = [
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
+const ADMIN_NAV_ITEM = { href: "/admin", label: "Admin", icon: ShieldCheck } as const;
+const API_ERROR = "The GrowthOS API is not reachable. Please try again shortly.";
+
+function describeApiError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const detail = error.message.replace(/^\d+:\s*/, "");
+    return detail || API_ERROR;
+  }
+  return API_ERROR;
+}
+
 function isActiveRoute(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(href + "/");
@@ -55,17 +71,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     typeof window === "undefined" ? false : window.localStorage.getItem("growthos:sidebar") === "1"
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [companyBusy, setCompanyBusy] = useState(false);
+  const isAdmin = user?.isAdmin === true;
+
+  const fetchCompanies = useCallback(async () => {
+    const loaded = await growthosApi.listCompanies();
+    setCompanies(loaded);
+    setBackendError(null);
+    return loaded;
+  }, []);
+
+  const refreshCompanies = useCallback(async () => {
+    try {
+      await fetchCompanies();
+    } catch (error) {
+      setBackendError(describeApiError(error));
+    }
+  }, [fetchCompanies]);
 
   useEffect(() => {
     let cancelled = false;
     growthosApi
       .listCompanies()
       .then((loaded) => {
-        if (!cancelled) setCompanies(loaded);
+        if (!cancelled) {
+          setCompanies(loaded);
+          setBackendError(null);
+        }
       })
-      .catch(() => {
-        if (!cancelled)
-          setBackendError("The GrowthOS API is not reachable. Please try again shortly.");
+      .catch((error: unknown) => {
+        if (!cancelled) setBackendError(describeApiError(error));
       });
     return () => {
       cancelled = true;
@@ -84,10 +120,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const selectCompany = useCallback(
-    (id: string) => {
-      if (id) router.push(`/companies/${id}`);
+    async (id: string) => {
+      if (!id) return;
+      setCompanyBusy(true);
+      try {
+        await growthosApi.updateCompany(id, { isActive: true });
+        await refreshCompanies();
+      } catch (error) {
+        const message = describeApiError(error);
+        setBackendError(message);
+        toast.error("Couldn't activate that company", message);
+      } finally {
+        setCompanyBusy(false);
+        router.push(`/companies/${id}`);
+      }
     },
-    [router]
+    [refreshCompanies, router, toast]
   );
 
   const handleLogout = useCallback(async () => {
@@ -99,7 +147,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
       <div className="flex min-h-full bg-bg text-fg">
         <Suspense fallback={null}>
-          <MobileMenu open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />
+          <MobileMenu
+            open={mobileMenuOpen}
+            onClose={() => setMobileMenuOpen(false)}
+            isAdmin={isAdmin}
+            onFeedback={() => setFeedbackOpen(true)}
+          />
         </Suspense>
 
         <aside
@@ -121,14 +174,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
           <Suspense fallback={null}>
-            <SidebarNav collapsed={collapsed} />
+            <SidebarNav collapsed={collapsed} isAdmin={isAdmin} />
           </Suspense>
           <div className="border-t border-line p-3">
             <select
               aria-label="Select company"
+              aria-busy={companyBusy}
               value={activeCompany?.id ?? ""}
-              onChange={(event) => selectCompany(event.target.value)}
-              className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg"
+              onChange={(event) => void selectCompany(event.target.value)}
+              disabled={companyBusy}
+              className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg disabled:opacity-60"
             >
               <option value="">
                 {companies === null
@@ -169,10 +224,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex items-center gap-3">
               <select
-                aria-label="Select company"
+                aria-label="Select company in header"
+                aria-busy={companyBusy}
                 value={activeCompany?.id ?? ""}
-                onChange={(event) => selectCompany(event.target.value)}
-                className="w-24 min-w-0 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg sm:w-auto"
+                onChange={(event) => void selectCompany(event.target.value)}
+                disabled={companyBusy}
+                className="w-24 min-w-0 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg disabled:opacity-60 sm:w-auto"
               >
                 <option value="">
                   {companies === null
@@ -188,6 +245,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ))}
               </select>
               {activeCompany ? <span className="hidden text-xs text-fg-muted lg:inline">{activeCompany.name}</span> : null}
+              <button
+                type="button"
+                aria-label="Send feedback"
+                title="Send feedback"
+                onClick={() => setFeedbackOpen(true)}
+                className="rounded-lg p-2 text-fg-muted hover:bg-muted hover:text-fg"
+              >
+                <MessageSquare className="h-5 w-5" />
+              </button>
               <Link href="/settings" aria-label="Settings" className="rounded-lg p-2 text-fg-muted hover:bg-muted hover:text-fg">
                 <Settings className="h-5 w-5" />
               </Link>
@@ -205,18 +271,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </header>
+          {backendError ? (
+            <div role="alert" className="mx-6 mt-4 flex flex-wrap items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-fg">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">GrowthOS API unavailable</p>
+                <p className="mt-0.5 text-fg-muted">{backendError}</p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => void refreshCompanies()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
           <main className="mx-auto w-full max-w-[1280px] px-6 py-8">{children}</main>
         </div>
+        <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
       </div>
   );
 }
 
-function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
+function MobileMenu({
+  open,
+  onClose,
+  isAdmin,
+  onFeedback,
+}: {
+  open: boolean;
+  onClose: () => void;
+  isAdmin: boolean;
+  onFeedback: () => void;
+}) {
   const pathname = usePathname();
+  const items = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
   return (
     <Dialog open={open} onClose={onClose} title="Navigation" className="max-w-sm">
       <nav className="flex flex-col gap-1">
-        {NAV_ITEMS.map((item) => (
+        {items.map((item) => (
           <Link
             key={item.href}
             href={item.href}
@@ -230,16 +320,29 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
             <span>{item.label}</span>
           </Link>
         ))}
+        <div className="my-2 border-t border-line" />
+        <button
+          type="button"
+          onClick={() => {
+            onFeedback();
+            onClose();
+          }}
+          className="flex items-center gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium text-fg-muted transition-colors hover:bg-muted hover:text-fg"
+        >
+          <MessageSquare className="h-5 w-5" />
+          <span>Send feedback</span>
+        </button>
       </nav>
     </Dialog>
   );
 }
 
-function SidebarNav({ collapsed }: { collapsed: boolean }) {
+function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boolean }) {
   const pathname = usePathname();
+  const items = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
   return (
     <nav className="flex flex-col gap-1 p-3">
-      {NAV_ITEMS.map((item) => (
+      {items.map((item) => (
         <Link
           key={item.href}
           href={item.href}

@@ -52,6 +52,7 @@ export default async function globalSetup(): Promise<void> {
       ...process.env,
       DATABASE_URL: "sqlite:///e2e.db",
       CORS_ORIGINS: "http://localhost:3101,http://localhost:3000",
+      ADMIN_EMAILS: "admin@growthos.test",
       LOG_LEVEL: "warning",
     },
     stdio: ["ignore", "pipe", "pipe"],
