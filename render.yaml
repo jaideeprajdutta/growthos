@@ -25,5 +25,7 @@ services:
         value: 168
       - key: ALLOW_REGISTRATION
         value: true
+      - key: ADMIN_EMAILS
+        sync: false
       - key: ENABLE_API_DOCS
         value: false

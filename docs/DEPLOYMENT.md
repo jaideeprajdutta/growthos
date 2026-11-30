@@ -103,6 +103,7 @@ Set the environment variables:
 | `LOG_LEVEL` | No | `INFO` (default). |
 | `SESSION_TTL_HOURS` | No | `168` (default, 7 days; allowed 1–720). |
 | `ALLOW_REGISTRATION` | No | `true` (default). Set `false` to close signups. |
+| `ADMIN_EMAILS` | No | Comma-separated product-owner emails allowed to use `/admin` analytics/feedback. Leave unset until a real admin account exists. |
 | `ENABLE_API_DOCS` | No | `false` (default in production). Set `true` only if API docs must be public. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | No | Leave unset. AI features return 503 without credentials. |
 
@@ -154,7 +155,7 @@ Use a real browser, not only `curl`:
 
 - The development database `backend/growthos_dev.db` and its backup are untouched by deployment. Never point `DATABASE_URL` at them.
 - E2E tests use only `backend/e2e.db` on ports 8301/3101. Never point E2E at production.
-- Alembic history: `20261121_initial_schema` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication`.
+- Alembic history: `20261121_initial_schema` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback`.
 - Migrations are forward-only and idempotent where an existing column/index may already exist. Production startup does **not** call `Base.metadata.create_all()`.
 - Existing pre-auth local users have no password hash and cannot sign in. New registrations receive separate private workspaces.
 - To roll back an application bug, redeploy the previous Git commit. Do not downgrade the database migration as part of a routine rollback.

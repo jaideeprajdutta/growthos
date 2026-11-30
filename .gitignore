@@ -26,6 +26,7 @@ frontend/test-results/
 .env*
 !.env.example
 
-# sqlite dev databases
+# sqlite dev databases and local backups
 *.db
+*.db.bak-*
 frontend/frontend-dev.log

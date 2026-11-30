@@ -53,6 +53,7 @@ npx playwright install chromium
 - `CORS_ORIGINS` — optional, defaults to `http://localhost:3000`.
 - `LOG_LEVEL` — optional, defaults to `INFO`.
 - `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` — optional. AI-dependent features (intelligence reports, diagnostics, opportunity generation) require a provider; see [AI configuration](docs/API.md#ai-configuration) for details and honest degradation behaviour.
+- `ADMIN_EMAILS` — optional comma-separated allowlist of product-owner accounts for the internal analytics/feedback views. Leave unset until a real admin account exists; see [Product analytics and feedback](docs/PRODUCT_ANALYTICS.md).
 
 ### Frontend
 

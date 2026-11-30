@@ -1,10 +1,22 @@
 # API reference
 
-Versioned under `/api/v1`. The API serves the single local workspace — there is no authentication yet. Requests and responses are camelCase JSON. Errors use `{"detail": "..."}`; 404 for missing records, 409 for uniqueness/business conflicts, 422 for validation errors, 503 for AI provider failures.
+Versioned under `/api/v1`. Every product route requires a bearer token from `/auth/register` or `/auth/login`, and each account owns an isolated workspace. Requests and responses are camelCase JSON. Errors use `{"detail": "..."}`; 401 for missing/invalid sessions, 403 for admin-only routes, 404 for missing records, 409 for uniqueness/business conflicts, 422 for validation errors, 503 for AI provider failures.
 
 ## Health
 
 - `GET /api/v1/health` → `{"status": "ok"}`
+- `GET /api/v1/health/ready` → `{"status": "ready"}` when the database and migrated schema are usable.
+
+## Authentication and workspaces
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/auth/register` (201) | Create an account, private workspace, and bearer session. Rate-limited per email/IP. |
+| `POST` | `/auth/login` (200) | Start a new bearer session. Rate-limited per email/IP. |
+| `GET` | `/auth/me` (200) | Current user, including `isAdmin`. |
+| `POST` | `/auth/logout` (204) | Revoke the current session token. |
+
+Send the token as `Authorization: Bearer <token>`. Tokens are stored only as SHA-256 hashes; logout revokes the session immediately. Pre-authentication legacy rows have no password and cannot sign in.
 
 ## Companies
 
@@ -83,7 +95,7 @@ Diagnostic frameworks are chosen deterministically per business model (`saas`, `
 | `DELETE` | `/companies/{id}/opportunities/{opportunity_id}` (204 or 404) | Delete. |
 | `GET` | `/companies/{id}/opportunities/{opportunity_id}` (200) | Detail with evidence links and experiments. |
 | `POST` | `/companies/{id}/opportunities/generate` (201) | Generate evidence-backed opportunities from intelligence/diagnostics. Requires AI (see below); invalid evidence references are filtered. |
-| `POST` | `/companies/{id}/opportunities/{opportunity_id}/experiments` (201) | Create an experiment linked to the opportunity (handoff). |
+| `POST` | `/companies/{id}/opportunities/{opportunity_id}/experiments` (201) | Create an experiment linked to the opportunity (handoff). A second handoff for the same opportunity returns 409. |
 | `POST` | `/companies/{id}/opportunities/{opportunity_id}/evidence` (200) | Link evidence to the opportunity. |
 
 Opportunity fields: `title`, `description`, `supportingEvidence`, `expectedImpact`, `confidence` (0–100), `effort` (1–10), `risk`, `priorityScore`, `status` (`proposed`, `prioritized`, `selected`, `in_progress`, `completed`, `rejected`, `discovered`, `reviewing`, `approved`, `experimenting`, `implemented`, `archived`, `deferred`), `recommendedNextAction`.
@@ -100,6 +112,19 @@ Opportunity fields: `title`, `description`, `supportingEvidence`, `expectedImpac
 ## Activity log
 
 - `GET /companies/{id}/activity?limit=50&offset=0` (200) — newest first.
+
+## Product analytics and feedback
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/product-events` (201) | Record an authenticated, allowlisted lifecycle/UI event. Repeating an `eventId` returns `{"status": "duplicate"}`. |
+| `POST` | `/feedback` (201) | Submit category, message, optional context and optional 1–5 rating. Stored with workspace/user/timestamp. |
+| `GET` | `/feedback` (200) | List feedback in the authenticated workspace only. |
+| `GET` | `/admin/analytics?days=7\|30\|90\|365` (200) | Product-owner aggregates with explicit denominators and provenance notes. |
+| `GET` | `/admin/feedback?status=&category=` (200) | Product-owner feedback queue across workspaces. |
+| `PATCH` | `/admin/feedback/{id}/status` (200) | Set status to `new`, `reviewing`, `planned`, `resolved`, or `rejected`. |
+
+Admin routes check the authenticated user's email against the backend `ADMIN_EMAILS` allowlist on every request. See [Product analytics and feedback](PRODUCT_ANALYTICS.md) for event names, metadata allowlists and privacy boundaries.
 
 ## AI configuration and failure behaviour
 
