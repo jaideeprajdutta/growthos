@@ -1,82 +1,70 @@
-# GrowthOS implementation status — Phase 2
+# GrowthOS implementation status — Phase 5
 
-Status of the definition of done for GrowthOS: product shell (Phase 1) plus the growth system (Phase 2 — research, business intelligence, growth diagnosis, opportunities).
+GrowthOS is publicly deployed at **₹0/month** and is ready for pilot onboarding. This document records what is implemented, what was verified, and what remains intentionally inactive.
 
-## Repository structure
+## Public deployment
 
-✅ Implemented: `frontend/` (Next.js App Router), `backend/` (FastAPI + SQLAlchemy), `docs/`, root `docker-compose.yml`, `AGENTS.md`.
+| Layer | Live URL / service | Free tier |
+| --- | --- | --- |
+| Frontend | `https://growthos-woad.vercel.app` | Vercel Hobby |
+| Backend | `https://growthos-api-l2v8.onrender.com` | Render Free web service |
+| Database | Supabase project `growthos` (`uwpdxeirbccffervydhp`) | Supabase Free PostgreSQL |
 
-## Phase 1 — product shell
+The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and `/api/v1/health/ready` → `{"status":"ready"}`. Product routes require a bearer session. API docs are disabled in production. No paid plan, card verification, custom domain, AI credit, or paid add-on is used. See [DEPLOYMENT.md](DEPLOYMENT.md) for setup details.
 
-✅ All ten navigation destinations exist as real pages: Overview, Companies, Business Intelligence, Growth Diagnosis, Opportunities, Experiments, Execution, Analytics, Integrations, Settings.
+## Product shell and workflow
 
-✅ Verification: `npm run typecheck` (tsc --noEmit) passes, ESLint passes (0 errors), `npm run build` passes (all 15 routes).
+✅ All navigation destinations are real pages: Overview, Companies, Business Intelligence, Growth Diagnosis, Opportunities, Experiments, Execution, Analytics, Integrations, Settings, plus an admin-only `/admin` view.
 
-✅ Sidebar navigation with active route indicators, responsive mobile drawer, collapsible sidebar (persisted), top navigation with company/workspace selector, workspace settings access, breadcrumbs.
+✅ Auth and tenant isolation: email/password registration and login, hashed bearer sessions, logout, per-account private workspace, server-side workspace checks on every company-scoped route, and rate limiting on auth endpoints.
 
-✅ Design system: tokens (`frontend/app/globals.css`), shared primitives (Button, Card, Badge, Input, Select, Dialog, Toast, Skeleton, EmptyState, Table), page header, status badge.
+✅ Company onboarding collects only the six pilot fields — company name, website, business model, industry, primary growth objective, and target customer description. Each field explains why it matters, answers are saved as a local draft, and the flow creates one company plus exactly one primary objective. If objective creation fails, the user can retry without creating a duplicate company.
 
-✅ Company onboarding: 5-step wizard (basics → product/audience → business context → objectives → review) with Zod validation, back/next navigation, data preserved across steps, creation via the backend API, redirect to the new company.
+✅ Guided first session: the overview computes one next action from real company data — add company → add website → research → evidence/diagnosis → objectives → opportunity → select opportunity → experiment → running experiment → outcome → analytics. A completion checklist and contextual "needs attention" list use only recorded records.
 
-✅ Company persistence: creation, listing, viewing, editing, deletion, active-company selection against the actual database through the backend API.
+✅ Research: real bounded website crawl with sitemap discovery, robots.txt compliance, SSRF protection, per-page extraction, failed-page retry, bounded polling, URL validation, and a reviewable evidence view. Research events are recorded server-side; evidence viewing is recorded only when the user opens it.
 
-✅ Backend service boundaries: health, companies, company profiles, growth objectives, opportunities, experiments + results, execution actions, integrations, activity log.
+✅ Diagnosis and opportunities: evidence-backed diagnostic findings, business-model frameworks, deterministic opportunity scoring, duplicate-title handling, manual create/update/status/handoff flows, AI-required disclosure, and a clear 409 when a second experiment is created for the same opportunity.
 
-## Phase 2 — growth system
+✅ Growth loop: experiments, results, execution tasks, approvals, learning notes, outcome review, and analytics all persist through the API. No fabricated metrics or demo data are shown as real.
 
-### Website research
+✅ Reliability: safe `?next` redirects, password visibility toggle, explicit backend-unavailable screen, validated research URL, optional opportunity descriptions, preserved experiment selection when adding tasks, destructive confirmation on task deletion, valid integration JSON validation, honest integration status copy, accurate analytics labels, mobile layouts, and clear loading/empty/error states.
 
-✅ Real website-research jobs: start runs (`POST /companies/{id}/research`), poll state (`GET .../research/runs` + `/runs/{id}`, pages via `/runs/{id}/pages`), retry failed pages (`POST .../pages/{id}/retry`), duplicate active-run rejection (409).
+## Phase 5 — product analytics, feedback, and admin
 
-✅ Robust crawling: BFS with sitemap discovery, robots.txt policy fetched once per site, RFC 9309 semantics (missing robots.txt allows all), SSRF protection (public hosts only, redirects validated per hop), main/article content extraction, chrome stripped, thin-page evidence skipped, per-page failure recording, interrupted-run recovery on backend start.
+✅ First-party product events are persisted with UTC timestamps, authenticated user, and workspace. Event metadata is allowlisted to identifiers and workflow states; no emails, form contents, URLs, credentials, or customer business data are accepted. Duplicate event IDs are acknowledged without a second write. See [PRODUCT_ANALYTICS.md](PRODUCT_ANALYTICS.md).
 
-### Business intelligence
+✅ In-product feedback form: general/bug/feature, plain-text message (10–4000 characters), optional "what were you trying to accomplish?" context, optional 1–5 rating, clear confirmation, and workspace-scoped listing. React renders feedback as text, never as HTML.
 
-✅ `CompanyIntelligenceProfile` (versioned, with `provenance_json`); `IntelligenceFinding` + `IntelligenceReport` with `aiUsageJson` (tokens, model, invalid evidence refs); invalid evidence references flagged and filtered; latest-report reuse; `force_refresh` for re-runs.
-
-### Diagnostics
-
-✅ `DiagnosticRun` + `DiagnosticFinding` (7 growth phases); business-model-specific diagnostic frameworks (SaaS, E-commerce, Digital agency, Online services, General); evidence-backed findings with severity/confidence/validation guidance.
-
-### Opportunities
-
-✅ `generate_opportunities` engine exposed at `POST /companies/{id}/opportunities/generate`; deterministic scoring (AI-supplied priority scores ignored); normalized duplicate-title skipping; invalid evidence links filtered; manual create/update/status/experiment-handoff flows on the Opportunities page.
-
-## Frontend (Phase 2 additions)
-
-✅ 7-phase diagnosis mapping (Discovery, Acquisition, Activation, Conversion, Retention, Expansion, Referral) with diagnostic findings per phase, plus a "Run diagnosis" button with AI-required disclosure.
-
-✅ Research panel: automatic bounded polling (2s interval, 5-minute cap) after refresh and on start; retry feedback; empty-research messaging; research status badges.
-
-✅ Opportunities: generate-opportunities control with AI-required disclosure, readable status labels, list refresh after save/delete.
+✅ Product-owner admin view: date-range analytics (7/30/90/365 days), event totals with denominators, activation funnel with explicit bases, daily event counts, API provenance notes, and feedback queue with New/Reviewing/Planned/Resolved/Rejected statuses. Admin access is enforced server-side by the backend `ADMIN_EMAILS` allowlist on every request; hiding the link is only a UI convenience. No historical activity is inferred before analytics was enabled.
 
 ## Verification
 
-✅ Backend: `pytest` — 115 tests passing (Phase 1 CRUD/validation, research, extractor/crawler/robots, intelligence, diagnostics, opportunity scoring/dedup, AI-503 behaviour, validation+delete cascade, URL safety).
-✅ Frontend: `npm run typecheck` passes, ESLint passes (0 errors), `npm run build` passes (15 routes), production-quality UI across devices.
-✅ Playwright E2E: `npm run e2e` in `frontend/` — 23 tests (smoke/navigation/shell, onboarding validation, diagnosis, research panel, opportunities incl. status transitions/handoff/duplicates/isolation, cross-company isolation, mobile layout, persistence after reload, backend-unavailable handling). Runs against isolated `backend/e2e.db` + ports 8301/3101.
-✅ Manual verification summary: dev backend (127.0.0.1:8300) — real Linear research data verified intact after migration; research panel, diagnosis, opportunities verified via Playwright E2E.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **129 passed**. Coverage includes CRUD/validation, research/crawler/robots, intelligence, diagnostics, opportunity scoring/dedup, AI-503 behaviour, deletion cascades, URL safety, and Phase 5 analytics/feedback/admin/isolation/validation tests.
+
+✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with 19 generated routes.
+
+✅ Playwright E2E: `npm run e2e` — **39 passed** against an isolated `backend/e2e.db` on ports 8301/3101. Suites cover auth/redirects, shell navigation, onboarding six-field flow and drafts, research panel and failures, diagnosis, opportunities, growth loop, feedback, admin access and API 403s, reliability fixes, cross-company isolation, mobile layout, persistence, and backend-unavailable handling.
+
+✅ Migration: `20261202_phase5_product_feedback` was applied to a fresh SQLite database and to the local development database with data preserved. Production start command runs `alembic upgrade head` before Uvicorn.
 
 ## AI status
 
-🟥 **Not active** — no AI provider or API key is configured in this environment (`GET /api/v1/ai/status` → `{"configured": false, "provider": "", "model": ""}`). AI-dependent endpoints return a clear 503 (`AI provider is not configured...`) and the UI shows the same message (`Could not generate opportunities: No AI provider is configured...`, `Diagnostics could not be run: No AI provider...`). Research, evidence, scoring and diagnostics tooling are fully operational without AI; no fabricated or invented AI output is presented anywhere. Real AI results will appear when `AI_PROVIDER`/`AI_API_KEY` are set.
+🟥 **Not active** — no AI provider or API key is configured. AI-dependent endpoints return a clear `503` and the UI surfaces the same message. Research, evidence, deterministic scoring, diagnostics tooling, experiments, execution, measurement, learning, analytics, and feedback remain fully functional without AI. No invented AI output is presented as real. Adding `AI_PROVIDER`/`AI_API_KEY` is the only step needed to enable generated intelligence, diagnoses, and opportunities.
 
 ## Database
 
-✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment`. The dev database `growthos_dev.db` is applied to head (`20261201_schema_alignment`); schema verified identical to a fresh migration (0 autogenerate differences; see `docs/DATABASE_DESIGN.md` for the table inventory).
-
-✅ Migrations verified on the real dev database: schema matches fresh head, data intact (3 companies, 1 research run, 24 pages, 24 evidence, 1 opportunity).
-
-## Commits
-
-✅ Frequent, meaningful commits on `master`, pushed to the remote after milestones; `origin/master` is in sync with the local branch (`HEAD` == `origin/master`).
+✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback`. The head is forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten.
 
 ## Known limitations
 
-- **Local PostgreSQL not installed** — the backend was tested with SQLite; production uses PostgreSQL via `docker-compose.yml`.
-- **AI features inactive** — see "AI status" above. Real intelligence/diagnostics/opportunity generation requires a provider + key.
-- **Recharts charts** — not yet integrated; Analytics renders real data in stat cards, outcome tables and daily activity tables.
-- **Authentication** — no real authentication; the workspace is a single local user (`Local User`, `auth_provider: "local"`).
-- **Integrations** — tracked as configured/disconnected/connected/error; OAuth flows are not yet implemented.
-- **Experiment results UI** — API + tests exist; the UI for recording results is deferred to Phase 2.
-- **AI credentials** — `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` are also accepted as aliases for `AI_API_KEY`.
+- **AI features inactive** — see "AI status" above.
+- **Render cold starts** — the free backend sleeps after inactivity; the first request can take about a minute.
+- **Research queue** — jobs run in-process, not through a durable queue. Interrupted runs are marked failed so the UI can offer a retry.
+- **Integrations** — the provider list is an honest manual catalog for this deployment; OAuth connection flows are not implemented.
+- **Charts** — analytics use accessible tables and bar lists rather than a charting dependency.
+- **Supabase free project** — may pause after extended inactivity under the provider's free-tier policy.
+
+## Commits
+
+✅ Frequent, meaningful commits on `master`; final Phase 5 commits are pushed to `origin/master` and the working tree contains no unintended files. Local SQLite databases, backups, environment files, and test results are ignored.
