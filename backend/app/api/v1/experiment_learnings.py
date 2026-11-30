@@ -59,7 +59,21 @@ def update_learning(
     experiment_id: str,
     data: LearningUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> LearningOut:
     company_repository.require_company(db, company_id, workspace.id)
-    return learning_out(experiment_learning_repository.save_learning(db, experiment_id, company_id, data))
+    learning = experiment_learning_repository.save_learning(db, experiment_id, company_id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "outcome_reviewed",
+        learning.id,
+        {
+            "companyId": company_id,
+            "experimentId": experiment_id,
+            "status": data.outcome or learning.outcome,
+        },
+    )
+    return learning_out(learning)
