@@ -99,36 +99,38 @@ export function CsvImportDialog({ open, onClose, companyId, experimentId, onImpo
             {preview.rows.length > 0 ? (
               <>
                 <p className="text-xs text-fg-muted">{preview.rows.length} valid row{preview.rows.length === 1 ? "" : "s"} ready to import.</p>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Row</TableHead>
-                      <TableHead>Baseline</TableHead>
-                      <TableHead>Observed</TableHead>
-                      <TableHead>Target</TableHead>
-                      <TableHead>Direction</TableHead>
-                      <TableHead>Period</TableHead>
-                      <TableHead>Source</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {preview.rows.map((row) => (
-                      <TableRow key={row.rowNumber}>
-                        <TableCell>{row.rowNumber}</TableCell>
-                        <TableCell>{formatNumber(row.baselineValue)}</TableCell>
-                        <TableCell>{formatNumber(row.observedValue)}</TableCell>
-                        <TableCell>{formatNumber(row.targetValue)}</TableCell>
-                        <TableCell>{row.direction}</TableCell>
-                        <TableCell className="text-xs text-fg-muted">
-                          {row.measurementStart ? new Date(row.measurementStart).toISOString().slice(0, 10) : "—"}
-                          {" → "}
-                          {row.measurementEnd ? new Date(row.measurementEnd).toISOString().slice(0, 10) : "—"}
-                        </TableCell>
-                        <TableCell className="text-xs text-fg-muted">{row.sourceName || "—"}</TableCell>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Row</TableHead>
+                        <TableHead>Baseline</TableHead>
+                        <TableHead>Observed</TableHead>
+                        <TableHead>Target</TableHead>
+                        <TableHead>Direction</TableHead>
+                        <TableHead>Period</TableHead>
+                        <TableHead>Source</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {preview.rows.map((row) => (
+                        <TableRow key={row.rowNumber}>
+                          <TableCell>{row.rowNumber}</TableCell>
+                          <TableCell>{formatNumber(row.baselineValue)}</TableCell>
+                          <TableCell>{formatNumber(row.observedValue)}</TableCell>
+                          <TableCell>{formatNumber(row.targetValue)}</TableCell>
+                          <TableCell>{row.direction}</TableCell>
+                          <TableCell className="text-xs text-fg-muted">
+                            {row.measurementStart ? new Date(row.measurementStart).toISOString().slice(0, 10) : "—"}
+                            {" → "}
+                            {row.measurementEnd ? new Date(row.measurementEnd).toISOString().slice(0, 10) : "—"}
+                          </TableCell>
+                          <TableCell className="text-xs text-fg-muted">{row.sourceName || "—"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
                 <Input id="csv-source-name" label="Source label for imported rows" value={sourceName} onChange={(event) => setSourceName(event.target.value)} />
               </>
             ) : (

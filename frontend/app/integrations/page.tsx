@@ -172,26 +172,28 @@ export default function IntegrationsPage() {
             {catalog.length === 0 ? (
               <div className="p-6"><EmptyState title="No integrations configured" description="Record an integration to start configuring or connecting third-party tools for this company." /></div>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Provider</TableHead><TableHead>Status</TableHead><TableHead>Connected at</TableHead><TableHead /></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {catalog.map((integration) => (
-                    <TableRow key={integration.id}>
-                      <TableCell className="text-fg">{PROVIDER_LABELS[integration.provider] ?? integration.provider}</TableCell>
-                      <TableCell><StatusBadge status={integration.status} /></TableCell>
-                      <TableCell className="text-xs text-fg-muted">{integration.connectedAt ? formatTimestamp(integration.connectedAt) : "—"}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <button type="button" aria-label={`Edit ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => openEdit(integration)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg></button>
-                          <button type="button" aria-label={`Delete ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => setConfirmDeleteId(integration.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Provider</TableHead><TableHead>Status</TableHead><TableHead>Connected at</TableHead><TableHead /></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {catalog.map((integration) => (
+                      <TableRow key={integration.id}>
+                        <TableCell className="text-fg">{PROVIDER_LABELS[integration.provider] ?? integration.provider}</TableCell>
+                        <TableCell><StatusBadge status={integration.status} /></TableCell>
+                        <TableCell className="text-xs text-fg-muted">{integration.connectedAt ? formatTimestamp(integration.connectedAt) : "—"}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <button type="button" aria-label={`Edit ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => openEdit(integration)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg></button>
+                            <button type="button" aria-label={`Delete ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => setConfirmDeleteId(integration.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Card>
         </>

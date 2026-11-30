@@ -239,40 +239,42 @@ export default function OpportunitiesPage() {
       ) : sorted.length === 0 ? (
         <EmptyState title="No opportunities match your filters" description="Try a different search or clear the status filter." />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Title</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Confidence</TableHead>
-              <TableHead>Effort</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead>Learning</TableHead>
-              <TableHead>Recommended action</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((opportunity) => (
-              <TableRow key={opportunity.id}>
-                <TableCell className="max-w-sm truncate font-medium text-fg">{opportunity.title}</TableCell>
-                <TableCell><StatusBadge status={opportunity.status} /></TableCell>
-                <TableCell>{opportunity.confidence}%</TableCell>
-                <TableCell>{opportunity.effort}</TableCell>
-                <TableCell>{opportunity.priorityScore ?? "—"}</TableCell>
-                <TableCell>{opportunity.lastLearningOutcome ? <StatusBadge status={opportunity.lastLearningOutcome} /> : <span className="text-fg-muted">—</span>}</TableCell>
-                <TableCell className="max-w-sm truncate text-fg-muted">{opportunity.recommendedNextAction || "—"}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <button type="button" aria-label={`View ${opportunity.title}`} onClick={() => void openDetail(opportunity.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><span className="sr-only">View</span><EyeIcon /></button>
-                    <button type="button" aria-label={`Edit ${opportunity.title}`} onClick={() => { setEditing(opportunity); setDialogOpen(true); form.reset({ title: opportunity.title, description: opportunity.description, supportingEvidence: opportunity.supportingEvidence, expectedImpact: opportunity.expectedImpact, confidence: opportunity.confidence, effort: opportunity.effort, risk: opportunity.risk, priorityScore: opportunity.priorityScore, status: opportunity.status, recommendedNextAction: opportunity.recommendedNextAction }); }} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><span className="sr-only">Edit</span><PencilIcon /></button>
-                    <button type="button" aria-label={`Delete ${opportunity.title}`} onClick={() => setConfirmDeleteId(opportunity.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                  </div>
-                </TableCell>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Title</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Confidence</TableHead>
+                <TableHead>Effort</TableHead>
+                <TableHead>Priority</TableHead>
+                <TableHead>Learning</TableHead>
+                <TableHead>Recommended action</TableHead>
+                <TableHead />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {sorted.map((opportunity) => (
+                <TableRow key={opportunity.id}>
+                  <TableCell className="max-w-sm truncate font-medium text-fg">{opportunity.title}</TableCell>
+                  <TableCell><StatusBadge status={opportunity.status} /></TableCell>
+                  <TableCell>{opportunity.confidence}%</TableCell>
+                  <TableCell>{opportunity.effort}</TableCell>
+                  <TableCell>{opportunity.priorityScore ?? "—"}</TableCell>
+                  <TableCell>{opportunity.lastLearningOutcome ? <StatusBadge status={opportunity.lastLearningOutcome} /> : <span className="text-fg-muted">—</span>}</TableCell>
+                  <TableCell className="max-w-sm truncate text-fg-muted">{opportunity.recommendedNextAction || "—"}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <button type="button" aria-label={`View ${opportunity.title}`} onClick={() => void openDetail(opportunity.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><span className="sr-only">View</span><EyeIcon /></button>
+                      <button type="button" aria-label={`Edit ${opportunity.title}`} onClick={() => { setEditing(opportunity); setDialogOpen(true); form.reset({ title: opportunity.title, description: opportunity.description, supportingEvidence: opportunity.supportingEvidence, expectedImpact: opportunity.expectedImpact, confidence: opportunity.confidence, effort: opportunity.effort, risk: opportunity.risk, priorityScore: opportunity.priorityScore, status: opportunity.status, recommendedNextAction: opportunity.recommendedNextAction }); }} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><span className="sr-only">Edit</span><PencilIcon /></button>
+                      <button type="button" aria-label={`Delete ${opportunity.title}`} onClick={() => setConfirmDeleteId(opportunity.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
 
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} title={editing ? `Edit opportunity` : "Record a new opportunity"}>
@@ -324,17 +326,19 @@ export default function OpportunitiesPage() {
             {detail.experiments.length === 0 ? (
               <p className="text-sm text-fg-muted">No experiments yet.</p>
             ) : (
-              <Table>
-                <TableHeader><TableRow><TableHead>Experiment</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-                <TableBody>
-                  {detail.experiments.map((experiment) => (
-                    <TableRow key={experiment.id}>
-                      <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.hypothesis}</TableCell>
-                      <TableCell><StatusBadge status={experiment.status} /></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader><TableRow><TableHead>Experiment</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {detail.experiments.map((experiment) => (
+                      <TableRow key={experiment.id}>
+                        <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.hypothesis}</TableCell>
+                        <TableCell><StatusBadge status={experiment.status} /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
             <Button variant="primary" onClick={() => void createExperimentFor(detail.opportunity.id)}>Create experiment</Button>
           </div>

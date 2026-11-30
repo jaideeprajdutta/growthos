@@ -284,36 +284,38 @@ export default function CompanyProfilePage() {
                 </Button>
               </div>
             </CardHeader>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Primary</TableHead>
-                  <TableHead>Custom objective</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {objectives.data?.map((objective) => (
-                  <TableRow key={objective.id}>
-                    <TableCell>{OBJECTIVE_LABELS[objective.objectiveType] ?? objective.objectiveType}</TableCell>
-                    <TableCell>{objective.isPrimary ? "Yes" : "No"}</TableCell>
-                    <TableCell className="max-w-sm truncate">{objective.customObjective}</TableCell>
-                    <TableCell>
-                      <button
-                        type="button"
-                        aria-label={`Delete objective ${OBJECTIVE_LABELS[objective.objectiveType]}`}
-                        onClick={() => void deleteObjective(objective.id)}
-                        disabled={deletingObjectiveId === objective.id}
-                        className="text-fg-muted hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Primary</TableHead>
+                    <TableHead>Custom objective</TableHead>
+                    <TableHead />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {objectives.data?.map((objective) => (
+                    <TableRow key={objective.id}>
+                      <TableCell>{OBJECTIVE_LABELS[objective.objectiveType] ?? objective.objectiveType}</TableCell>
+                      <TableCell>{objective.isPrimary ? "Yes" : "No"}</TableCell>
+                      <TableCell className="max-w-sm truncate">{objective.customObjective}</TableCell>
+                      <TableCell>
+                        <button
+                          type="button"
+                          aria-label={`Delete objective ${OBJECTIVE_LABELS[objective.objectiveType]}`}
+                          onClick={() => void deleteObjective(objective.id)}
+                          disabled={deletingObjectiveId === objective.id}
+                          className="text-fg-muted hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </Card>
 
           <div className="flex justify-end">

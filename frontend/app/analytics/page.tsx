@@ -31,17 +31,19 @@ function CountRows({ counts, emptyLabel }: { counts: Record<string, number>; emp
     return <p className="text-sm text-fg-muted">{emptyLabel}</p>;
   }
   return (
-    <Table>
-      <TableHeader><TableRow><TableHead>Category</TableHead><TableHead className="text-right">Count</TableHead></TableRow></TableHeader>
-      <TableBody>
-        {rows.map(([key, count]) => (
-          <TableRow key={key}>
-            <TableCell><StatusBadge status={key} /></TableCell>
-            <TableCell className="text-right">{count}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader><TableRow><TableHead>Category</TableHead><TableHead className="text-right">Count</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {rows.map(([key, count]) => (
+            <TableRow key={key}>
+              <TableCell><StatusBadge status={key} /></TableCell>
+              <TableCell className="text-right">{count}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 

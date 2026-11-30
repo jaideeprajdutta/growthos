@@ -91,20 +91,22 @@ export default function OverviewPage() {
             {runningExperiments.length === 0 ? (
               <EmptyState title="No active experiments yet" description="Start your first experiment from the Experiments page." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Experiment</TableHead><TableHead>Status</TableHead><TableHead>Target</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {runningExperiments.slice(0, 5).map((experiment) => (
-                    <TableRow key={experiment.id}>
-                      <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.hypothesis}</TableCell>
-                      <TableCell><StatusBadge status={experiment.status} /></TableCell>
-                      <TableCell className="text-fg-muted">{experiment.targetAudience || "—"}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Experiment</TableHead><TableHead>Status</TableHead><TableHead>Target</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {runningExperiments.slice(0, 5).map((experiment) => (
+                      <TableRow key={experiment.id}>
+                        <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.hypothesis}</TableCell>
+                        <TableCell><StatusBadge status={experiment.status} /></TableCell>
+                        <TableCell className="text-fg-muted">{experiment.targetAudience || "—"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Card>
 
@@ -118,21 +120,23 @@ export default function OverviewPage() {
             {priorityOpportunities.length === 0 ? (
               <EmptyState title="No recorded opportunities yet" description="Record your first growth opportunity on the Opportunities page." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Title</TableHead><TableHead>Confidence</TableHead><TableHead>Status</TableHead><TableHead>Recommended action</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {priorityOpportunities.slice(0, 5).map((opportunity) => (
-                    <TableRow key={opportunity.id}>
-                      <TableCell className="max-w-sm truncate text-fg">{opportunity.title}</TableCell>
-                      <TableCell>{opportunity.confidence}%</TableCell>
-                      <TableCell><StatusBadge status={opportunity.status} /></TableCell>
-                      <TableCell className="text-fg-muted">{opportunity.recommendedNextAction || "—"}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Title</TableHead><TableHead>Confidence</TableHead><TableHead>Status</TableHead><TableHead>Recommended action</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {priorityOpportunities.slice(0, 5).map((opportunity) => (
+                      <TableRow key={opportunity.id}>
+                        <TableCell className="max-w-sm truncate text-fg">{opportunity.title}</TableCell>
+                        <TableCell>{opportunity.confidence}%</TableCell>
+                        <TableCell><StatusBadge status={opportunity.status} /></TableCell>
+                        <TableCell className="text-fg-muted">{opportunity.recommendedNextAction || "—"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Card>
 
@@ -166,20 +170,22 @@ export default function OverviewPage() {
             {activityList.length === 0 ? (
               <EmptyState title="No activity yet" description="Activity entries appear as company data changes — create or edit a company, or record opportunities and experiments." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Activity</TableHead><TableHead>Type</TableHead><TableHead>When</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activityList.slice(0, 10).map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="max-w-sm truncate text-fg">{entry.title}</TableCell>
-                      <TableCell className="text-fg-muted">{entry.action}</TableCell>
-                      <TableCell className="text-xs text-fg-muted">{formatTimestamp(entry.createdAt)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Activity</TableHead><TableHead>Type</TableHead><TableHead>When</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {activityList.slice(0, 10).map((entry) => (
+                      <TableRow key={entry.id}>
+                        <TableCell className="max-w-sm truncate text-fg">{entry.title}</TableCell>
+                        <TableCell className="text-fg-muted">{entry.action}</TableCell>
+                        <TableCell className="text-xs text-fg-muted">{formatTimestamp(entry.createdAt)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Card>
 
@@ -193,19 +199,21 @@ export default function OverviewPage() {
             {actionsList.length === 0 ? (
               <EmptyState title="No outstanding approvals" description="Approved actions are tracked on the Execution page." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Action</TableHead><TableHead>Status</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {actionsList.map((action) => (
-                    <TableRow key={action.id}>
-                      <TableCell className="max-w-sm truncate text-fg">{action.title}</TableCell>
-                      <TableCell><StatusBadge status={action.status} /></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Action</TableHead><TableHead>Status</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {actionsList.map((action) => (
+                      <TableRow key={action.id}>
+                        <TableCell className="max-w-sm truncate text-fg">{action.title}</TableCell>
+                        <TableCell><StatusBadge status={action.status} /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </Card>
 

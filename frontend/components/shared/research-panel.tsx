@@ -160,30 +160,32 @@ export function ResearchPanel({ company }: { company: Company }) {
               {activeRun.errorMessage && <span className="text-destructive">{activeRun.errorMessage}</span>}
             </div>
             {retryError ? <p className="text-sm text-destructive">{retryError}</p> : null}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Page</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Words</TableHead>
-                  <TableHead className="text-right" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(pages.data ?? []).map((page) => (
-                  <TableRow key={page.id}>
-                    <TableCell className="max-w-md truncate font-medium text-fg">{page.title || page.url}</TableCell>
-                    <TableCell><StatusBadge status={page.status} /></TableCell>
-                    <TableCell>{page.wordCount}</TableCell>
-                    <TableCell className="text-right">
-                      {page.status === "failed" && page.id && (
-                        <Button variant="secondary" size="sm" onClick={() => void retryPage(page.id)}>Retry</Button>
-                      )}
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Page</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Words</TableHead>
+                    <TableHead className="text-right" />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {(pages.data ?? []).map((page) => (
+                    <TableRow key={page.id}>
+                      <TableCell className="max-w-md truncate font-medium text-fg">{page.title || page.url}</TableCell>
+                      <TableCell><StatusBadge status={page.status} /></TableCell>
+                      <TableCell>{page.wordCount}</TableCell>
+                      <TableCell className="text-right">
+                        {page.status === "failed" && page.id && (
+                          <Button variant="secondary" size="sm" onClick={() => void retryPage(page.id)}>Retry</Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
             {TERMINAL_STATUSES.has(activeRun.status) && (pages.data ?? []).length === 0 ? (
               <EmptyState
                 title="No pages found"

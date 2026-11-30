@@ -30,6 +30,15 @@ test("mobile layout renders pages and opens the navigation drawer", async ({ pag
   }));
   expect(widths.scroll).toBeLessThanOrEqual(widths.viewport);
 
+  // Overview also renders several dense tables; they must scroll inside their cards.
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const overviewWidths = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+  }));
+  expect(overviewWidths.scroll).toBeLessThanOrEqual(overviewWidths.viewport);
+
   // The desktop sidebar is hidden on mobile; the drawer navigates fine.
   await expect(page.getByLabel("Main navigation")).toHaveCSS("display", "none");
 });
