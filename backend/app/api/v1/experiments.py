@@ -3,9 +3,9 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import (
     company_repository,
     experiment_learning_repository,
@@ -21,6 +21,7 @@ from app.schemas.experiments import (
     ExperimentUpdate,
     experiment_out,
 )
+from app.services import analytics_service
 
 router = APIRouter(tags=["experiments"])
 
@@ -30,10 +31,19 @@ def create_experiment(
     company_id: str,
     data: ExperimentCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> ExperimentOut:
     company_repository.require_company(db, company_id, workspace.id)
     experiment = experiment_repository.create_experiment(db, company_id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "experiment_created",
+        experiment.id,
+        {"companyId": company_id, "experimentId": experiment.id},
+    )
     return experiment_out(experiment)
 
 

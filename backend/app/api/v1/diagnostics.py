@@ -6,13 +6,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
 from app.diagnostics import generate_diagnostics
 from app.models import DiagnosticFinding, DiagnosticRun
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository
 from app.schemas.diagnostics import DiagnosticFindingOut, DiagnosticRunOut, diagnostic_finding_out, diagnostic_run_out
+from app.services import analytics_service
 
 router = APIRouter(tags=["diagnostics"])
 
@@ -21,11 +22,16 @@ router = APIRouter(tags=["diagnostics"])
 def generate_diagnostic(
     company_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> DiagnosticRunOut:
     """Run the diagnostic engine for a company."""
     company_repository.require_company(db, company_id, workspace.id)
-    return diagnostic_run_out(generate_diagnostics(db, company_id))
+    run = generate_diagnostics(db, company_id)
+    metadata = {"companyId": company_id, "diagnosticRunId": run.id}
+    analytics_service.track_record(db, current_user, workspace.id, "diagnosis_started", run.id, metadata)
+    analytics_service.track_record(db, current_user, workspace.id, "diagnosis_completed", run.id, metadata)
+    return diagnostic_run_out(run)
 
 
 @router.get("/companies/{company_id}/diagnostic-runs", response_model=list[DiagnosticRunOut])

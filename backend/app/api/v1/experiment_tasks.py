@@ -3,9 +3,9 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository, experiment_task_repository
 from app.schemas.experiment_tasks import (
     TaskApprove,
@@ -16,6 +16,7 @@ from app.schemas.experiment_tasks import (
     TaskUpdate,
     task_out,
 )
+from app.services import analytics_service
 
 router = APIRouter(tags=["execution-tasks"])
 
@@ -77,10 +78,21 @@ def change_task_status(
     task_id: str,
     data: TaskStatusUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> TaskOut:
     company_repository.require_company(db, company_id, workspace.id)
-    return task_out(experiment_task_repository.change_status(db, task_id, experiment_id, company_id, data))
+    task = experiment_task_repository.change_status(db, task_id, experiment_id, company_id, data)
+    if task.status == "completed":
+        analytics_service.track_record(
+            db,
+            current_user,
+            workspace.id,
+            "task_completed",
+            task.id,
+            {"companyId": company_id, "experimentId": experiment_id, "taskId": task.id},
+        )
+    return task_out(task)
 
 
 @router.post(f"{BASE}/{{task_id}}/approve", response_model=TaskOut)

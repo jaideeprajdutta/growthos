@@ -6,13 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.core.constants import LOCAL_ACTOR
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import DuplicateError, NotFoundError
 from app.db.session import get_db
 from app.models import Experiment, Evidence, Opportunity, OpportunityEvidence
 from app.models.base import utc_now
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.opportunities import generate_opportunities, scoring
 from app.repositories import activity_log_repository, company_repository, experiment_repository, opportunity_repository
 from app.schemas.experiments import ExperimentOut, experiment_out
@@ -27,6 +27,7 @@ from app.schemas.opportunities import (
     opportunity_detail_out,
     opportunity_out,
 )
+from app.services import analytics_service
 
 router = APIRouter(tags=["opportunities"])
 
@@ -36,10 +37,19 @@ def create_opportunity(
     company_id: str,
     data: OpportunityCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> OpportunityOut:
     company_repository.require_company(db, company_id, workspace.id)
     opportunity = opportunity_repository.create_opportunity(db, company_id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "opportunity_created",
+        opportunity.id,
+        {"companyId": company_id, "opportunityId": opportunity.id},
+    )
     return opportunity_out(opportunity)
 
 
@@ -126,6 +136,7 @@ def update_opportunity_status(
     opportunity_id: str,
     data: OpportunityStatusUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> OpportunityOut:
     """Approve or reject an opportunity by setting its status. Status changes are logged."""
@@ -146,6 +157,15 @@ def update_opportunity_status(
         f"Status set to {opportunity.status}.",
     )
     db.commit()
+    if data.status == "selected":
+        analytics_service.track_record(
+            db,
+            current_user,
+            workspace.id,
+            "opportunity_selected",
+            opportunity.id,
+            {"companyId": company_id, "opportunityId": opportunity.id},
+        )
     return opportunity_out(opportunity)
 
 
@@ -154,6 +174,7 @@ def create_experiment_for_opportunity(
     company_id: str,
     opportunity_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> ExperimentOut:
     """Create a proposed experiment linked to the opportunity (experiment creation handoff)."""
@@ -161,6 +182,11 @@ def create_experiment_for_opportunity(
     opportunity = opportunity_repository.get_opportunity(db, opportunity_id, company_id)
     if opportunity is None:
         raise NotFoundError(f"Opportunity {opportunity_id} not found.")
+    existing_experiment = db.execute(
+        select(Experiment.id).where(Experiment.opportunity_id == opportunity.id)
+    ).scalar_one_or_none()
+    if existing_experiment is not None:
+        raise DuplicateError("An experiment already exists for this opportunity.")
     hypothesis = (opportunity.description or opportunity.title).strip() or "Experiment for opportunity."
     experiment = Experiment(
         company_id=company_id,
@@ -183,6 +209,14 @@ def create_experiment_for_opportunity(
         f"Experiment created for opportunity: {opportunity.title}",
     )
     db.commit()
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "experiment_created",
+        experiment.id,
+        {"companyId": company_id, "opportunityId": opportunity.id, "experimentId": experiment.id},
+    )
     return experiment_out(experiment)
 
 

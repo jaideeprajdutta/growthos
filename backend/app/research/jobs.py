@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import DuplicateError, NotFoundError
 from app.db.session import SessionLocal
-from app.models import ResearchPage, ResearchRun, utc_now
+from app.models import ResearchPage, ResearchRun, User, utc_now
 from app.repositories import evidence_repository
 from app.research.crawler import crawl_site
 from app.research.extractor import extract_page_content
 from app.research.robots import fetch_robots_policy
 from app.research.url_safety import fetch_text
+from app.services import analytics_service
 
 logger = logging.getLogger("growthos.research")
 
@@ -47,7 +48,12 @@ def recover_interrupted_runs() -> int:
         db.close()
 
 
-def start_research_job(company_id: str, source_url: str) -> str:
+def start_research_job(
+    company_id: str,
+    source_url: str,
+    requested_by_user_id: str | None = None,
+    workspace_id: str | None = None,
+) -> str:
     """Create a ``pending`` ResearchRun and start background execution; returns the run id."""
     db = SessionLocal()
     try:
@@ -60,7 +66,14 @@ def start_research_job(company_id: str, source_url: str) -> str:
         if active is not None:
             raise DuplicateError("A research run is already in progress for this company.")
 
-        run = ResearchRun(company_id=company_id, source_url=source_url, status="pending", pages_scanned=0)
+        run = ResearchRun(
+            company_id=company_id,
+            source_url=source_url,
+            status="pending",
+            pages_scanned=0,
+            requested_by_user_id=requested_by_user_id,
+            workspace_id=workspace_id,
+        )
         db.add(run)
         db.commit()
         db.refresh(run)
@@ -122,6 +135,21 @@ def _execute_run(run_id: str) -> None:
             run.error_message = str(exc)[:2000]
         run.finished_at = utc_now()
         db.commit()
+        if run.status in ("completed", "partially_completed") and run.requested_by_user_id and run.workspace_id:
+            user = db.get(User, run.requested_by_user_id)
+            if user is not None:
+                analytics_service.track_record(
+                    db,
+                    user,
+                    run.workspace_id,
+                    "research_completed",
+                    run.id,
+                    {
+                        "companyId": run.company_id,
+                        "researchRunId": run.id,
+                        "status": run.status,
+                    },
+                )
     finally:
         db.close()
 

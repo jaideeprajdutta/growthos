@@ -12,6 +12,7 @@ from app.core.exceptions import AuthenticationError, DuplicateError
 from app.core.security import generate_session_token, hash_password, hash_session_token, verify_password
 from app.models import AuthSession, User, Workspace, utc_now
 from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, auth_user_out
+from app.services import analytics_service
 
 
 def _create_session(db: Session, user_id: str) -> str:
@@ -62,6 +63,7 @@ def register(db: Session, data: RegisterRequest) -> AuthResponse:
         db.rollback()
         raise DuplicateError("An account with this email already exists.") from exc
     db.refresh(user)
+    analytics_service.track_record(db, user, workspace.id, "user_registered", user.id)
     return _response(user, token)
 
 
@@ -73,6 +75,13 @@ def login(db: Session, data: LoginRequest) -> AuthResponse:
 
     token = _create_session(db, user.id)
     db.commit()
+    analytics_service.record_event(
+        db,
+        user,
+        user.workspace_id,
+        "user_logged_in",
+        dedupe_key=f"user_logged_in:{uuid4().hex}",
+    )
     return _response(user, token)
 
 

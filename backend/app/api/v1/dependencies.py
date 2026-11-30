@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import hash_session_token
 from app.db.session import get_db
 from app.models import AuthSession, User, Workspace, utc_now
@@ -62,3 +63,10 @@ def get_workspace(
     if workspace is None:
         raise _unauthorized("Workspace is unavailable")
     return workspace
+
+
+def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Allow only allowlisted product-owner accounts to reach internal views."""
+    if not settings.is_admin(current_user.email):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required.")
+    return current_user

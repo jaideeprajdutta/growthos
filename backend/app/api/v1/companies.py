@@ -3,13 +3,13 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository
 from app.schemas.companies import CompanyCreate, CompanyOut, CompanyUpdate, company_out
 from app.schemas.stats import CompanyStatsOut
-from app.services import company_service, stats_service
+from app.services import analytics_service, company_service, stats_service
 
 router = APIRouter(tags=["companies"])
 
@@ -18,9 +18,18 @@ router = APIRouter(tags=["companies"])
 def create_company(
     data: CompanyCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> CompanyOut:
     company = company_service.create_company(db, workspace.id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "company_created",
+        company.id,
+        {"companyId": company.id},
+    )
     return company_out(company)
 
 

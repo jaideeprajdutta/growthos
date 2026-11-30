@@ -3,10 +3,10 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
 from app.measurement.csv_import import parse_measurement_csv
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository, experiment_result_repository
 from app.schemas.experiment_results import (
     CsvPreviewOut,
@@ -17,6 +17,7 @@ from app.schemas.experiment_results import (
     MeasurementImport,
     experiment_result_out,
 )
+from app.services import analytics_service
 
 router = APIRouter(tags=["experiment-results"])
 
@@ -48,11 +49,26 @@ def import_measurements(
     experiment_id: str,
     data: MeasurementImport,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> list[ExperimentResultOut]:
     """Import only rows the user has already previewed and confirmed."""
     company_repository.require_company(db, company_id, workspace.id)
     results = experiment_result_repository.import_measurements(db, experiment_id, company_id, data)
+    for result in results:
+        analytics_service.track_record(
+            db,
+            current_user,
+            workspace.id,
+            "measurement_recorded",
+            result.id,
+            {
+                "companyId": company_id,
+                "experimentId": experiment_id,
+                "resultId": result.id,
+                "source": result.data_source or "imported",
+            },
+        )
     return [experiment_result_out(result) for result in results]
 
 
@@ -66,10 +82,24 @@ def create_experiment_result(
     experiment_id: str,
     data: ExperimentResultCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> ExperimentResultOut:
     company_repository.require_company(db, company_id, workspace.id)
     result = experiment_result_repository.create_experiment_result(db, experiment_id, company_id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "measurement_recorded",
+        result.id,
+        {
+            "companyId": company_id,
+            "experimentId": experiment_id,
+            "resultId": result.id,
+            "source": result.data_source or "user_entered",
+        },
+    )
     return experiment_result_out(result)
 
 

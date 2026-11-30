@@ -5,14 +5,15 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
 from app.models import ResearchPage, ResearchRun
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.research import jobs
 from app.research.url_safety import UnsafeUrlError, is_safe_url
 from app.repositories import company_repository, research_repository
 from app.schemas.research import ResearchRunOut, ResearchRunStart, ResearchPageOut, research_page_out, research_run_out
+from app.services import analytics_service
 
 router = APIRouter(tags=["research"])
 
@@ -22,6 +23,7 @@ def start_research(
     company_id: str,
     data: ResearchRunStart,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> ResearchRunOut:
     """Start a website-research job for a company. Job state is persisted."""
@@ -31,8 +33,16 @@ def start_research(
         is_safe_url(url)
     except UnsafeUrlError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    run_id = jobs.start_research_job(company_id, url)
+    run_id = jobs.start_research_job(company_id, url, current_user.id, workspace.id)
     run = research_repository.get_research_run(db, company_id, run_id)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "research_started",
+        run.id,
+        {"companyId": company_id, "researchRunId": run.id},
+    )
     return research_run_out(run)
 
 

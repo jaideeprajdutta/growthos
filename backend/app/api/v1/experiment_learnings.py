@@ -3,11 +3,12 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository, experiment_learning_repository
 from app.schemas.experiment_learnings import LearningCreate, LearningOut, LearningUpdate, learning_out
+from app.services import analytics_service
 
 router = APIRouter(tags=["experiment-learnings"])
 
@@ -32,10 +33,24 @@ def create_learning(
     experiment_id: str,
     data: LearningCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> LearningOut:
     company_repository.require_company(db, company_id, workspace.id)
-    return learning_out(experiment_learning_repository.save_learning(db, experiment_id, company_id, data))
+    learning = experiment_learning_repository.save_learning(db, experiment_id, company_id, data)
+    analytics_service.track_record(
+        db,
+        current_user,
+        workspace.id,
+        "outcome_reviewed",
+        learning.id,
+        {
+            "companyId": company_id,
+            "experimentId": experiment_id,
+            "status": data.outcome,
+        },
+    )
+    return learning_out(learning)
 
 
 @router.put(BASE, response_model=LearningOut)

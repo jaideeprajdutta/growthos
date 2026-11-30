@@ -5,6 +5,10 @@ for the documented variables. No secrets are read from code or committed files.
 """
 
 import os
+import re
+
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class Settings:
@@ -42,6 +46,15 @@ class Settings:
 
         self.allow_registration = os.getenv("ALLOW_REGISTRATION", "true").strip().lower() != "false"
 
+        admin_emails = {
+            email.strip().lower()
+            for email in os.getenv("ADMIN_EMAILS", "").split(",")
+            if email.strip()
+        }
+        if any(not _EMAIL_PATTERN.fullmatch(email) for email in admin_emails):
+            raise ValueError("ADMIN_EMAILS must be a comma-separated list of valid email addresses.")
+        self.admin_emails = frozenset(admin_emails)
+
         ai_provider = os.getenv("AI_PROVIDER", "").strip().lower()
         if ai_provider not in ("", "openai", "anthropic"):
             raise ValueError("AI_PROVIDER must be 'openai' or 'anthropic'.")
@@ -50,6 +63,12 @@ class Settings:
             os.getenv("AI_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or ""
         ).strip()
         self.ai_model = os.getenv("AI_MODEL", "").strip()
+
+    def is_admin(self, email: str | None) -> bool:
+        """Return true when an email is on the server-side admin allowlist."""
+        if not email:
+            return False
+        return email.strip().lower() in self.admin_emails
 
 
 settings = Settings()
