@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ApiError, growthosApi } from "@/lib/api";
+import { trackProductEvent } from "@/lib/analytics";
 import { clearToken, getToken, setToken, UNAUTHORIZED_EVENT } from "@/lib/auth-token";
 import type { AuthResponse, AuthUser, LoginInput, RegisterInput } from "@/types";
 
@@ -38,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(current);
         setAuthError(false);
         setStatus("authenticated");
+        trackProductEvent("user_returned", {}, { oncePerSession: true });
       })
       .catch((error: Error) => {
         if (cancelled) return;

@@ -81,6 +81,15 @@ export const EXECUTION_ACTION_STATUSES = ["pending", "approved", "scheduled", "i
 export const INTEGRATION_PROVIDERS = ["google_analytics", "google_search_console", "hubspot", "shopify", "stripe", "meta_ads", "google_ads", "crm", "other"] as const;
 export const INTEGRATION_STATUSES = ["configured", "connected", "disconnected", "error"] as const;
 
+export const FEEDBACK_CATEGORIES = ["general", "bug", "feature"] as const;
+export const FEEDBACK_STATUSES = ["new", "reviewing", "planned", "resolved", "rejected"] as const;
+export const feedbackSchema = z.object({
+  category: z.enum(FEEDBACK_CATEGORIES),
+  message: z.string().trim().min(10, "Add at least 10 characters so we can understand the feedback.").max(4000),
+  context: z.string().trim().max(1000).optional(),
+  rating: z.number().int().min(1).max(5).optional(),
+});
+
 export const EXPERIMENT_TRANSITIONS: Record<string, readonly string[]> = {
   proposed: ["approved", "cancelled"],
   approved: ["running", "paused", "cancelled"],

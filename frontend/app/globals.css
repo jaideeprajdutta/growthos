@@ -24,9 +24,12 @@
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-muted: var(--bg-muted);
+  --color-muted: var(--bg-muted);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-line: var(--line);
+  --color-border: var(--line);
+  --color-focus: var(--focus);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-success: var(--success);

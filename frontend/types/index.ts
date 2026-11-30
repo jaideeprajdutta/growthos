@@ -3,6 +3,111 @@ export interface AuthUser {
   email: string;
   displayName: string;
   workspaceId: string;
+  isAdmin: boolean;
+}
+
+export type ProductEventType =
+  | "user_registered"
+  | "user_logged_in"
+  | "user_returned"
+  | "company_created"
+  | "onboarding_completed"
+  | "research_started"
+  | "research_completed"
+  | "evidence_viewed"
+  | "diagnosis_started"
+  | "diagnosis_completed"
+  | "opportunity_created"
+  | "opportunity_selected"
+  | "experiment_created"
+  | "task_completed"
+  | "measurement_recorded"
+  | "outcome_reviewed";
+
+export type ProductEventMetadata = {
+  companyId?: string;
+  researchRunId?: string;
+  diagnosticRunId?: string;
+  opportunityId?: string;
+  experimentId?: string;
+  taskId?: string;
+  resultId?: string;
+  status?: string;
+  source?: string;
+  count?: number;
+  step?: string;
+};
+
+export interface ProductEventAck {
+  eventId: string;
+  status: "recorded" | "duplicate";
+}
+
+export type FeedbackCategory = "general" | "bug" | "feature";
+export type FeedbackStatus = "new" | "reviewing" | "planned" | "resolved" | "rejected";
+
+export interface FeedbackCreate {
+  category: FeedbackCategory;
+  message: string;
+  context?: string;
+  rating?: number;
+}
+
+export interface Feedback {
+  id: string;
+  category: FeedbackCategory;
+  message: string;
+  context: string | null;
+  rating: number | null;
+  status: FeedbackStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminFeedback extends Feedback {
+  workspaceId: string;
+  userEmail: string;
+  userName: string;
+}
+
+export interface AdminAnalyticsTotals {
+  registeredUsers: number;
+  companiesCreated: number;
+  onboardingCompletedUsers: number;
+  researchStartedUsers: number;
+  researchCompletedUsers: number;
+  evidenceViewedUsers: number;
+  diagnosisStartedUsers: number;
+  diagnosisCompletedUsers: number;
+  opportunitiesCreated: number;
+  opportunitiesSelectedUsers: number;
+  experimentsCreated: number;
+  tasksCompleted: number;
+  measurementsRecorded: number;
+  outcomesReviewedUsers: number;
+  returningUsers: number;
+}
+
+export interface AdminAnalyticsFunnelStep {
+  key: string;
+  label: string;
+  fromEvent: string;
+  toEvent: string;
+  fromCount: number;
+  toCount: number;
+  convertedUsers: number;
+  conversionPct: number | null;
+  denominator: string;
+}
+
+export interface AdminAnalytics {
+  rangeDays: number;
+  fromDate: string;
+  toDate: string;
+  totals: AdminAnalyticsTotals;
+  funnel: AdminAnalyticsFunnelStep[];
+  daily: { date: string; events: number }[];
+  notes: string[];
 }
 
 export interface AuthResponse {

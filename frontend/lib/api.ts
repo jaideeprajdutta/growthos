@@ -1,8 +1,16 @@
 import type {
   ActivityLogEntry,
   AIStatus,
+  AdminAnalytics,
+  AdminFeedback,
   AuthResponse,
   AuthUser,
+  Feedback,
+  FeedbackCreate,
+  FeedbackStatus,
+  ProductEventAck,
+  ProductEventMetadata,
+  ProductEventType,
   Company,
   CompanyCreate,
   CompanyProfile,
@@ -80,7 +88,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail: string | undefined;
     try {
       const body = await response.json();
-      detail = typeof body?.detail === "string" ? body.detail : Array.isArray(body?.detail) ? "Validation failed." : undefined;
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body?.detail)) {
+        detail = body.detail
+          .map((issue: { loc?: unknown[]; msg?: string }) => {
+            const field = Array.isArray(issue.loc)
+              ? issue.loc.filter((part) => part !== "body" && part !== "query").join(".")
+              : "";
+            const message = issue.msg ?? "Invalid value";
+            return field ? `${field}: ${message}` : message;
+          })
+          .filter(Boolean)
+          .join("; ");
+      }
     } catch {
       /* body is not JSON */
     }
@@ -313,4 +334,31 @@ export const growthosApi = {
     request(`/companies/${encodeURIComponent(companyId)}/opportunities/${encodeURIComponent(opportunityId)}/experiments`, { method: "POST" }),
   linkEvidenceToOpportunity: (companyId: string, opportunityId: string, evidenceIds: string[]): Promise<LinkEvidenceOut> =>
     request(`/companies/${encodeURIComponent(companyId)}/opportunities/${encodeURIComponent(opportunityId)}/evidence`, { method: "POST", body: JSON.stringify({ evidenceIds }) }),
+
+  recordProductEvent: (
+    eventType: ProductEventType,
+    eventId: string,
+    metadata: ProductEventMetadata = {}
+  ): Promise<ProductEventAck> =>
+    request("/product-events", {
+      method: "POST",
+      body: JSON.stringify({ eventType, eventId, metadata }),
+    }),
+  submitFeedback: (input: FeedbackCreate): Promise<Feedback> =>
+    request("/feedback", { method: "POST", body: JSON.stringify(input) }),
+  listFeedback: (): Promise<Feedback[]> => request("/feedback"),
+  getAdminAnalytics: (days: number): Promise<AdminAnalytics> =>
+    request(`/admin/analytics?days=${days}`),
+  listAdminFeedback: (filters?: { status?: FeedbackStatus; category?: Feedback["category"] }): Promise<AdminFeedback[]> => {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.category) params.set("category", filters.category);
+    const query = params.toString();
+    return request(`/admin/feedback${query ? `?${query}` : ""}`);
+  },
+  updateAdminFeedbackStatus: (id: string, status: FeedbackStatus): Promise<AdminFeedback> =>
+    request(`/admin/feedback/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
 };
