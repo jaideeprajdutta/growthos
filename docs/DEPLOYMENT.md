@@ -27,6 +27,18 @@ Supabase Free PostgreSQL (session pooler)
 
 The browser only receives the public backend URL and a signed-in user's bearer token. Database credentials and optional AI keys stay in the backend environment. The frontend never reads `DATABASE_URL`.
 
+## Live deployment record
+
+These identifiers are public metadata; no credentials are recorded here.
+
+| Layer | Live value |
+| --- | --- |
+| Frontend | Vercel Hobby project `jaideeprajduttas-projects/growthos`, production URL <https://growthos-woad.vercel.app> |
+| Frontend deployment | `dpl_DmdLbaDpPyK9Cf4rueCr4YTGuYY9` (`READY`, aliased to the production URL) |
+| Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
+| Backend CORS deploy | `dep-dc6ivvu8bjmc73864s00`, origin `https://growthos-woad.vercel.app` |
+| Database | Supabase project `growthos`, ref `uwpdxeirbccffervydhp`, region `us-west-2`, observed pooler port `5432` |
+
 ## What is production-ready in this build
 
 - **Authentication:** email/password registration, login, logout, `/auth/me`; PBKDF2-HMAC-SHA256 password hashes; random bearer tokens stored only as SHA-256 digests; seven-day sessions by default.
@@ -42,12 +54,12 @@ The browser only receives the public backend URL and a signed-in user's bearer t
 2. Create a **new project** on the Free plan. Do not add billing details.
 3. Choose a region close to the Render backend region (`oregon` is the Render default in `render.yaml`).
 4. Set a strong database password and store it temporarily in a password manager. It is written only to the Render `DATABASE_URL` secret.
-5. In **Project Settings → Database → Connection string**, select the **Session pooler** connection string (port `6543`) and copy it. Convert the scheme to `postgresql+psycopg://` if Supabase returns `postgresql://`.
+5. In **Project Settings → Database → Connection string**, select the **Session pooler** connection string and copy it. Supabase endpoints vary by project; this deployment observed port `5432` (older guides often show `6543`). Use the exact host and port shown by your dashboard rather than guessing. Convert the scheme to `postgresql+psycopg://` if Supabase returns `postgresql://`.
 
 Example (never commit the real value):
 
 ```
-postgresql+psycopg://postgres.<project-ref>:<password>@<region>.pooler.supabase.com:6543/postgres?sslmode=require
+postgresql+psycopg://postgres.<project-ref>:<password>@<region>.pooler.supabase.com:<pooler-port>/postgres?sslmode=require
 ```
 
 The engine uses a small pool (`pool_size=5`, `max_overflow=5`) so the free-plan connection ceiling is respected.
@@ -115,6 +127,8 @@ vercel env add NEXT_PUBLIC_API_BASE_URL production
 vercel --prod
 ```
 
+`vercel link` creates `frontend/.vercel/`, which is ignored by `frontend/.gitignore`. Keep Vercel CLI up to date: version `46.0.2` failed with `This endpoint requires version 47.2.2 or later`; this deployment used `vercel@68.0.0`. Upgrade with `npm install -g vercel@latest` if an older CLI is installed.
+
 Alternatively, import the repository in the Vercel dashboard with framework preset **Next.js**, root directory `frontend`, and add the same environment variable. Vercel detects `next build`; no custom build command is required.
 
 The production build includes `/login` and `/register`. The frontend calls `${NEXT_PUBLIC_API_BASE_URL}/api/v1/...`, so the value must be the Render origin only — no trailing `/api/v1`.
@@ -150,7 +164,7 @@ Use a real browser, not only `curl`:
 - **Render free backend sleeps** after 15 minutes without inbound traffic. The first request after idle takes about one minute; Vercel requests may time out during that wake-up. Retry once. All data lives in Supabase, so sleep loses no records.
 - **Render free filesystem is ephemeral.** Local SQLite, uploads, or any file written by the process disappear on redeploy/restart. PostgreSQL is mandatory in production.
 - **Render free services have 750 instance-hours/month** per workspace and limited included bandwidth. Without a payment method, exceeding bandwidth suspends free services instead of charging. Stay within free limits to keep the app online.
-- **Supabase free projects can be paused after inactivity** and are limited to 500 MB per project. Restore from the dashboard if paused.
+- **Supabase free projects can be paused after inactivity** and are limited to 500 MB per project. Restore from the dashboard if paused. The organisation for this project showed a previous-cycle quota warning; the current cycle showed `0 / 5 GB` database, `0 / 500 MB` storage, and `0 / 50,000` MAU. If an organisation remains over quota, Supabase may restrict free projects from a stated date, so monitor the dashboard.
 - **Vercel Hobby is for non-commercial use** and has 100 GB transfer, 1M CDN requests, and 100 deployments/day. It does not include custom domains on the free tier.
 - **Research jobs run inside the backend process.** They are not a durable queue. A redeploy or sudden process exit interrupts them; startup recovery marks interrupted runs failed so the UI can retry. Long jobs should later move to a dedicated worker.
 - **Authentication rate limiting is process-local.** It deters casual brute force but is not shared across multiple backend instances. Keep one free instance.
@@ -166,14 +180,25 @@ Use a real browser, not only `curl`:
 - Session tokens are random and only their SHA-256 hashes are stored. Revocation on logout is immediate.
 - Optional AI credentials, if ever added, belong only in the backend environment.
 
-## 8. Verification evidence to collect for the final report
+## 8. Verification evidence collected
 
-- Live frontend URL and backend health URLs.
-- Result of unauthenticated `/api/v1/companies` → `401`.
-- Result of `/api/v1/health/ready` → `{"status":"ready"}`.
-- Confirmation that `/docs` and `/openapi.json` are disabled.
-- Browser check of registration, login/logout, tenant isolation, company creation, research/evidence, opportunities, experiments, execution, analytics, error states, and mobile layout.
-- `git rev-parse HEAD` and `git status --porcelain` after all commits are pushed.
+### Local checks before deployment
+
+- Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `123 passed`.
+- Alembic: head is `20261123_authentication`; a fresh SQLite migration to head succeeded.
+- Frontend: `npm run typecheck`, ESLint (`0 errors`), `npm run build`, and `npm run e2e` (`25 passed`) all succeeded.
+- The mobile E2E check seeds a real experiment and asserts that `/analytics` and `/` have no document-level horizontal overflow at a 375 px viewport.
+
+### Live production checks
+
+- Frontend production URL returned `200`; deployment state was `READY`.
+- `GET /api/v1/health` → `{"status":"ok"}`; `GET /api/v1/health/ready` → `{"status":"ready"}`.
+- Unauthenticated `GET /api/v1/companies` → `401 {"detail":"Authentication required"}`.
+- `/docs` and `/openapi.json` → `404`.
+- Browser-verified: registration, company onboarding, website research with one scanned page and persisted evidence, AI-disabled/error states, opportunity recording and prioritisation, experiment creation through approval/start/task approval/completion/measurement/complete/outcome review, reload persistence, decision history, analytics totals, logout/login, and tenant isolation (a second account saw no companies and received `404` for direct cross-tenant IDs).
+- Mobile checks at 389 px iframe width: `/`, `/analytics`, `/experiments`, and experiment detail had `scrollWidth == clientWidth`; the `Open menu` navigation dialog opened correctly.
+- Network inspection showed only `growthos-woad.vercel.app` and `growthos-api-l2v8.onrender.com`; no localhost requests and no secret values in browser-visible data.
+- Final report should also capture `git rev-parse HEAD`, `git rev-parse origin/master`, and `git status --porcelain` after all commits are pushed.
 - Monthly cost calculation: Vercel $0 + Supabase $0 + Render $0 = ₹0, with no payment method added.
 
 ## Official references
