@@ -123,11 +123,11 @@ cd frontend
 npm run e2e        # npx playwright test
 ```
 
-Tests cover: application rendering and sidebar navigation, company selection, onboarding form validation, business-intelligence research display, growth diagnosis, opportunity listing/status transitions, experiment handoff, evidence on opportunity details, duplicate submissions, cross-company isolation, mobile layout, persistence after reload, and backend-unavailable handling. Records are seeded through the real backend API (plus a `seed.py` helper for research rows) and use only isolated data.
+Tests cover: application rendering and sidebar navigation, company selection, onboarding validation and draft persistence, business-intelligence research display, growth diagnosis, opportunity listing/status transitions, experiment handoff, evidence on opportunity details, duplicate submissions, cross-company isolation, mobile layout, persistence after reload, backend-unavailable handling, feedback submission, admin-only access, and reliability fixes. Records are seeded through the real backend API (plus a `seed.py` helper for research rows) and use only isolated data.
 
 ## Current implementation status
 
-GrowthOS — the product shell plus Phase 2: website research, business intelligence, growth diagnosis and opportunities. Details: [docs/PRODUCT_IMPLEMENTATION_STATUS.md](docs/PRODUCT_IMPLEMENTATION_STATUS.md).
+GrowthOS Phase 5 — public product shell, authentication/workspaces, research, business intelligence, growth diagnosis, opportunities, experiments/results/learning, execution, first-party product analytics, in-product feedback, and a secure product-owner admin view. Details: [docs/PRODUCT_IMPLEMENTATION_STATUS.md](docs/PRODUCT_IMPLEMENTATION_STATUS.md).
 
 ## Known limitations
 
