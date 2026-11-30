@@ -41,7 +41,11 @@ def upgrade() -> None:
             "users",
             sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         )
-    op.execute("UPDATE users SET is_active = 1 WHERE is_active IS NULL")
+    op.execute(
+        sa.update(sa.table("users", sa.column("is_active", sa.Boolean())))
+        .values(is_active=True)
+        .where(sa.column("is_active").is_(None))
+    )
 
     if not _has_table("auth_sessions"):
         op.create_table(
