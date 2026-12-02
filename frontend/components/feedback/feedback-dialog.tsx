@@ -28,7 +28,7 @@ const CATEGORY_LABELS: Record<FeedbackCategory, string> = {
 };
 
 const CONTROL_CLASS =
-  "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg placeholder:text-fg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60";
+  "w-full rounded-md border border-line-strong bg-bg-raised px-3 py-2 text-sm text-fg transition-colors placeholder:text-fg-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:opacity-60";
 
 function FieldError({ id, children }: { id: string; children?: string }) {
   if (!children) return null;
@@ -108,10 +108,10 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
   if (submitted) {
     return (
       <Dialog open={open} onClose={handleClose} title="Send feedback" className="max-w-lg">
-        <div role="status" className="flex flex-col items-start gap-3 rounded-xl border border-success/30 bg-success/5 p-5">
+        <div role="status" className="flex flex-col items-start gap-3 rounded-md border border-success/30 bg-success-soft/40 p-5">
           <CheckCircle2 className="h-6 w-6 text-success" aria-hidden="true" />
           <div>
-            <h3 className="text-base font-semibold text-fg">Feedback received</h3>
+            <h3 className="font-display text-lg leading-tight text-fg">Feedback received</h3>
             <p className="mt-1 text-sm text-fg-muted">
               We saved your {CATEGORY_LABELS[category].toLowerCase()} in your workspace. The product team reviews every
               submission; you don&apos;t need to do anything else.
@@ -140,7 +140,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
     >
       <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)} aria-busy={submitting}>
         <div>
-          <label htmlFor="feedback-category" className="text-sm font-medium text-fg">
+          <label htmlFor="feedback-category" className="text-[13px] font-medium text-fg">
             Category
           </label>
           <select
@@ -202,7 +202,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
         </div>
 
         <div className="sm:max-w-[14rem]">
-          <label htmlFor="feedback-rating" className="text-sm font-medium text-fg">
+          <label htmlFor="feedback-rating" className="text-[13px] font-medium text-fg">
             Rating (optional)
           </label>
           <select
@@ -225,7 +225,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
         </div>
 
         {submitError ? (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive-soft/40 px-3 py-2 text-sm text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{submitError}</span>
           </div>

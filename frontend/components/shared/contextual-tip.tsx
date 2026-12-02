@@ -59,20 +59,20 @@ export function ContextualTip({ id, title = "Good to know", children, className 
       role="note"
       aria-label={title}
       className={cn(
-        "flex items-start gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-sm text-fg-muted",
+        "flex items-start gap-3 border-l-2 border-accent/40 bg-bg-muted/40 px-4 py-3 text-sm text-fg-muted",
         className
       )}
     >
-      <Info className="mt-0.5 h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-fg-subtle" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-fg">{title}</p>
-        <div className="mt-0.5 leading-relaxed">{children}</div>
+        <p className="text-[13px] font-medium text-fg">{title}</p>
+        <div className="mt-0.5 text-xs leading-relaxed">{children}</div>
       </div>
       <button
         type="button"
         aria-label={`Dismiss ${title} tip`}
         onClick={dismiss}
-        className="-mr-1 shrink-0 rounded-md p-1 text-fg-muted transition-colors hover:bg-bg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className="-mr-1 shrink-0 rounded-md p-1 text-fg-subtle transition-colors hover:bg-bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
