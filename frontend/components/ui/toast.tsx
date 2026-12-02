@@ -63,7 +63,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ add, dismiss }}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed right-4 top-4 z-50 flex flex-col gap-2">
+      <div aria-live="polite" className="pointer-events-none fixed right-3 top-3 z-50 flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 sm:right-4 sm:top-4">
         {list.map((item) => (
           <ToastView key={item.id} item={item} onClose={() => dismiss(item.id)} />
         ))}
@@ -86,10 +86,10 @@ export function useToast() {
 }
 
 const KIND_CLASSES: Record<ToastKind, string> = {
-  success: "border-line bg-bg text-fg",
-  error: "border-destructive/60 bg-bg text-fg",
-  warning: "border-warning/60 bg-bg text-fg",
-  info: "border-line bg-bg text-fg",
+  success: "border-l-success",
+  error: "border-l-destructive",
+  warning: "border-l-warning",
+  info: "border-l-accent",
 };
 
 function ToastView({ item, onClose }: { item: ToastItem; onClose: () => void }) {
@@ -99,13 +99,23 @@ function ToastView({ item, onClose }: { item: ToastItem; onClose: () => void }) 
   }, [onClose]);
 
   return (
-    <div className={cn("pointer-events-auto w-full max-w-sm rounded-lg border px-4 py-3 shadow-lg backdrop-blur-sm", KIND_CLASSES[item.kind])}>
+    <div
+      className={cn(
+        "pointer-events-auto w-full rounded-md border border-line border-l-2 bg-bg-raised px-4 py-3 shadow-lg",
+        KIND_CLASSES[item.kind]
+      )}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           {item.title ? <p className="text-sm font-semibold text-fg">{item.title}</p> : null}
-          <p className="text-sm text-fg-muted">{item.message}</p>
+          <p className="text-sm leading-relaxed text-fg-muted">{item.message}</p>
         </div>
-        <button type="button" aria-label="Dismiss" onClick={onClose} className="shrink-0 rounded-md p-1 text-fg-muted hover:bg-muted hover:text-fg">
+        <button
+          type="button"
+          aria-label="Dismiss"
+          onClick={onClose}
+          className="shrink-0 rounded-sm p-1 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+        >
           <X className="h-4 w-4" />
         </button>
       </div>

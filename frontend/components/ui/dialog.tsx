@@ -60,20 +60,32 @@ export function Dialog({ open, onClose, title, description, children, className,
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={ariaLabel ?? title ?? "Dialog"}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-      <div className="absolute inset-0 overflow-y-auto p-4">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="thin-scroll absolute inset-0 overflow-y-auto p-3 sm:p-6">
         <div className="flex min-h-full items-center justify-center">
-          <div ref={panelRef} tabIndex={-1} className={cn("relative w-full max-w-md rounded-xl border border-line bg-bg shadow-2xl outline-none", className)}>
-            <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
-              <div>
-                {title ? <h2 className="text-lg font-semibold text-fg">{title}</h2> : null}
-                {description ? <p className="mt-1 text-sm text-fg-muted">{description}</p> : null}
+          <div
+            ref={panelRef}
+            tabIndex={-1}
+            className={cn(
+              "animate-rise relative w-full max-w-md rounded-xl border border-line-strong bg-bg-raised shadow-2xl outline-none",
+              className
+            )}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
+              <div className="min-w-0">
+                {title ? <h2 className="font-display text-xl leading-tight text-fg">{title}</h2> : null}
+                {description ? <p className="mt-1 text-sm leading-relaxed text-fg-muted">{description}</p> : null}
               </div>
-              <button type="button" aria-label="Close" onClick={onClose} className="text-fg-muted hover:text-fg">
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={onClose}
+                className="-mr-1 shrink-0 rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="px-6 py-5">{children}</div>
+            <div className="px-5 py-5 sm:px-6">{children}</div>
           </div>
         </div>
       </div>
