@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -54,7 +54,11 @@ const EMPTY_FORM_VALUES: IntegrationFormValues = { provider: "other", status: "c
 export default function IntegrationsPage() {
   const { company: activeCompany, loading, error } = useActiveCompany();
   const companyId = activeCompany?.id ?? "";
-  const { data: integrations, loading: loadingIntegrations } = useApi<Integration[]>(companyId ? () => growthosApi.listIntegrations(companyId) : null, `integrations-${companyId}`);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { data: integrations, loading: loadingIntegrations } = useApi<Integration[]>(
+    companyId ? () => growthosApi.listIntegrations(companyId) : null,
+    `integrations-${companyId}-${refreshKey}`
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Integration | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -62,6 +66,7 @@ export default function IntegrationsPage() {
   const [deleting, setDeleting] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const toast = useToast();
+  const refresh = () => setRefreshKey((key) => key + 1);
 
   const form = useForm<IntegrationFormValues>({
     resolver: zodResolver(integrationSchema),
@@ -96,6 +101,7 @@ export default function IntegrationsPage() {
       setDialogOpen(false);
       setEditing(null);
       form.reset(EMPTY_FORM_VALUES);
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save the integration.");
     } finally {
@@ -109,6 +115,7 @@ export default function IntegrationsPage() {
       await growthosApi.deleteIntegration(companyId, integrationId);
       toast.success("Integration removed");
       setConfirmDeleteId(null);
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete the integration.");
     } finally {
@@ -135,102 +142,160 @@ export default function IntegrationsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Data · Connections"
         title="Integrations"
         description="A manual catalog of integrations for the active company. This deployment does not connect to third-party accounts or sync their data."
-        actions={<Button onClick={openAdd}><Plus className="h-4 w-4" /> Record integration</Button>}
+        actions={<Button variant="primary" onClick={openAdd}><Plus className="h-4 w-4" aria-hidden="true" /> Record integration</Button>}
       />
 
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {[1, 2, 3].map((index) => (
-            <Card key={index} className="p-4"><div className="h-4 w-36 rounded bg-muted" /><div className="mt-2 h-3 w-48 rounded bg-muted" /></Card>
-          ))}
-        </div>
+        <Card className="space-y-3 p-5">
+          <div className="h-4 w-36 rounded bg-line/70" />
+          <div className="h-3 w-64 rounded bg-line/70" />
+        </Card>
       ) : error ? (
         <EmptyState title="Couldn't load the workspace" description={error} />
       ) : !activeCompany ? (
-        <EmptyState title="No active company yet" description="Add a company first — integrations are recorded per company." action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>} />
+        <EmptyState
+          title="No active company yet"
+          description="Add a company first — integrations are recorded per company."
+          action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>}
+        />
       ) : loadingIntegrations ? (
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {[1, 2, 3].map((index) => (
-            <Card key={index} className="p-4"><div className="h-4 w-36 rounded bg-muted" /><div className="mt-2 h-3 w-48 rounded bg-muted" /></Card>
-          ))}
-        </div>
+        <Card className="space-y-3 p-5">
+          <div className="h-4 w-36 rounded bg-line/70" />
+          <div className="h-3 w-48 rounded bg-line/70" />
+        </Card>
       ) : (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>Provider catalog</CardTitle>
-              <CardDescription>Manual records only — none of these providers is connected in this deployment.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <section aria-labelledby="provider-catalog-heading">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 id="provider-catalog-heading" className="font-display text-xl leading-tight text-fg">Provider catalog</h2>
+                <p className="mt-1 text-xs text-fg-muted">Manual records only — none of these providers is connected in this deployment.</p>
+              </div>
+              <p className="meta">{KNOWN_INTEGRATIONS.length} providers</p>
+            </div>
+            <Card className="overflow-hidden">
+              <ul className="grid sm:grid-cols-2 lg:grid-cols-3">
                 {KNOWN_INTEGRATIONS.map((integration) => (
-                  <div key={integration.provider} className="flex items-center justify-between rounded-lg border border-line bg-bg px-3 py-2.5">
-                    <span className="text-sm font-medium text-fg">{integration.label}</span>
+                  <li
+                    key={integration.provider}
+                    className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 last:border-0 sm:[&:nth-last-child(-n+2)]:border-b-0 lg:[&:nth-last-child(-n+3)]:border-b-0"
+                  >
+                    <span className="min-w-0 truncate text-[13px] text-fg">{integration.label}</span>
                     <Badge>Not connected</Badge>
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </CardContent>
-          </Card>
+              </ul>
+            </Card>
+          </section>
 
-          <Card>
-            <CardHeader><CardTitle>Configured integrations</CardTitle><CardDescription>Integrations recorded for this company.</CardDescription></CardHeader>
-            {catalog.length === 0 ? (
-              <div className="p-6"><EmptyState title="No integrations configured" description="Record an integration to start configuring or connecting third-party tools for this company." /></div>
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow><TableHead>Provider</TableHead><TableHead>Status</TableHead><TableHead>Connected at</TableHead><TableHead /></TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {catalog.map((integration) => (
-                      <TableRow key={integration.id}>
-                        <TableCell className="text-fg">{PROVIDER_LABELS[integration.provider] ?? integration.provider}</TableCell>
-                        <TableCell><StatusBadge status={integration.status} /></TableCell>
-                        <TableCell className="text-xs text-fg-muted">{integration.connectedAt ? formatTimestamp(integration.connectedAt) : "—"}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <button type="button" aria-label={`Edit ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => openEdit(integration)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg></button>
-                            <button type="button" aria-label={`Delete ${PROVIDER_LABELS[integration.provider] ?? integration.provider}`} onClick={() => setConfirmDeleteId(integration.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+          <section aria-labelledby="configured-integrations-heading">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 id="configured-integrations-heading" className="font-display text-xl leading-tight text-fg">Configured integrations</h2>
+                <p className="mt-1 text-xs text-fg-muted">Manual integration records for this company.</p>
               </div>
-            )}
-          </Card>
+              <p className="meta">{catalog.length} recorded</p>
+            </div>
+            <Card className="overflow-hidden">
+              {catalog.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    title="No integrations configured"
+                    description="Record an integration to keep a manual record of the tools this company uses."
+                    action={<Button variant="primary" size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Record integration</Button>}
+                  />
+                </div>
+              ) : (
+                <div className="thin-scroll overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Provider</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Connected at</TableHead>
+                        <TableHead className="text-right">Manage</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {catalog.map((integration) => {
+                        const label = PROVIDER_LABELS[integration.provider] ?? integration.provider;
+                        return (
+                          <TableRow key={integration.id}>
+                            <TableCell className="font-medium text-fg">{label}</TableCell>
+                            <TableCell><StatusBadge status={integration.status} /></TableCell>
+                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                              {integration.connectedAt ? formatTimestamp(integration.connectedAt) : "—"}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center justify-end gap-0.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${label}`}
+                                  onClick={() => openEdit(integration)}
+                                  className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                                >
+                                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${label}`}
+                                  onClick={() => setConfirmDeleteId(integration.id)}
+                                  className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </Card>
+          </section>
         </>
       )}
 
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} title={editing ? "Edit integration" : "Record an integration"} className="max-w-2xl">
-        <div className="space-y-4">
-          <Select label="Provider" value={form.watch("provider") ?? "other"} onChange={(value) => form.setValue("provider", value as IntegrationFormValues["provider"])} options={INTEGRATION_PROVIDERS.map((provider) => ({ value: provider, label: PROVIDER_LABELS[provider] ?? provider }))} error={form.formState.errors.provider?.message} />
-          <Select label="Status" value={form.watch("status") ?? "configured"} onChange={(value) => form.setValue("status", value as IntegrationFormValues["status"])} options={STATUS_OPTIONS} error={form.formState.errors.status?.message} />
-          <Input
-            label="Settings (JSON object)"
-            placeholder="{}"
-            hint={'Optional. Enter a JSON object, e.g. {"projectId":"my-project"}.'}
-            {...form.register("settings")}
-            onInput={() => setSettingsError(null)}
-            error={settingsError ?? undefined}
-          />
-          <div className="flex justify-end gap-2">
+        <div className="space-y-5">
+          <div className="space-y-4">
+            <p className="eyebrow">Connection</p>
+            <Select label="Provider" value={form.watch("provider") ?? "other"} onChange={(value) => form.setValue("provider", value as IntegrationFormValues["provider"])} options={INTEGRATION_PROVIDERS.map((provider) => ({ value: provider, label: PROVIDER_LABELS[provider] ?? provider }))} error={form.formState.errors.provider?.message} />
+            <Select label="Status" value={form.watch("status") ?? "configured"} onChange={(value) => form.setValue("status", value as IntegrationFormValues["status"])} options={STATUS_OPTIONS} error={form.formState.errors.status?.message} />
+          </div>
+          <div className="space-y-4 border-t border-line pt-5">
+            <p className="eyebrow">Settings</p>
+            <Input
+              label="Settings (JSON object)"
+              placeholder="{}"
+              hint={'Optional. Enter a JSON object, e.g. {"projectId":"my-project"}.'}
+              {...form.register("settings")}
+              onInput={() => setSettingsError(null)}
+              error={settingsError ?? undefined}
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-line pt-5">
             <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={submitting}>Cancel</Button>
-            <Button onClick={() => void form.handleSubmit((values) => void saveIntegration(values))()} disabled={submitting}>
+            <Button variant="primary" onClick={() => void form.handleSubmit((values) => void saveIntegration(values))()} disabled={submitting}>
               {submitting ? "Saving…" : editing ? "Update integration" : "Record integration"}
             </Button>
           </div>
         </div>
       </Dialog>
 
-      <Dialog open={Boolean(confirmDeleteId)} onClose={() => setConfirmDeleteId(null)} title="Delete integration" description={`Delete ${catalog.find((item) => item.id === confirmDeleteId)?.provider ?? "this integration"}? This cannot be undone.`}>
+      <Dialog
+        open={Boolean(confirmDeleteId)}
+        onClose={() => setConfirmDeleteId(null)}
+        title="Delete integration"
+        description={`Delete ${catalog.find((item) => item.id === confirmDeleteId)?.provider ?? "this integration"}? This cannot be undone.`}
+      >
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmDeleteId(null)} disabled={deleting}>Cancel</Button>
           <Button variant="destructive" onClick={() => void deleteIntegration(confirmDeleteId!)} disabled={deleting}>{deleting ? "Deleting…" : "Delete"}</Button>
