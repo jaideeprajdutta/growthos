@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -11,7 +11,7 @@ import { growthosApi } from "@/lib/api";
 import { EXECUTION_ACTION_STATUSES, executionActionSchema } from "@/lib/validation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -46,12 +46,23 @@ const EXECUTION_ACTION_STATUS_LABELS: Record<string, string> = {
 };
 
 const STATUS_OPTIONS = EXECUTION_ACTION_STATUSES.map((status) => ({ value: status, label: EXECUTION_ACTION_STATUS_LABELS[status] ?? status }));
+
 const BOARD_COLUMNS: { status: ExperimentTaskStatus; title: string; description: string }[] = [
-  { status: "pending", title: "Pending", description: "Ready to start once approval is satisfied" },
+  { status: "pending", title: "Pending", description: "Ready once approval is satisfied" },
   { status: "in_progress", title: "In progress", description: "Work currently underway" },
-  { status: "blocked", title: "Blocked", description: "Waiting for a resolved dependency" },
+  { status: "blocked", title: "Blocked", description: "Waiting on a dependency" },
   { status: "completed", title: "Completed", description: "Manually marked as done" },
 ];
+
+const ACTION_FILTERS = [
+  { key: "all", label: "All actions" },
+  { key: "pending", label: "Pending" },
+  { key: "scheduled", label: "Scheduled" },
+  { key: "executed", label: "Executed" },
+  { key: "failed", label: "Failed" },
+] as const;
+
+type ActionFilter = (typeof ACTION_FILTERS)[number]["key"];
 
 const ACTION_DEFAULTS = { title: "", description: "", status: "pending" as const };
 
@@ -69,76 +80,34 @@ function TaskCard({
   onChange: () => void;
 }) {
   return (
-    <Card className="p-4">
-      <Link href={`/experiments/${experimentId}`} className="text-xs font-medium text-accent hover:underline">{experiment.name}</Link>
-      <p className="mt-1 text-sm font-semibold text-fg">{task.title}</p>
-      {task.description ? <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{task.description}</p> : null}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+    <article className="rounded-md border border-line bg-bg-raised p-3 transition-colors hover:border-line-strong">
+      <Link
+        href={`/experiments/${experimentId}`}
+        className="font-mono text-[10px] uppercase tracking-[0.06em] text-accent transition-colors hover:text-accent-hover"
+      >
+        {experiment.name}
+      </Link>
+      <p className="mt-1.5 text-[13px] font-medium leading-snug text-fg">{task.title}</p>
+      {task.description ? <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">{task.description}</p> : null}
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <Badge color={task.requiresApproval && task.approvalStatus !== "approved" ? "amber" : "default"}>
-          {task.requiresApproval ? humanLabel(task.approvalStatus) : "No approval needed"}
+          {task.requiresApproval ? humanLabel(task.approvalStatus) : "No approval"}
         </Badge>
-        {task.owner ? <span className="text-xs text-fg-muted">{task.owner}</span> : null}
-        {task.dueDate ? <span className="text-xs text-fg-muted">Due {formatDate(task.dueDate)}</span> : null}
+        {task.owner ? <span className="text-[11px] text-fg-muted">{task.owner}</span> : null}
+        {task.dueDate ? <span className="font-mono text-[10px] text-fg-subtle">Due {formatDate(task.dueDate)}</span> : null}
       </div>
-      {task.notes.length > 0 ? <p className="mt-2 text-xs text-fg-muted">{task.notes.length} note{task.notes.length === 1 ? "" : "s"} recorded</p> : null}
-      <div className="mt-3 border-t border-line pt-3">
+
+      {task.notes.length > 0 || task.evidenceIds.length > 0 ? (
+        <p className="mt-2 font-mono text-[10px] text-fg-subtle">
+          {task.notes.length} note{task.notes.length === 1 ? "" : "s"} · {task.evidenceIds.length} evidence link{task.evidenceIds.length === 1 ? "" : "s"}
+        </p>
+      ) : null}
+
+      <div className="mt-3 border-t border-line pt-2.5">
         <TaskActions companyId={companyId} experimentId={experimentId} task={task} onChange={onChange} />
       </div>
-    </Card>
-  );
-}
-
-function ActionSection({
-  title,
-  description,
-  actions,
-  onEdit,
-  onDelete,
-}: {
-  title: string;
-  description: string;
-  actions: ExecutionAction[];
-  onEdit: (action: ExecutionAction) => void;
-  onDelete: (actionId: string) => void;
-}) {
-  return (
-    <Card>
-      <div className="border-b border-line px-6 py-4">
-        <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <p className="text-xs text-fg-muted">{description}</p>
-      </div>
-      {actions.length === 0 ? (
-        <div className="p-6"><EmptyState title={`No actions in ${title.toLowerCase()}`} description="No execution actions are recorded in this status yet." /></div>
-      ) : (
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Action</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Executed at</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {actions.map((action) => (
-              <TableRow key={action.id}>
-                <TableCell className="max-w-sm truncate font-medium text-fg">{action.title}</TableCell>
-                <TableCell><StatusBadge status={action.status} /></TableCell>
-                <TableCell className="text-xs text-fg-muted">{action.executedAt ? formatTimestamp(action.executedAt) : "—"}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <button type="button" aria-label={`Edit ${action.title}`} onClick={() => onEdit(action)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg></button>
-                    <button type="button" aria-label={`Delete ${action.title}`} onClick={() => onDelete(action.id)} className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-          </Table>
-        </div>
-      )}
-    </Card>
+    </article>
   );
 }
 
@@ -168,6 +137,7 @@ export default function ExecutionPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const actionForm = useForm({ resolver: zodResolver(executionActionSchema), mode: "onChange", defaultValues: ACTION_DEFAULTS });
 
   const refresh = () => setRefreshKey((key) => key + 1);
@@ -175,6 +145,28 @@ export default function ExecutionPage() {
     detail.tasks.map((task) => ({ task, experiment: detail.experiment }))
   );
   const experiments = (details.data ?? []).map((detail) => detail.experiment);
+
+  const actionCounts = useMemo(() => {
+    const list = actions ?? [];
+    return {
+      all: list.length,
+      pending: list.filter((action) => action.status === "pending").length,
+      scheduled: list.filter((action) => action.status === "scheduled").length,
+      executed: list.filter((action) => action.status === "executed").length,
+      failed: list.filter((action) => action.status === "failed").length,
+    } as Record<ActionFilter, number>;
+  }, [actions]);
+
+  const visibleActions = useMemo(() => {
+    const sorted = [...(actions ?? [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return actionFilter === "all" ? sorted : sorted.filter((action) => action.status === actionFilter);
+  }, [actions, actionFilter]);
+
+  const taskCounts = useMemo(() => {
+    const counts = { pending: 0, in_progress: 0, blocked: 0, completed: 0 } as Record<ExperimentTaskStatus, number>;
+    for (const item of allTasks) counts[item.task.status] += 1;
+    return counts;
+  }, [allTasks]);
 
   async function saveAction(values: Record<string, unknown>) {
     if (submitting) return;
@@ -212,15 +204,16 @@ export default function ExecutionPage() {
     }
   }
 
-  const pending = (actions ?? []).filter((action) => action.status === "pending");
-  const scheduled = (actions ?? []).filter((action) => action.status === "scheduled");
-  const executed = (actions ?? []).filter((action) => action.status === "executed");
-  const failed = (actions ?? []).filter((action) => action.status === "failed");
-  const history = [...(actions ?? [])].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  function editAction(action: ExecutionAction) {
+    setEditingAction(action);
+    actionForm.reset({ title: action.title, description: action.description, status: action.status });
+    setActionDialogOpen(true);
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <PageHeader
+        eyebrow="Stage 05 · Execute"
         title="Execution"
         description="The manual, approval-gated work that carries approved experiments into the real world."
         actions={
@@ -237,71 +230,109 @@ export default function ExecutionPage() {
                 setTaskDialogOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" /> Add task
+              <Plus className="h-4 w-4" aria-hidden="true" /> Add task
             </Button>
-            <Button aria-label="Record action" onClick={() => { setEditingAction(null); actionForm.reset(ACTION_DEFAULTS); setActionDialogOpen(true); }}>
-              <Plus className="h-4 w-4" /> Record action
+            <Button
+              variant="primary"
+              aria-label="Record action"
+              onClick={() => {
+                setEditingAction(null);
+                actionForm.reset(ACTION_DEFAULTS);
+                setActionDialogOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" /> Record action
             </Button>
           </div>
         }
       />
 
-      <Card className="border-dashed border-line bg-bg-muted p-4">
-        <p className="text-sm text-fg-muted">
-          Execution here is manual. Approving a task records who approved it; completing it records who marked it done. GrowthOS does not contact external systems on your behalf.
+      <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-2xl text-xs leading-relaxed text-fg-muted">
+          Approval and completion record the actor and time. GrowthOS does not contact external systems on your behalf.
         </p>
-      </Card>
+        {!loadingCompany && activeCompany && !details.loading && !loading ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <p className="meta"><span className="text-fg">{allTasks.length}</span> tasks</p>
+            <p className="meta"><span className="text-fg">{taskCounts.completed}</span> done</p>
+            <p className="meta"><span className="text-fg">{taskCounts.blocked}</span> blocked</p>
+            <p className="meta"><span className="text-fg">{actionCounts.all}</span> actions</p>
+          </div>
+        ) : null}
+      </div>
 
       {loadingCompany ? (
         <Skeleton className="h-40 w-full" />
       ) : companyError ? (
         <EmptyState title="Couldn't load the workspace" description={companyError} />
       ) : !activeCompany ? (
-        <EmptyState title="No active company yet" description="Add a company first — execution tasks are recorded per company." action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>} />
+        <EmptyState
+          title="No active company yet"
+          description="Add a company first — execution tasks are recorded per company."
+          action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>}
+        />
       ) : details.loading || loading ? (
-        <Skeleton className="h-40 w-full" />
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {[1, 2, 3, 4].map((index) => <Skeleton key={index} className="h-48 w-full" />)}
+        </div>
       ) : details.error ? (
         <EmptyState title="Couldn't load execution tasks" description={details.error} />
       ) : error ? (
         <EmptyState title="Couldn't load execution actions" description={error} />
       ) : (
-        <div className="space-y-8">
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-9">
+          <section aria-labelledby="task-board-heading">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-fg">Experiment task board</h2>
-                <p className="text-sm text-fg-muted">Real tasks from every experiment, grouped by status.</p>
+                <h2 id="task-board-heading" className="font-display text-xl leading-tight text-fg">Task board</h2>
+                <p className="mt-1 text-xs text-fg-muted">Live tasks from every experiment, grouped by status.</p>
               </div>
               {experiments.length > 0 ? (
-                <Select
-                  id="task-experiment"
-                  label="Experiment for new task"
-                  value={selectedExperimentId}
-                  onChange={setSelectedExperimentId}
-                  options={experiments.map((item) => ({ value: item.id, label: item.name }))}
-                  className="w-full sm:w-72"
-                />
+                <div className="w-full sm:w-72">
+                  <Select
+                    id="task-experiment"
+                    label="Experiment for new task"
+                    value={selectedExperimentId}
+                    onChange={setSelectedExperimentId}
+                    options={experiments.map((item) => ({ value: item.id, label: item.name }))}
+                  />
+                </div>
               ) : null}
             </div>
+
             {experiments.length === 0 ? (
-              <EmptyState title="No experiments to execute" description="Create an experiment first, then add execution tasks to its plan." action={<Link href="/experiments"><Button>Go to experiments</Button></Link>} />
+              <EmptyState
+                title="No experiments to execute"
+                description="Create an experiment first, then add execution tasks to its plan."
+                action={<Link href="/experiments"><Button>Go to experiments</Button></Link>}
+              />
             ) : allTasks.length === 0 ? (
               <EmptyState title="No tasks yet" description="Add a task to an experiment to start its execution plan." />
             ) : (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                {BOARD_COLUMNS.map((column) => (
-                  <Card key={column.status}>
-                    <CardHeader>
-                      <CardTitle className="text-sm">{column.title}</CardTitle>
-                      <CardDescription>{column.description}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {allTasks.filter((item) => item.task.status === column.status).length === 0 ? (
-                        <p className="rounded-lg border border-dashed border-line p-4 text-xs text-fg-muted">No tasks here.</p>
-                      ) : (
-                        allTasks
-                          .filter((item) => item.task.status === column.status)
-                          .map(({ task, experiment }) => (
+                {BOARD_COLUMNS.map((column, index) => {
+                  const columnTasks = allTasks.filter((item) => item.task.status === column.status);
+                  return (
+                    <section
+                      key={column.status}
+                      aria-label={`${column.title} tasks`}
+                      className="flex flex-col rounded-lg border border-line bg-bg-muted/30"
+                    >
+                      <div className="flex items-start justify-between gap-2 border-b border-line px-3 py-2.5">
+                        <div>
+                          <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-fg-subtle">{String(index + 1).padStart(2, "0")}</p>
+                          <h3 className="mt-0.5 text-[13px] font-medium text-fg">{column.title}</h3>
+                          <p className="mt-0.5 text-[11px] leading-snug text-fg-muted">{column.description}</p>
+                        </div>
+                        <span className="font-mono text-xs tabular-nums text-fg-muted">{columnTasks.length}</span>
+                      </div>
+                      <div className="flex flex-1 flex-col gap-2 p-2">
+                        {columnTasks.length === 0 ? (
+                          <p className="rounded-md border border-dashed border-line-strong px-3 py-6 text-center text-[11px] text-fg-subtle">
+                            No tasks here.
+                          </p>
+                        ) : (
+                          columnTasks.map(({ task, experiment }) => (
                             <TaskCard
                               key={task.id}
                               task={task}
@@ -311,24 +342,113 @@ export default function ExecutionPage() {
                               onChange={refresh}
                             />
                           ))
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             )}
           </section>
 
-          <section className="space-y-3">
-            <div>
-              <h2 className="text-lg font-semibold text-fg">Manual action history</h2>
-              <p className="text-sm text-fg-muted">Legacy action records kept for a complete audit trail. These are user-recorded, not executed by an integration.</p>
+          <section aria-labelledby="action-log-heading">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 id="action-log-heading" className="font-display text-xl leading-tight text-fg">Action log</h2>
+                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-fg-muted">
+                  Legacy action records kept for a complete audit trail. These are user-recorded, not executed by an integration.
+                </p>
+              </div>
             </div>
-            <ActionSection title="Pending approvals" description="Actions awaiting approval." actions={pending} onEdit={(action) => { setEditingAction(action); actionForm.reset({ title: action.title, description: action.description, status: action.status }); setActionDialogOpen(true); }} onDelete={setConfirmDeleteId} />
-            <ActionSection title="Scheduled actions" description="Actions scheduled to happen." actions={scheduled} onEdit={(action) => { setEditingAction(action); actionForm.reset({ title: action.title, description: action.description, status: action.status }); setActionDialogOpen(true); }} onDelete={setConfirmDeleteId} />
-            <ActionSection title="Executed actions" description="Actions manually marked as executed." actions={executed} onEdit={(action) => { setEditingAction(action); actionForm.reset({ title: action.title, description: action.description, status: action.status }); setActionDialogOpen(true); }} onDelete={setConfirmDeleteId} />
-            <ActionSection title="Failed actions" description="Actions that failed — see the recorded error." actions={failed} onEdit={(action) => { setEditingAction(action); actionForm.reset({ title: action.title, description: action.description, status: action.status }); setActionDialogOpen(true); }} onDelete={setConfirmDeleteId} />
-            <ActionSection title="All actions (history)" description="Every execution action recorded for the company, newest first." actions={history} onEdit={(action) => { setEditingAction(action); actionForm.reset({ title: action.title, description: action.description, status: action.status }); setActionDialogOpen(true); }} onDelete={setConfirmDeleteId} />
+
+            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter actions by status">
+              {ACTION_FILTERS.map((filter) => {
+                const active = actionFilter === filter.key;
+                return (
+                  <button
+                    key={filter.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setActionFilter(filter.key)}
+                    className={
+                      active
+                        ? "inline-flex items-center gap-1.5 rounded-sm border border-fg bg-fg px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-bg transition-colors"
+                        : "inline-flex items-center gap-1.5 rounded-sm border border-line bg-bg-raised px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
+                    }
+                  >
+                    {filter.label}
+                    <span className={active ? "tabular-nums text-bg/70" : "tabular-nums text-fg-subtle"}>{actionCounts[filter.key]}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <Card className="overflow-hidden">
+              {visibleActions.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    title={actionFilter === "all" ? "No actions recorded" : `No ${actionFilter} actions`}
+                    description={
+                      actionFilter === "all"
+                        ? "Record an action to keep a manual audit trail alongside the task board."
+                        : "Choose another status or record a new action."
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="thin-scroll overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Action</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Recorded</TableHead>
+                        <TableHead>Executed</TableHead>
+                        <TableHead className="text-right">Manage</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleActions.map((action) => (
+                        <TableRow key={action.id}>
+                          <TableCell className="max-w-sm">
+                            <p className="font-medium text-fg">{action.title}</p>
+                            {action.description ? <p className="mt-0.5 line-clamp-1 text-xs text-fg-muted">{action.description}</p> : null}
+                            {action.lastError ? <p className="mt-1 text-xs text-destructive">{action.lastError}</p> : null}
+                          </TableCell>
+                          <TableCell><StatusBadge status={action.status} /></TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                            {formatTimestamp(action.createdAt)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                            {action.executedAt ? formatTimestamp(action.executedAt) : "—"}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center justify-end gap-0.5">
+                              <button
+                                type="button"
+                                aria-label={`Edit ${action.title}`}
+                                onClick={() => editAction(action)}
+                                className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                              >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${action.title}`}
+                                onClick={() => setConfirmDeleteId(action.id)}
+                                className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </Card>
           </section>
         </div>
       )}
@@ -347,15 +467,26 @@ export default function ExecutionPage() {
         <form className="space-y-4" onSubmit={(event) => void actionForm.handleSubmit((values) => void saveAction(values as Record<string, unknown>))(event)}>
           <Input label="Action" {...actionForm.register("title")} error={actionForm.formState.errors.title?.message} />
           <Input label="Description" {...actionForm.register("description")} />
-          <Select label="Status" value={actionForm.watch("status") ?? "pending"} onChange={(value) => actionForm.setValue("status", value as ExecutionActionStatus)} options={STATUS_OPTIONS} error={actionForm.formState.errors.status?.message} />
-          <div className="flex justify-end gap-2">
+          <Select
+            label="Status"
+            value={actionForm.watch("status") ?? "pending"}
+            onChange={(value) => actionForm.setValue("status", value as ExecutionActionStatus)}
+            options={STATUS_OPTIONS}
+            error={actionForm.formState.errors.status?.message}
+          />
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
             <Button variant="secondary" onClick={() => setActionDialogOpen(false)} disabled={submitting}>Cancel</Button>
-            <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : editingAction ? "Update action" : "Record action"}</Button>
+            <Button type="submit" variant="primary" disabled={submitting}>{submitting ? "Saving…" : editingAction ? "Update action" : "Record action"}</Button>
           </div>
         </form>
       </Dialog>
 
-      <Dialog open={Boolean(confirmDeleteId)} onClose={() => setConfirmDeleteId(null)} title="Delete action" description={`Delete ${actions?.find((item) => item.id === confirmDeleteId)?.title ?? "this action"}? This cannot be undone.`}>
+      <Dialog
+        open={Boolean(confirmDeleteId)}
+        onClose={() => setConfirmDeleteId(null)}
+        title="Delete action"
+        description={`Delete ${actions?.find((item) => item.id === confirmDeleteId)?.title ?? "this action"}? This cannot be undone.`}
+      >
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmDeleteId(null)} disabled={deleting}>Cancel</Button>
           <Button variant="destructive" disabled={deleting} onClick={() => void deleteAction(confirmDeleteId!)}>{deleting ? "Deleting…" : "Delete"}</Button>

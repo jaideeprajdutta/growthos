@@ -78,25 +78,31 @@ export function TaskFormDialog({ open, onClose, companyId, experimentId, task, o
 
   return (
     <Dialog open={open} onClose={onClose} title={task ? "Edit task" : "Add execution task"} className="max-w-xl">
-      <form className="space-y-4" onSubmit={(event) => void form.handleSubmit((values) => void save(values as Record<string, unknown>))(event)}>
-        <Input label="Task" placeholder="Describe the work to be done" {...form.register("title")} error={form.formState.errors.title?.message} />
-        <Textarea label="Notes" placeholder="Context, links or hand-off details" {...form.register("description")} error={form.formState.errors.description?.message} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Owner" {...form.register("owner")} error={form.formState.errors.owner?.message} />
-          <Input label="Due date" type="date" {...form.register("dueDate")} error={form.formState.errors.dueDate?.message} />
+      <form className="space-y-5" onSubmit={(event) => void form.handleSubmit((values) => void save(values as Record<string, unknown>))(event)}>
+        <div className="space-y-4">
+          <p className="eyebrow">The work</p>
+          <Input label="Task" placeholder="Describe the work to be done" {...form.register("title")} error={form.formState.errors.title?.message} />
+          <Textarea label="Notes" placeholder="Context, links or hand-off details" {...form.register("description")} error={form.formState.errors.description?.message} />
         </div>
-        <div className="rounded-lg border border-line bg-bg-muted p-3">
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">Ownership</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Owner" {...form.register("owner")} error={form.formState.errors.owner?.message} />
+            <Input label="Due date" type="date" {...form.register("dueDate")} error={form.formState.errors.dueDate?.message} />
+          </div>
+        </div>
+        <div className="space-y-2 rounded-md border border-line bg-bg-muted/40 p-3.5">
           <Checkbox
             id="task-requires-approval"
             label="Require explicit approval before work starts"
             checked={Boolean(form.watch("requiresApproval"))}
             onChange={(checked) => form.setValue("requiresApproval", checked, { shouldValidate: true })}
           />
-          <p className="mt-2 text-xs text-fg-muted">Approval and completion are recorded with actor and timestamp. No external system is contacted.</p>
+          <p className="text-xs leading-relaxed text-fg-muted">Approval and completion are recorded with actor and timestamp. No external system is contacted.</p>
         </div>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : task ? "Update task" : "Add task"}</Button>
+          <Button type="submit" variant="primary" disabled={submitting}>{submitting ? "Saving…" : task ? "Update task" : "Add task"}</Button>
         </div>
       </form>
     </Dialog>

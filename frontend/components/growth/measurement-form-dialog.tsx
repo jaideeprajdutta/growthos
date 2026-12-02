@@ -130,32 +130,46 @@ export function MeasurementFormDialog({ open, onClose, companyId, experimentId, 
 
   return (
     <Dialog open={open} onClose={onClose} title={result ? "Edit measurement" : "Record a measurement"} className="max-w-2xl">
-      <div className="space-y-4">
-        <p className="text-xs text-fg-muted">
+      <div className="space-y-5">
+        <p className="text-xs leading-relaxed text-fg-muted">
           Enter values you actually observed. Change, percentage and target attainment are calculated from these numbers only.
         </p>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Input id="measurement-baseline" label="Baseline value" inputMode="decimal" value={form.baseline} onChange={(event) => update("baseline", event.target.value)} error={errors.baselineValue} />
-          <Input id="measurement-observed" label="Observed value" inputMode="decimal" value={form.observed} onChange={(event) => update("observed", event.target.value)} error={errors.observedValue} />
-          <Input id="measurement-target" label="Target value" inputMode="decimal" value={form.target} onChange={(event) => update("target", event.target.value)} error={errors.targetValue} />
+
+        <div className="space-y-4">
+          <p className="eyebrow">Result</p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input id="measurement-baseline" label="Baseline value" inputMode="decimal" value={form.baseline} onChange={(event) => update("baseline", event.target.value)} error={errors.baselineValue} />
+            <Input id="measurement-observed" label="Observed value" inputMode="decimal" value={form.observed} onChange={(event) => update("observed", event.target.value)} error={errors.observedValue} />
+            <Input id="measurement-target" label="Target value" inputMode="decimal" value={form.target} onChange={(event) => update("target", event.target.value)} error={errors.targetValue} />
+          </div>
+          <Textarea id="measurement-outcome" label="Outcome description" value={form.outcome} onChange={(event) => update("outcome", event.target.value)} error={errors.outcome} placeholder="A short factual description of the result." />
         </div>
-        <Textarea id="measurement-outcome" label="Outcome description" value={form.outcome} onChange={(event) => update("outcome", event.target.value)} error={errors.outcome} placeholder="A short factual description of the result." />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select id="measurement-direction" label="Improvement direction" value={form.direction} onChange={(value) => update("direction", value as MeasurementDirection)} options={[{ value: "increase", label: "Higher is better" }, { value: "decrease", label: "Lower is better" }]} />
-          <Select id="measurement-source" label="Data source" value={form.dataSource} onChange={(value) => update("dataSource", value as MeasurementDataSource)} options={[{ value: "user_entered", label: "User entered" }, { value: "estimate", label: "Estimate" }]} hint="Imported and connected sources are labelled by the system, not chosen here." />
-          <Input id="measurement-start" label="Measurement start" type="date" value={form.measurementStart} onChange={(event) => update("measurementStart", event.target.value)} error={errors.measurementStart} />
-          <Input id="measurement-end" label="Measurement end" type="date" value={form.measurementEnd} onChange={(event) => update("measurementEnd", event.target.value)} error={errors.measurementEnd} />
+
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">Method</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select id="measurement-direction" label="Improvement direction" value={form.direction} onChange={(value) => update("direction", value as MeasurementDirection)} options={[{ value: "increase", label: "Higher is better" }, { value: "decrease", label: "Lower is better" }]} />
+            <Select id="measurement-source" label="Data source" value={form.dataSource} onChange={(value) => update("dataSource", value as MeasurementDataSource)} options={[{ value: "user_entered", label: "User entered" }, { value: "estimate", label: "Estimate" }]} hint="Imported and connected sources are labelled by the system, not chosen here." />
+            <Input id="measurement-start" label="Measurement start" type="date" value={form.measurementStart} onChange={(event) => update("measurementStart", event.target.value)} error={errors.measurementStart} />
+            <Input id="measurement-end" label="Measurement end" type="date" value={form.measurementEnd} onChange={(event) => update("measurementEnd", event.target.value)} error={errors.measurementEnd} />
+          </div>
+          <Input id="measurement-source-name" label="Source name" value={form.sourceName} onChange={(event) => update("sourceName", event.target.value)} error={errors.sourceName} placeholder="E.g. weekly activation report" />
         </div>
-        <Input id="measurement-source-name" label="Source name" value={form.sourceName} onChange={(event) => update("sourceName", event.target.value)} error={errors.sourceName} placeholder="E.g. weekly activation report" />
-        <Textarea id="measurement-notes" label="Measurement notes" value={form.notes} onChange={(event) => update("notes", event.target.value)} error={errors.notes} />
-        <Textarea id="measurement-interpretation" label="Interpretation" value={form.interpretation} onChange={(event) => update("interpretation", event.target.value)} error={errors.interpretation} hint="Your reading of the result — not an AI conclusion." />
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Supporting evidence</p>
+
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">Reading the result</p>
+          <Textarea id="measurement-notes" label="Measurement notes" value={form.notes} onChange={(event) => update("notes", event.target.value)} error={errors.notes} />
+          <Textarea id="measurement-interpretation" label="Interpretation" value={form.interpretation} onChange={(event) => update("interpretation", event.target.value)} error={errors.interpretation} hint="Your reading of the result — not an AI conclusion." />
+        </div>
+
+        <div className="space-y-2 border-t border-line pt-5">
+          <p className="eyebrow">Supporting evidence</p>
           <EvidencePicker evidence={evidence.data ?? []} selected={evidenceIds} onChange={setEvidenceIds} />
         </div>
-        <div className="flex justify-end gap-2">
+
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button aria-label="Save measurement" disabled={submitting} onClick={() => void save()}>{submitting ? "Saving…" : "Save measurement"}</Button>
+          <Button variant="primary" aria-label="Save measurement" disabled={submitting} onClick={() => void save()}>{submitting ? "Saving…" : "Save measurement"}</Button>
         </div>
       </div>
     </Dialog>

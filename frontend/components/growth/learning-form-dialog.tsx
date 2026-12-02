@@ -118,38 +118,48 @@ export function LearningFormDialog({ open, onClose, companyId, experimentId, lea
 
   return (
     <Dialog open={open} onClose={onClose} title={learning ? "Edit outcome review" : "Record outcome review"} className="max-w-2xl">
-      <div className="space-y-4">
-        <p className="text-xs text-fg-muted">
+      <div className="space-y-5">
+        <p className="text-xs leading-relaxed text-fg-muted">
           Everything here is written by you. The review is saved on the experiment and fed back to the linked opportunity and intelligence profile.
         </p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select
-            id="learning-outcome"
-            label="Outcome"
-            value={form.outcome}
-            onChange={(value) => update("outcome", value as LearningOutcome)}
-            options={LEARNING_OUTCOMES.map((outcome) => ({ value: outcome, label: outcome }))}
-            error={errors.outcome}
-          />
-          <Select
-            id="learning-met-target"
-            label="Target met"
-            value={form.metTarget}
-            onChange={(value) => update("metTarget", value)}
-            options={[{ value: "", label: "Not recorded" }, { value: "true", label: "Yes" }, { value: "false", label: "No" }]}
-          />
+
+        <div className="space-y-4">
+          <p className="eyebrow">Outcome</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select
+              id="learning-outcome"
+              label="Outcome"
+              value={form.outcome}
+              onChange={(value) => update("outcome", value as LearningOutcome)}
+              options={LEARNING_OUTCOMES.map((outcome) => ({ value: outcome, label: outcome }))}
+              error={errors.outcome}
+            />
+            <Select
+              id="learning-met-target"
+              label="Target met"
+              value={form.metTarget}
+              onChange={(value) => update("metTarget", value)}
+              options={[{ value: "", label: "Not recorded" }, { value: "true", label: "Yes" }, { value: "false", label: "No" }]}
+            />
+          </div>
         </div>
-        <Textarea id="learning-changed" label="What changed?" value={form.whatChanged} onChange={(event) => update("whatChanged", event.target.value)} error={errors.whatChanged} placeholder="State the observed change in plain language." />
-        <Textarea id="learning-worked" label="What worked?" value={form.whatWorked} onChange={(event) => update("whatWorked", event.target.value)} error={errors.whatWorked} />
-        <Textarea id="learning-failed" label="What did not work?" value={form.whatFailed} onChange={(event) => update("whatFailed", event.target.value)} error={errors.whatFailed} />
-        <Textarea id="learning-next" label="Next step" value={form.nextSteps} onChange={(event) => update("nextSteps", event.target.value)} error={errors.nextSteps} />
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Supporting evidence</p>
+
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">What happened</p>
+          <Textarea id="learning-changed" label="What changed?" value={form.whatChanged} onChange={(event) => update("whatChanged", event.target.value)} error={errors.whatChanged} placeholder="State the observed change in plain language." />
+          <Textarea id="learning-worked" label="What worked?" value={form.whatWorked} onChange={(event) => update("whatWorked", event.target.value)} error={errors.whatWorked} />
+          <Textarea id="learning-failed" label="What did not work?" value={form.whatFailed} onChange={(event) => update("whatFailed", event.target.value)} error={errors.whatFailed} />
+          <Textarea id="learning-next" label="Next step" value={form.nextSteps} onChange={(event) => update("nextSteps", event.target.value)} error={errors.nextSteps} />
+        </div>
+
+        <div className="space-y-2 border-t border-line pt-5">
+          <p className="eyebrow">Supporting evidence</p>
           <EvidencePicker evidence={evidence.data ?? []} selected={evidenceIds} onChange={setEvidenceIds} />
         </div>
-        <div className="flex justify-end gap-2">
+
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button aria-label="Save outcome review" disabled={submitting} onClick={() => void save()}>{submitting ? "Saving…" : "Save review"}</Button>
+          <Button variant="primary" aria-label="Save outcome review" disabled={submitting} onClick={() => void save()}>{submitting ? "Saving…" : "Save review"}</Button>
         </div>
       </div>
     </Dialog>

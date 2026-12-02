@@ -2,14 +2,14 @@
 
 import { Suspense, use, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Plus, Trash2 } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { EXPERIMENT_TRANSITIONS } from "@/lib/validation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -52,9 +52,21 @@ const STATUS_PAST_LABELS: Record<string, string> = {
 
 function DetailRow({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
-    <div className="space-y-0.5">
-      <p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{label}</p>
-      <p className="text-sm text-fg">{value === null || value === undefined || value === "" ? "—" : value}</p>
+    <div className="min-w-0 space-y-1">
+      <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">{label}</p>
+      <p className="text-sm leading-relaxed text-fg">{value === null || value === undefined || value === "" ? "—" : value}</p>
+    </div>
+  );
+}
+
+function SectionHeading({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+      <div>
+        <h2 className="font-display text-lg leading-tight text-fg">{title}</h2>
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-fg-muted">{description}</p>
+      </div>
+      {action}
     </div>
   );
 }
@@ -179,18 +191,22 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
   if (detail.error || !experiment) {
     return (
       <div className="space-y-4">
-        <Link href="/experiments" className="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"><ArrowLeft className="h-4 w-4" /> Back to experiments</Link>
+        <Link href="/experiments" className="inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to experiments</Link>
         <EmptyState title="Experiment unavailable" description={detail.error ?? "This experiment does not exist for the active company."} />
       </div>
     );
   }
 
   const transitions = EXPERIMENT_TRANSITIONS[experiment.status] ?? [];
+  const tasksDone = tasks.filter((task) => task.status === "completed").length;
+  const tasksBlocked = tasks.filter((task) => task.status === "blocked").length;
+  const awaitingApproval = tasks.filter((task) => task.requiresApproval && task.approvalStatus !== "approved" && task.status !== "completed").length;
 
   return (
     <div className="space-y-6">
       <Breadcrumbs items={[{ label: "Experiments", href: "/experiments" }, { label: experiment.name }]} />
       <PageHeader
+        eyebrow="Experiment"
         title={experiment.name}
         description={experiment.hypothesis}
         actions={
@@ -215,12 +231,34 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
         }
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Experiment brief</CardTitle>
-          <CardDescription>All fields below were entered by a user — nothing is inferred by AI.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 border-b border-line pb-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p className="eyebrow">Latest measurement</p>
+          <p className="mt-1.5 font-display text-2xl leading-none text-fg tabular-nums">
+            {latestResult ? `${formatNumber(latestResult.baselineValue)} → ${formatNumber(latestResult.observedValue)}` : "—"}
+          </p>
+          <p className="meta mt-1.5">{latestResult ? `${formatPercent(latestResult.targetAttainmentPct)} attainment` : "Not recorded yet"}</p>
+        </div>
+        <div>
+          <p className="eyebrow">Tasks complete</p>
+          <p className="mt-1.5 font-display text-2xl leading-none text-fg tabular-nums">{tasks.length ? `${tasksDone}/${tasks.length}` : "—"}</p>
+          <p className="meta mt-1.5">{tasksBlocked} blocked · {awaitingApproval} awaiting approval</p>
+        </div>
+        <div>
+          <p className="eyebrow">Owner</p>
+          <p className="mt-1.5 truncate text-sm text-fg">{experiment.owner || "—"}</p>
+          <p className="meta mt-1.5">{formatDate(experiment.startDate)} → {formatDate(experiment.endDate)}</p>
+        </div>
+        <div>
+          <p className="eyebrow">Outcome</p>
+          <p className="mt-1.5 text-sm capitalize text-fg">{learning ? humanLabel(learning.outcome) : experiment.outcome ? humanLabel(experiment.outcome) : "Not recorded"}</p>
+          <p className="meta mt-1.5">{experiment.approvedBy ? `Approved by ${experiment.approvedBy}` : "Awaiting approval"}</p>
+        </div>
+      </div>
+
+      <Card className="overflow-hidden">
+        <SectionHeading title="Experiment brief" description="All fields below were entered by a user — nothing is inferred by AI." />
+        <CardContent className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
           <DetailRow label="Owner" value={experiment.owner} />
           <DetailRow label="Target audience" value={experiment.targetAudience} />
           <DetailRow label="Success metric" value={experiment.successMetric} />
@@ -230,37 +268,29 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
           <DetailRow label="Linked opportunity" value={opportunityTitle ?? (experiment.opportunityId ? "Linked opportunity" : "—")} />
           <DetailRow label="Linked diagnosis" value={findingTitle ?? (experiment.diagnosticFindingId ? "Linked finding" : "—")} />
           <DetailRow label="Approved by" value={experiment.approvedBy ? `${experiment.approvedBy} · ${formatTimestamp(experiment.approvedAt!)}` : "—"} />
+          <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Problem" value={experiment.problem} /></div>
+          <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Intervention" value={experiment.action} /></div>
+          <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Description" value={experiment.description} /></div>
           <div className="sm:col-span-2 lg:col-span-3">
-            <DetailRow label="Problem" value={experiment.problem} />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-3">
-            <DetailRow label="Intervention" value={experiment.action} />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-3">
-            <DetailRow label="Description" value={experiment.description} />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-fg-muted">Guardrail metrics</p>
-            <div className="mt-1 flex flex-wrap gap-1.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">Guardrail metrics</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
               {experiment.guardrailMetrics.length === 0 ? <span className="text-sm text-fg">—</span> : experiment.guardrailMetrics.map((item) => <Badge key={item}>{item}</Badge>)}
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle>Execution plan</CardTitle>
-            <CardDescription>Manual tasks only. Approvals and completions are recorded with actor and time; no external tool is contacted.</CardDescription>
-          </div>
-          <Button size="sm" aria-label="Add task" onClick={() => { setEditingTask(null); setTaskDialogOpen(true); }}>
-            <Plus className="h-4 w-4" /> Add task
-          </Button>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
+      <Card className="overflow-hidden">
+        <SectionHeading
+          title="Execution plan"
+          description="Manual tasks only. Approvals and completions are recorded with actor and time; no external tool is contacted."
+          action={<Button size="sm" aria-label="Add task" onClick={() => { setEditingTask(null); setTaskDialogOpen(true); }}><Plus className="h-4 w-4" aria-hidden="true" /> Add task</Button>}
+        />
+        <CardContent className="thin-scroll overflow-x-auto p-0 sm:p-0">
           {tasks.length === 0 ? (
-            <EmptyState title="No execution tasks yet" description="Break the experiment into owned tasks. Tasks requiring approval cannot start until explicitly approved." />
+            <div className="p-5 sm:p-6">
+              <EmptyState title="No execution tasks yet" description="Break the experiment into owned tasks. Tasks requiring approval cannot start until explicitly approved." />
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -279,13 +309,13 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
                     <TableCell className="max-w-xs">
                       <p className="font-medium text-fg">{task.title}</p>
                       {task.description ? <p className="mt-0.5 line-clamp-2 text-xs text-fg-muted">{task.description}</p> : null}
-                      <p className="mt-1 text-xs text-fg-muted">
+                      <p className="mt-1 font-mono text-[10px] text-fg-subtle">
                         {task.notes.length} note{task.notes.length === 1 ? "" : "s"} · {task.evidenceIds.length} evidence link{task.evidenceIds.length === 1 ? "" : "s"}
                       </p>
                       {task.executedBy ? <p className="mt-1 text-xs text-fg-muted">Completed by {task.executedBy} · {formatTimestamp(task.executedAt!)}</p> : null}
                     </TableCell>
                     <TableCell className="text-fg-muted">{task.owner || "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap text-xs text-fg-muted">{formatDate(task.dueDate)}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">{formatDate(task.dueDate)}</TableCell>
                     <TableCell><StatusBadge status={task.status} /></TableCell>
                     <TableCell>
                       {task.requiresApproval ? <Badge color={task.approvalStatus === "approved" ? "green" : task.approvalStatus === "rejected" ? "red" : "amber"}>{humanLabel(task.approvalStatus)}</Badge> : <Badge>Not required</Badge>}
@@ -293,10 +323,10 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
                     <TableCell>
                       <div className="flex flex-col items-start gap-2">
                         <TaskActions companyId={companyId} experimentId={experimentId} task={task} onChange={refresh} />
-                        <div className="flex gap-1.5">
+                        <div className="flex gap-1">
                           <Button size="sm" variant="ghost" aria-label={`Edit task ${task.title}`} onClick={() => { setEditingTask(task); setTaskDialogOpen(true); }}>Edit</Button>
                           <Button size="sm" variant="ghost" aria-label={`Delete task ${task.title}`} onClick={() => setDeletingTaskId(task.id)}>
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
                         </div>
                       </div>
@@ -309,20 +339,22 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle>Measurements</CardTitle>
-            <CardDescription>Change and attainment are calculated from recorded numbers. Sources are always labelled.</CardDescription>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" aria-label="Import measurements from CSV" onClick={() => setCsvOpen(true)}>Import CSV</Button>
-            <Button size="sm" aria-label="Add measurement" onClick={() => { setEditingResult(null); setMeasurementOpen(true); }}><Plus className="h-4 w-4" /> Add measurement</Button>
-          </div>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
+      <Card className="overflow-hidden">
+        <SectionHeading
+          title="Measurements"
+          description="Change and attainment are calculated from recorded numbers. Sources are always labelled."
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" aria-label="Import measurements from CSV" onClick={() => setCsvOpen(true)}>Import CSV</Button>
+              <Button size="sm" variant="primary" aria-label="Add measurement" onClick={() => { setEditingResult(null); setMeasurementOpen(true); }}><Plus className="h-4 w-4" aria-hidden="true" /> Add measurement</Button>
+            </div>
+          }
+        />
+        <CardContent className="thin-scroll overflow-x-auto p-0 sm:p-0">
           {results.length === 0 ? (
-            <EmptyState title="No measurements recorded" description="Enter a result or import a previewed CSV. Estimates, user-entered values and imports are shown separately." />
+            <div className="p-5 sm:p-6">
+              <EmptyState title="No measurements recorded" description="Enter a result or import a previewed CSV. Estimates, user-entered values and imports are shown separately." />
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -332,13 +364,13 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
                   <TableHead>Change</TableHead>
                   <TableHead>Attainment</TableHead>
                   <TableHead>Source</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {results.map((result) => (
                   <TableRow key={result.id}>
-                    <TableCell className="whitespace-nowrap text-xs text-fg-muted">{formatTimestamp(result.recordedAt)}<br />{result.recordedBy}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">{formatTimestamp(result.recordedAt)}<br />{result.recordedBy}</TableCell>
                     <TableCell>
                       <p className="text-sm text-fg">
                         {formatNumber(result.baselineValue)} → {formatNumber(result.observedValue)} <span className="text-fg-muted">/ target {formatNumber(result.targetValue)}</span>
@@ -359,9 +391,9 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
                       {result.sourceName ? <p className="mt-1 max-w-[10rem] truncate text-xs text-fg-muted">{result.sourceName}</p> : null}
                     </TableCell>
                     <TableCell>
-                      <div className="flex gap-1.5">
+                      <div className="flex justify-end gap-1">
                         <Button size="sm" variant="ghost" aria-label={`Edit measurement ${result.id}`} onClick={() => { setEditingResult(result); setMeasurementOpen(true); }}>Edit</Button>
-                        <Button size="sm" variant="ghost" aria-label={`Delete measurement ${result.id}`} onClick={() => setDeletingResultId(result.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        <Button size="sm" variant="ghost" aria-label={`Delete measurement ${result.id}`} onClick={() => setDeletingResultId(result.id)}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -372,19 +404,19 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle>Outcome review</CardTitle>
-            <CardDescription>Recorded by you after the experiment is complete; feeds the linked opportunity and intelligence profile.</CardDescription>
-          </div>
-          {experiment.status === "completed" ? (
-            <Button size="sm" aria-label={learning ? "Edit outcome review" : "Record outcome review"} onClick={() => setLearningOpen(true)}>
-              {learning ? "Edit review" : "Record review"}
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent>
+      <Card className="overflow-hidden">
+        <SectionHeading
+          title="Outcome review"
+          description="Recorded by you after the experiment is complete; feeds the linked opportunity and intelligence profile."
+          action={
+            experiment.status === "completed" ? (
+              <Button size="sm" variant="primary" aria-label={learning ? "Edit outcome review" : "Record outcome review"} onClick={() => setLearningOpen(true)}>
+                {learning ? "Edit review" : "Record review"}
+              </Button>
+            ) : undefined
+          }
+        />
+        <CardContent className="p-5 sm:p-6">
           {experiment.status !== "completed" ? (
             <EmptyState title="Available after completion" description="Complete the experiment before recording what you learned." />
           ) : learning ? (
@@ -403,31 +435,44 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Decision history</CardTitle>
-          <CardDescription>Every lifecycle change with actor, timestamp and optional note.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {experiment.decisionHistory.length === 0 ? (
-            <EmptyState title="No decisions recorded" description="Lifecycle changes appear here." />
-          ) : (
-            <ul className="space-y-3">
-              {experiment.decisionHistory.map((entry, index) => (
-                <li key={`${entry.at}-${index}`} className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3 last:border-0 last:pb-0">
-                  <div>
-                    <p className="text-sm font-medium text-fg">
-                      {entry.from ? `${humanLabel(entry.from)} → ${humanLabel(entry.to)}` : `Created as ${humanLabel(entry.to)}`}
-                    </p>
-                    <p className="text-xs text-fg-muted">{entry.note || "No note recorded."}</p>
-                  </div>
-                  <p className="text-xs text-fg-muted">{entry.actor} · {formatTimestamp(entry.at)}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <Card className="overflow-hidden">
+          <div className="border-b border-line px-5 py-4 sm:px-6">
+            <h2 className="font-display text-lg leading-tight text-fg">Decision history</h2>
+            <p className="mt-1 text-xs text-fg-muted">Every lifecycle change with actor, timestamp and optional note.</p>
+          </div>
+          <CardContent className="p-5 sm:p-6">
+            {experiment.decisionHistory.length === 0 ? (
+              <EmptyState title="No decisions recorded" description="Lifecycle changes appear here." />
+            ) : (
+              <ol className="space-y-0">
+                {experiment.decisionHistory.map((entry, index) => (
+                  <li key={`${entry.at}-${index}`} className="relative border-l border-line pb-4 pl-4 last:pb-0">
+                    <span className="absolute -left-[3px] top-1.5 h-1.5 w-1.5 rounded-full bg-line-strong" aria-hidden="true" />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <p className="text-sm font-medium text-fg">
+                        {entry.from ? `${humanLabel(entry.from)} → ${humanLabel(entry.to)}` : `Created as ${humanLabel(entry.to)}`}
+                      </p>
+                      <p className="meta">{formatTimestamp(entry.at)}</p>
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">{entry.note || "No note recorded."}{entry.actor ? ` · ${entry.actor}` : ""}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="p-5">
+          <p className="eyebrow">Next step</p>
+          <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+            Outcomes feed the linked opportunity and the intelligence profile, so the next experiment starts from evidence.
+          </p>
+          <Link href="/analytics" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+            Open analytics <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+          </Link>
+        </Card>
+      </div>
 
       <Dialog open={Boolean(statusTarget)} onClose={() => setStatusTarget(null)} title={`${STATUS_ACTION_LABELS[statusTarget ?? ""] ?? "Change"} experiment`} description="This transition is validated and added to the decision history.">
         <div className="space-y-4">

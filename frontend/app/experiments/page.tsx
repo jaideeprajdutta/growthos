@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
@@ -38,6 +38,9 @@ export default function ExperimentsPage() {
   const toast = useToast();
 
   const opportunityTitles = new Map((opportunities.data ?? []).map((item) => [item.id, item.title]));
+  const experimentList = experiments ?? [];
+  const running = experimentList.filter((experiment) => experiment.status === "running").length;
+  const completed = experimentList.filter((experiment) => experiment.status === "completed").length;
 
   async function deleteExperiment(experimentId: string) {
     setDeleting(true);
@@ -53,101 +56,126 @@ export default function ExperimentsPage() {
     }
   }
 
+  const openCreate = () => {
+    setEditing(null);
+    setDialogOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Stage 04 · Experiment"
         title="Experiments"
         description="Plan, approve, run and learn from measurable experiments linked to real opportunities and diagnoses."
         actions={
-          <Button onClick={() => { setEditing(null); setDialogOpen(true); }}>
-            <Plus className="h-4 w-4" /> Add experiment
+          <Button variant="primary" onClick={openCreate}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Add experiment
           </Button>
         }
       />
 
+      {!loadingCompany && !companyError && activeCompany && !loading && !error ? (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line pb-4">
+          <p className="meta"><span className="text-fg">{experimentList.length}</span> total</p>
+          <p className="meta"><span className="text-fg">{running}</span> running</p>
+          <p className="meta"><span className="text-fg">{completed}</span> completed</p>
+          <p className="meta ml-auto">Manual work · outcomes recorded by the team</p>
+        </div>
+      ) : null}
+
       {loadingCompany ? (
-        <Card className="p-4"><Skeleton className="h-4 w-40" /><Skeleton className="mt-2 h-3 w-48" /></Card>
+        <Card className="space-y-3 p-5"><Skeleton className="h-4 w-40" /><Skeleton className="h-4 w-64" /></Card>
       ) : companyError ? (
         <EmptyState title="Couldn't load the workspace" description={companyError} />
       ) : !activeCompany ? (
         <EmptyState title="No active company yet" description="Add a company first — experiments are recorded per company." action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>} />
       ) : loading ? (
-        <Card className="p-4"><Skeleton className="h-4 w-40" /><Skeleton className="mt-2 h-3 w-48" /></Card>
+        <Card className="space-y-3 p-5">
+          {[1, 2, 3].map((index) => (
+            <div key={index} className="flex items-center gap-4">
+              <div className="h-4 w-1/4 rounded bg-line/70" />
+              <div className="h-4 w-24 rounded bg-line/70" />
+              <div className="ml-auto h-4 w-16 rounded bg-line/70" />
+            </div>
+          ))}
+        </Card>
       ) : error ? (
         <EmptyState title="Couldn't load the experiments" description={error} />
-      ) : experiments?.length === 0 ? (
+      ) : experimentList.length === 0 ? (
         <EmptyState
           title="No experiments yet"
           description="Add an experiment to define a hypothesis, audience, intervention, success metric and guardrails."
-          action={<Button onClick={() => { setEditing(null); setDialogOpen(true); }}><Plus className="h-4 w-4" /> Add experiment</Button>}
+          action={<Button variant="primary" onClick={openCreate}><Plus className="h-4 w-4" aria-hidden="true" /> Add experiment</Button>}
         />
       ) : (
-        <Card className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Experiment</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Opportunity</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Success metric</TableHead>
-                <TableHead>Period</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(experiments ?? []).map((experiment) => (
-                <TableRow key={experiment.id}>
-                  <TableCell className="max-w-xs">
-                    <Link
-                      href={`/experiments/${experiment.id}`}
-                      aria-label={`Open ${experiment.name}`}
-                      className="font-medium text-fg hover:underline"
-                    >
-                      {experiment.name}
-                    </Link>
-                    <p className="mt-0.5 line-clamp-1 text-xs text-fg-muted">{experiment.hypothesis}</p>
-                  </TableCell>
-                  <TableCell><StatusBadge status={experiment.status} /></TableCell>
-                  <TableCell className="max-w-[12rem] truncate text-fg-muted">
-                    {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) ?? "Linked opportunity" : "—"}
-                  </TableCell>
-                  <TableCell className="text-fg-muted">{experiment.owner || "—"}</TableCell>
-                  <TableCell className="max-w-xs truncate text-fg-muted">{experiment.successMetric || "—"}</TableCell>
-                  <TableCell className="whitespace-nowrap text-xs text-fg-muted">
-                    {formatDate(experiment.startDate)} → {formatDate(experiment.endDate)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
+        <Card className="overflow-hidden">
+          <div className="thin-scroll overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Experiment</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Opportunity</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead>Success metric</TableHead>
+                  <TableHead>Period</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {experimentList.map((experiment) => (
+                  <TableRow key={experiment.id}>
+                    <TableCell className="max-w-xs">
                       <Link
                         href={`/experiments/${experiment.id}`}
-                        aria-label={`View ${experiment.name}`}
-                        className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"
+                        aria-label={`Open ${experiment.name}`}
+                        className="font-medium text-fg transition-colors hover:text-accent"
                       >
-                        <ArrowRight className="h-4 w-4" />
+                        {experiment.name}
                       </Link>
-                      <button
-                        type="button"
-                        aria-label={`Edit ${experiment.name}`}
-                        onClick={() => { setEditing(experiment); setDialogOpen(true); }}
-                        className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-fg"
-                      >
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${experiment.name}`}
-                        onClick={() => setConfirmDeleteId(experiment.id)}
-                        className="rounded-lg p-1.5 text-fg-muted hover:bg-muted hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-fg-muted">{experiment.hypothesis}</p>
+                    </TableCell>
+                    <TableCell><StatusBadge status={experiment.status} /></TableCell>
+                    <TableCell className="max-w-[12rem] truncate text-fg-muted">
+                      {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) ?? "Linked opportunity" : "—"}
+                    </TableCell>
+                    <TableCell className="text-fg-muted">{experiment.owner || "—"}</TableCell>
+                    <TableCell className="max-w-xs truncate text-fg-muted">{experiment.successMetric || "—"}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                      {formatDate(experiment.startDate)} → {formatDate(experiment.endDate)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Link
+                          href={`/experiments/${experiment.id}`}
+                          aria-label={`View ${experiment.name}`}
+                          className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                        >
+                          <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                        </Link>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${experiment.name}`}
+                          onClick={() => { setEditing(experiment); setDialogOpen(true); }}
+                          className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${experiment.name}`}
+                          onClick={() => setConfirmDeleteId(experiment.id)}
+                          className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </Card>
       )}
 

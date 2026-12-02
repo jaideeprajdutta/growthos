@@ -146,51 +146,65 @@ export function ExperimentFormDialog({ open, onClose, companyId, experiment, onS
 
   return (
     <Dialog open={open} onClose={onClose} title={experiment ? "Edit experiment" : "Add experiment"} className="max-w-3xl">
-      <form className="space-y-4" onSubmit={(event) => void form.handleSubmit((values) => void save(values as Record<string, unknown>))(event)}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Experiment name" placeholder="Short, descriptive name" {...form.register("name")} error={form.formState.errors.name?.message} />
-          <Input label="Owner" placeholder="Who is responsible?" {...form.register("owner")} error={form.formState.errors.owner?.message} />
+      <form className="space-y-5" onSubmit={(event) => void form.handleSubmit((values) => void save(values as Record<string, unknown>))(event)}>
+        <div className="space-y-4">
+          <p className="eyebrow">Definition</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Experiment name" placeholder="Short, descriptive name" {...form.register("name")} error={form.formState.errors.name?.message} />
+            <Input label="Owner" placeholder="Who is responsible?" {...form.register("owner")} error={form.formState.errors.owner?.message} />
+          </div>
+          <Textarea label="Description" placeholder="What are you testing and why?" {...form.register("description")} error={form.formState.errors.description?.message} />
+          <Textarea label="Hypothesis" placeholder="If we do X, then Y will happen because…" {...form.register("hypothesis")} error={form.formState.errors.hypothesis?.message} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Textarea label="Problem" {...form.register("problem")} error={form.formState.errors.problem?.message} />
+            <Textarea label="Intervention" {...form.register("action")} error={form.formState.errors.action?.message} />
+          </div>
         </div>
-        <Textarea label="Description" placeholder="What are you testing and why?" {...form.register("description")} error={form.formState.errors.description?.message} />
-        <Textarea label="Hypothesis" placeholder="If we do X, then Y will happen because…" {...form.register("hypothesis")} error={form.formState.errors.hypothesis?.message} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Textarea label="Problem" {...form.register("problem")} error={form.formState.errors.problem?.message} />
-          <Textarea label="Intervention" {...form.register("action")} error={form.formState.errors.action?.message} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Target audience" {...form.register("targetAudience")} error={form.formState.errors.targetAudience?.message} />
-          <Input label="Success metric" {...form.register("successMetric")} error={form.formState.errors.successMetric?.message} />
-          <Input label="Baseline" {...form.register("baseline")} error={form.formState.errors.baseline?.message} />
-          <Input label="Target" {...form.register("target")} error={form.formState.errors.target?.message} />
-        </div>
-        <Input
-          id="experiment-guardrails"
-          label="Guardrail metrics"
-          placeholder="Support tickets, refund rate (comma separated)"
-          value={guardrails}
-          onChange={(event) => setGuardrails(event.target.value)}
-          hint="Metrics that must not get worse. Entered as text, never inferred."
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input id="experiment-start-date" label="Start date" type="date" {...form.register("startDate")} error={form.formState.errors.startDate?.message} />
-          <Input id="experiment-end-date" label="End date" type="date" {...form.register("endDate")} error={form.formState.errors.endDate?.message} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select id="experiment-opportunity" label="Linked opportunity" value={form.watch("opportunityId") ?? ""} onChange={(value) => form.setValue("opportunityId", value)} options={opportunityOptions} />
-          <Select id="experiment-diagnosis" label="Linked diagnosis" value={form.watch("diagnosticFindingId") ?? ""} onChange={(value) => form.setValue("diagnosticFindingId", value)} options={findingOptions} />
-        </div>
-        {!experiment ? (
-          <Select
-            id="experiment-status"
-            label="Initial status"
-            value={form.watch("status") ?? "proposed"}
-            onChange={(value) => form.setValue("status", value as (typeof EXPERIMENT_STATUSES)[number])}
-            options={EXPERIMENT_STATUSES.filter((status) => status === "proposed" || status === "approved").map((status) => ({ value: status, label: status }))}
+
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">Measurement</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Target audience" {...form.register("targetAudience")} error={form.formState.errors.targetAudience?.message} />
+            <Input label="Success metric" {...form.register("successMetric")} error={form.formState.errors.successMetric?.message} />
+            <Input label="Baseline" {...form.register("baseline")} error={form.formState.errors.baseline?.message} />
+            <Input label="Target" {...form.register("target")} error={form.formState.errors.target?.message} />
+          </div>
+          <Input
+            id="experiment-guardrails"
+            label="Guardrail metrics"
+            placeholder="Support tickets, refund rate (comma separated)"
+            value={guardrails}
+            onChange={(event) => setGuardrails(event.target.value)}
+            hint="Metrics that must not get worse. Entered as text, never inferred."
           />
-        ) : null}
-        <div className="flex justify-end gap-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input id="experiment-start-date" label="Start date" type="date" {...form.register("startDate")} error={form.formState.errors.startDate?.message} />
+            <Input id="experiment-end-date" label="End date" type="date" {...form.register("endDate")} error={form.formState.errors.endDate?.message} />
+          </div>
+        </div>
+
+        <div className="space-y-4 border-t border-line pt-5">
+          <p className="eyebrow">Links and status</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select id="experiment-opportunity" label="Linked opportunity" value={form.watch("opportunityId") ?? ""} onChange={(value) => form.setValue("opportunityId", value)} options={opportunityOptions} />
+            <Select id="experiment-diagnosis" label="Linked diagnosis" value={form.watch("diagnosticFindingId") ?? ""} onChange={(value) => form.setValue("diagnosticFindingId", value)} options={findingOptions} />
+          </div>
+          {!experiment ? (
+            <div className="sm:max-w-xs">
+              <Select
+                id="experiment-status"
+                label="Initial status"
+                value={form.watch("status") ?? "proposed"}
+                onChange={(value) => form.setValue("status", value as (typeof EXPERIMENT_STATUSES)[number])}
+                options={EXPERIMENT_STATUSES.filter((status) => status === "proposed" || status === "approved").map((status) => ({ value: status, label: status }))}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : experiment ? "Update experiment" : "Add experiment"}</Button>
+          <Button type="submit" variant="primary" disabled={submitting}>{submitting ? "Saving…" : experiment ? "Update experiment" : "Add experiment"}</Button>
         </div>
       </form>
     </Dialog>

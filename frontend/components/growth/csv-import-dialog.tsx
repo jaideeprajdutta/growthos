@@ -70,26 +70,30 @@ export function CsvImportDialog({ open, onClose, companyId, experimentId, onImpo
 
   return (
     <Dialog open={open} onClose={onClose} title="Import measurements from CSV" description="Preview first, then import. Nothing is saved until you confirm the import." className="max-w-3xl">
-      <div className="space-y-4">
-        <Textarea
-          id="measurement-csv"
-          label="CSV data"
-          value={csv}
-          onChange={(event) => setCsv(event.target.value)}
-          rows={7}
-          placeholder="baseline,observed,target,direction,measurement_start,measurement_end,source_name,notes"
-          hint="Required columns: baseline, observed, target. Optional: direction, measurement_start, measurement_end, source_name, notes."
-        />
-        <Button aria-label="Preview CSV" variant="secondary" disabled={busy || !csv.trim()} onClick={() => void previewCsv()}>
-          {busy && !preview ? "Validating…" : "Preview CSV"}
-        </Button>
+      <div className="space-y-5">
+        <div className="space-y-4">
+          <p className="eyebrow">CSV data</p>
+          <Textarea
+            id="measurement-csv"
+            label="CSV data"
+            value={csv}
+            onChange={(event) => setCsv(event.target.value)}
+            rows={7}
+            placeholder="baseline,observed,target,direction,measurement_start,measurement_end,source_name,notes"
+            hint="Required columns: baseline, observed, target. Optional: direction, measurement_start, measurement_end, source_name, notes."
+          />
+          <Button aria-label="Preview CSV" variant="secondary" disabled={busy || !csv.trim()} onClick={() => void previewCsv()}>
+            {busy && !preview ? "Validating…" : "Preview CSV"}
+          </Button>
+        </div>
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
         {preview ? (
-          <div className="space-y-3">
+          <div className="space-y-4 border-t border-line pt-5">
+            <p className="eyebrow">Preview</p>
             {preview.errors.length > 0 ? (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <div className="rounded-md border border-destructive/40 bg-destructive-soft/40 p-3">
                 <p className="text-xs font-semibold text-destructive">Validation issues</p>
                 <ul className="mt-1 list-inside list-disc text-xs text-fg-muted">
                   {preview.errors.map((item) => <li key={item}>{item}</li>)}
@@ -99,7 +103,7 @@ export function CsvImportDialog({ open, onClose, companyId, experimentId, onImpo
             {preview.rows.length > 0 ? (
               <>
                 <p className="text-xs text-fg-muted">{preview.rows.length} valid row{preview.rows.length === 1 ? "" : "s"} ready to import.</p>
-                <div className="overflow-x-auto">
+                <div className="thin-scroll overflow-x-auto rounded-md border border-line">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -139,9 +143,9 @@ export function CsvImportDialog({ open, onClose, companyId, experimentId, onImpo
           </div>
         ) : null}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button aria-label={`Import ${preview?.rows.length ?? 0} rows`} disabled={busy || !preview || preview.rows.length === 0} onClick={() => void importRows()}>
+          <Button variant="primary" aria-label={`Import ${preview?.rows.length ?? 0} rows`} disabled={busy || !preview || preview.rows.length === 0} onClick={() => void importRows()}>
             {busy ? "Importing…" : `Import ${preview?.rows.length ?? 0} row${preview?.rows.length === 1 ? "" : "s"}`}
           </Button>
         </div>

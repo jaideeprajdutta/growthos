@@ -125,7 +125,7 @@ export function TaskActions({ companyId, experimentId, task, onChange }: TaskAct
       </div>
 
       <Dialog open={noteOpen} onClose={() => setNoteOpen(false)} title="Add a task note" description="Record what happened and attach existing research evidence if it supports the note.">
-        <div className="space-y-4">
+        <div className="space-y-5">
           <Textarea
             id="task-note"
             label="Note"
@@ -134,13 +134,13 @@ export function TaskActions({ companyId, experimentId, task, onChange }: TaskAct
             error={noteError ?? undefined}
             placeholder="What changed, what was observed, what is blocked?"
           />
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Evidence</p>
+          <div className="space-y-2 border-t border-line pt-4">
+            <p className="eyebrow">Evidence</p>
             <EvidencePicker evidence={evidence.data ?? []} selected={evidenceIds} onChange={setEvidenceIds} />
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
             <Button variant="secondary" onClick={() => setNoteOpen(false)}>Cancel</Button>
-            <Button aria-label="Save task note" disabled={busy} onClick={() => void saveNote()}>{busy ? "Saving…" : "Save note"}</Button>
+            <Button variant="primary" aria-label="Save task note" disabled={busy} onClick={() => void saveNote()}>{busy ? "Saving…" : "Save note"}</Button>
           </div>
         </div>
       </Dialog>

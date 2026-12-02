@@ -16,19 +16,20 @@ export function EvidencePicker({ evidence, selected, onChange }: EvidencePickerP
   }
 
   return (
-    <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-line p-3">
+    <div className="thin-scroll max-h-44 divide-y divide-line overflow-y-auto rounded-md border border-line bg-bg-raised">
       {evidence.map((item) => {
         const checked = selected.includes(item.id);
         return (
-          <Checkbox
-            key={item.id}
-            id={`evidence-${item.id}`}
-            label={`${item.sourceTitle || item.sourceUrl}${item.extractedStatement ? ` — ${item.extractedStatement.slice(0, 90)}` : ""}`}
-            checked={checked}
-            onChange={(next) =>
-              onChange(next ? [...selected, item.id] : selected.filter((id) => id !== item.id))
-            }
-          />
+          <div key={item.id} className="px-3 py-2.5 transition-colors hover:bg-bg-muted/40">
+            <Checkbox
+              id={`evidence-${item.id}`}
+              label={`${item.sourceTitle || item.sourceUrl}${item.extractedStatement ? ` — ${item.extractedStatement.slice(0, 90)}` : ""}`}
+              checked={checked}
+              onChange={(next) =>
+                onChange(next ? [...selected, item.id] : selected.filter((id) => id !== item.id))
+              }
+            />
+          </div>
         );
       })}
     </div>
