@@ -5,22 +5,26 @@ import { useParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
 import { companyProfileFormSchema, growthObjectiveSchema } from "@/lib/validation";
 import { BUSINESS_MODELS, COMPANY_STAGES, GROWTH_OBJECTIVE_TYPES, REVENUE_MODELS } from "@/lib/validation";
 import type { Company, CompanyBusinessModel, CompanyProfile, CompanyStage, GrowthObjective, RevenueModel } from "@/types";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { Breadcrumbs, PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import type { ReactNode } from "react";
 
 type CompanyProfileFormValues = z.infer<typeof companyProfileFormSchema>;
 
@@ -74,6 +78,18 @@ const DEFAULT_FORM_VALUES: CompanyProfileFormValues = {
   marketContext: "",
   productDescription: "",
 };
+
+function FormSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="border-b border-line px-5 py-4">
+        <h2 className="font-display text-lg leading-tight text-fg">{title}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-fg-muted">{description}</p>
+      </CardHeader>
+      <CardContent className="space-y-4 p-5">{children}</CardContent>
+    </Card>
+  );
+}
 
 export default function CompanyProfilePage() {
   const params = useParams<{ companyId: string }>();
@@ -185,144 +201,208 @@ export default function CompanyProfilePage() {
   }
 
   const companyName = company.data?.name ?? "Company";
+  const objectiveList = objectives.data ?? [];
 
   return (
     <>
       <Breadcrumbs items={[{ label: "Companies", href: "/companies" }, { label: companyName }]} />
-      <PageHeader title={companyName} description="Company profile, business context and growth objectives." />
+      <PageHeader
+        eyebrow="Company profile"
+        title={companyName}
+        description="Identity, business context and growth objectives. These details ground research and diagnosis."
+        actions={
+          <Link href="/bi">
+            <Button variant="secondary">
+              Open research <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+        }
+      />
 
       {company.loading ? (
-        <Card className="space-y-3 p-4">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Skeleton className="h-9 w-40" />
-            <Skeleton className="h-9 w-56" />
-          </div>
-          <Skeleton className="h-9 w-full" />
-        </Card>
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <Card className="space-y-3 p-5">
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </Card>
+          <Card className="space-y-3 p-5">
+            <Skeleton className="h-6 w-32" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </Card>
+        </div>
       ) : company.error ? (
         <EmptyState title="Couldn't load the company" description={company.error} />
       ) : company.data ? (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Company basics</CardTitle>
-              <CardDescription>Name, website, business model and industry.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <form className="space-y-5" onSubmit={form.handleSubmit(onSave)}>
+            <FormSection title="Identity" description="The name, website and category this company is known by.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input label="Company name" {...form.register("name")} error={form.formState.errors.name?.message} />
-                <Input label="Website" {...form.register("website")} error={form.formState.errors.website?.message} />
+                <Input label="Website" {...form.register("website")} error={form.formState.errors.website?.message} placeholder="https://example.com" />
               </div>
-              <Select
-                label="Business model"
-                value={form.watch("businessModel")}
-                onChange={(value) => form.setValue("businessModel", value as CompanyBusinessModel)}
-                options={BUSINESS_MODELS.map((model) => ({ value: model, label: BUSINESS_MODEL_LABELS[model] }))}
-                error={form.formState.errors.businessModel?.message}
-              />
-              <Input label="Industry" {...form.register("industry")} />
-            </CardContent>
-          </Card>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  label="Business model"
+                  value={form.watch("businessModel")}
+                  onChange={(value) => form.setValue("businessModel", value as CompanyBusinessModel)}
+                  options={BUSINESS_MODELS.map((model) => ({ value: model, label: BUSINESS_MODEL_LABELS[model] }))}
+                  error={form.formState.errors.businessModel?.message}
+                />
+                <Input label="Industry" {...form.register("industry")} />
+              </div>
+            </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Business overview</CardTitle>
-              <CardDescription>Describe what the company does and who it serves.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Input label="Company description" {...form.register("companyDescription")} />
-              <Input label="Target audience" {...form.register("targetAudience")} />
-              <Input label="Main product or service" {...form.register("mainProductOrService")} />
-            </CardContent>
-          </Card>
+            <FormSection title="Business overview" description="What the company does and who it serves — used as research context.">
+              <Textarea label="Company description" rows={3} {...form.register("companyDescription")} />
+              <Textarea label="Target audience" rows={2} {...form.register("targetAudience")} />
+              <Textarea label="Main product or service" rows={2} {...form.register("mainProductOrService")} />
+            </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Business context</CardTitle>
-              <CardDescription>Stage, revenue model and primary market.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Select
-                label="Business stage"
-                value={form.watch("businessStage")}
-                onChange={(value) => form.setValue("businessStage", value as CompanyStage)}
-                options={COMPANY_STAGES.map((stage) => ({ value: stage, label: COMPANY_STAGE_LABELS[stage] }))}
-              />
-              <Select
-                label="Revenue model"
-                value={form.watch("revenueModel")}
-                onChange={(value) => form.setValue("revenueModel", value as RevenueModel)}
-                options={REVENUE_MODELS.map((model) => ({ value: model, label: REVENUE_MODEL_LABELS[model] }))}
-              />
+            <FormSection title="Business context" description="Stage, revenue model and primary market.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  label="Business stage"
+                  value={form.watch("businessStage")}
+                  onChange={(value) => form.setValue("businessStage", value as CompanyStage)}
+                  options={COMPANY_STAGES.map((stage) => ({ value: stage, label: COMPANY_STAGE_LABELS[stage] }))}
+                />
+                <Select
+                  label="Revenue model"
+                  value={form.watch("revenueModel")}
+                  onChange={(value) => form.setValue("revenueModel", value as RevenueModel)}
+                  options={REVENUE_MODELS.map((model) => ({ value: model, label: REVENUE_MODEL_LABELS[model] }))}
+                />
+              </div>
               <Input label="Primary market" {...form.register("primaryMarket")} />
-            </CardContent>
-          </Card>
+            </FormSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Business intelligence</CardTitle>
-              <CardDescription>Positioning, market context and competitor landscape.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Input label="Positioning statement" {...form.register("positioningStatement")} />
-              <Input label="Market context" {...form.register("marketContext")} />
-              <Input label="Competitive landscape" {...form.register("competitiveLandscape")} />
-              <Input label="Product description" {...form.register("productDescription")} />
-            </CardContent>
-          </Card>
+            <FormSection title="Business intelligence" description="Positioning, market context and competitor landscape.">
+              <Textarea label="Positioning statement" rows={2} {...form.register("positioningStatement")} />
+              <Textarea label="Market context" rows={2} {...form.register("marketContext")} />
+              <Textarea label="Competitive landscape" rows={2} {...form.register("competitiveLandscape")} />
+              <Textarea label="Product description" rows={2} {...form.register("productDescription")} />
+            </FormSection>
 
-          <Card>
-            <CardHeader>
-              <div className="flex items-start justify-between gap-2">
+            <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-lg border border-line-strong bg-bg-raised/95 px-4 py-3 shadow-lg backdrop-blur">
+              <p className="text-xs text-fg-muted">
+                Changes apply to research, diagnosis and opportunities for this company.
+              </p>
+              <Button type="submit" variant="primary" disabled={saving}>
+                {saving ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </form>
+
+          <aside className="space-y-5">
+            <Card>
+              <CardHeader className="border-b border-line px-5 py-4">
+                <h2 className="font-display text-lg leading-tight text-fg">At a glance</h2>
+              </CardHeader>
+              <CardContent className="space-y-4 p-5">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-bg-muted font-display text-xl leading-none text-fg">
+                    {company.data.name.trim().charAt(0).toUpperCase() || "C"}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-fg">{company.data.name}</p>
+                    {company.data.website ? (
+                      <a
+                        href={company.data.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-0.5 block truncate font-mono text-[11px] text-fg-subtle hover:text-accent"
+                      >
+                        {company.data.website}
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge color="blue">{BUSINESS_MODEL_LABELS[company.data.businessModel]}</Badge>
+                  <Badge>{COMPANY_STAGE_LABELS[company.data.businessStage]}</Badge>
+                  <Badge>{REVENUE_MODEL_LABELS[company.data.revenueModel]}</Badge>
+                </div>
+                <dl className="space-y-2.5 border-t border-line pt-4 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-xs text-fg-subtle">Industry</dt>
+                    <dd className="text-right text-fg">{company.data.industry || "—"}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-xs text-fg-subtle">Primary market</dt>
+                    <dd className="text-right text-fg">{company.data.primaryMarket || "—"}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-xs text-fg-subtle">Objectives</dt>
+                    <dd className="text-right text-fg tabular-nums">{objectiveList.length}</dd>
+                  </div>
+                </dl>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex-row items-start justify-between gap-2 border-b border-line px-5 py-4">
                 <div>
-                  <CardTitle>Growth objectives</CardTitle>
-                  <CardDescription>Primary and secondary growth goals for this company.</CardDescription>
+                  <h2 className="font-display text-lg leading-tight text-fg">Growth objectives</h2>
+                  <p className="mt-1 text-xs text-fg-muted">Primary and secondary goals.</p>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setObjectiveDialogOpen(true)}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add objective
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add
                 </Button>
+              </CardHeader>
+              <div className="thin-scroll overflow-x-auto">
+                {objectives.loading ? (
+                  <div className="space-y-2 p-4">
+                    <Skeleton className="h-8 w-full" />
+                    <Skeleton className="h-8 w-full" />
+                  </div>
+                ) : objectiveList.length === 0 ? (
+                  <p className="p-5 text-sm text-fg-muted">No growth objectives recorded yet.</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Objective</TableHead>
+                        <TableHead>Primary</TableHead>
+                        <TableHead />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {objectiveList.map((objective) => (
+                        <TableRow key={objective.id}>
+                          <TableCell className="max-w-[12rem]">
+                            <span className="block truncate font-medium text-fg">
+                              {OBJECTIVE_LABELS[objective.objectiveType] ?? objective.objectiveType}
+                            </span>
+                            {objective.customObjective ? (
+                              <span className="mt-0.5 block truncate text-xs text-fg-muted">{objective.customObjective}</span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell>
+                            <Badge color={objective.isPrimary ? "green" : "default"}>{objective.isPrimary ? "Primary" : "Secondary"}</Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <button
+                              type="button"
+                              aria-label={`Delete objective ${OBJECTIVE_LABELS[objective.objectiveType]}`}
+                              onClick={() => void deleteObjective(objective.id)}
+                              disabled={deletingObjectiveId === objective.id}
+                              className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive disabled:opacity-50"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
               </div>
-            </CardHeader>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Primary</TableHead>
-                    <TableHead>Custom objective</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {objectives.data?.map((objective) => (
-                    <TableRow key={objective.id}>
-                      <TableCell>{OBJECTIVE_LABELS[objective.objectiveType] ?? objective.objectiveType}</TableCell>
-                      <TableCell>{objective.isPrimary ? "Yes" : "No"}</TableCell>
-                      <TableCell className="max-w-sm truncate">{objective.customObjective}</TableCell>
-                      <TableCell>
-                        <button
-                          type="button"
-                          aria-label={`Delete objective ${OBJECTIVE_LABELS[objective.objectiveType]}`}
-                          onClick={() => void deleteObjective(objective.id)}
-                          disabled={deletingObjectiveId === objective.id}
-                          className="text-fg-muted hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
-
-          <div className="flex justify-end">
-            <Button onClick={() => void form.handleSubmit(onSave)()} disabled={saving}>
-              {saving ? "Saving…" : "Save changes"}
-            </Button>
-          </div>
+            </Card>
+          </aside>
         </div>
       ) : null}
 
@@ -342,11 +422,20 @@ export default function CompanyProfilePage() {
               placeholder="e.g. Improve retention among free users"
             />
           ) : null}
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-fg">
+            <input
+              type="checkbox"
+              checked={objectiveDraft.isPrimary}
+              onChange={(event) => setObjectiveDraft((draft) => ({ ...draft, isPrimary: event.target.checked }))}
+              className="h-4 w-4 accent-accent"
+            />
+            Make this the primary objective
+          </label>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setObjectiveDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => void saveObjective()} disabled={savingObjective}>
+            <Button variant="primary" onClick={() => void saveObjective()} disabled={savingObjective}>
               {savingObjective ? "Adding…" : "Add objective"}
             </Button>
           </div>

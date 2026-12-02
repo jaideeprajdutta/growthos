@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Building2, Pencil, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, Building2, Search, Trash2 } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { Badge, type BadgeColor } from "@/components/ui/badge";
@@ -79,33 +79,43 @@ export default function CompaniesPage() {
     <>
       <PageHeader
         title="Companies"
-        description="The companies that make up your GrowthOS workspace."
+        eyebrow="Workspace"
+        description="The companies that make up your GrowthOS workspace. The active company drives every workflow screen."
         actions={
           <Link href="/companies/onboarding">
-            <Button>Add a company</Button>
+            <Button variant="primary">Add a company</Button>
           </Link>
         }
       />
-      <div className="mb-6">
+
+      <div className="mb-5 flex flex-wrap items-center gap-3">
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search companies"
           aria-label="Search companies"
           className="max-w-sm"
-          startIcon={<Search className="h-4 w-4 text-fg-muted" />}
+          startIcon={<Search className="h-4 w-4" />}
         />
+        {!loading && !error ? (
+          <p className="meta">
+            {filtered.length} of {companies?.length ?? 0} compan{(companies?.length ?? 0) === 1 ? "y" : "ies"}
+          </p>
+        ) : null}
       </div>
 
       {loading ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((index) => (
-            <Card key={index} className="flex items-start gap-3 p-4">
-              <Skeleton className="h-10 w-10 shrink-0" />
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-3 w-56" />
+            <Card key={index} className="p-4">
+              <div className="flex items-start gap-3">
+                <Skeleton className="h-9 w-9 shrink-0" />
+                <div className="w-full space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-32" />
+                </div>
               </div>
+              <Skeleton className="mt-4 h-3 w-24" />
             </Card>
           ))}
         </div>
@@ -119,7 +129,7 @@ export default function CompaniesPage() {
           description="Add a company to start the GrowthOS workflow: Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn."
           action={
             <Link href="/companies/onboarding">
-              <Button>Add a company</Button>
+              <Button variant="primary">Add a company</Button>
             </Link>
           }
         />
@@ -167,41 +177,73 @@ function CompanyCard({
   onSelect: () => void;
   onDelete: () => void;
 }) {
+  const initial = company.name.trim().charAt(0).toUpperCase() || "C";
   return (
-    <Card className="flex items-start justify-between gap-4 p-4">
-      <div className="flex min-w-0 items-start gap-3">
-        <Building2 className="mt-1 h-5 w-5 shrink-0 text-fg-muted" />
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold text-fg">{company.name}</h3>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Badge color={BUSINESS_MODEL_COLORS[company.businessModel]}>{BUSINESS_MODEL_LABELS[company.businessModel]}</Badge>
-            <Badge color={isSelected ? "blue" : "default"}>{isSelected ? "Active" : "Not active"}</Badge>
+    <Card
+      className={`group flex flex-col gap-4 p-4 transition-colors ${
+        isSelected ? "border-accent/40 bg-accent-soft/25" : "hover:border-line-strong"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border font-display text-lg leading-none ${
+              isSelected ? "border-accent/30 bg-bg-raised text-accent" : "border-line bg-bg-muted text-fg-muted"
+            }`}
+            aria-hidden="true"
+          >
+            {initial}
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-semibold text-fg">{company.name}</h3>
             {company.website ? (
               <a
                 href={company.website}
                 target="_blank"
                 rel="noreferrer"
-                className="max-w-full truncate text-xs text-fg-muted hover:text-fg hover:underline"
+                className="mt-0.5 block max-w-full truncate font-mono text-[11px] text-fg-subtle transition-colors hover:text-accent"
               >
                 {company.website}
               </a>
-            ) : null}
+            ) : (
+              <p className="mt-0.5 text-[11px] text-fg-subtle">No website recorded</p>
+            )}
           </div>
-          {company.industry ? <p className="mt-1 text-xs text-fg-muted">{company.industry}</p> : null}
         </div>
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[11px] text-fg-muted">
+          <input
+            type="radio"
+            aria-label={`Select ${company.name} as the active company`}
+            checked={isSelected}
+            onChange={onSelect}
+            className="h-4 w-4 accent-accent"
+          />
+          <span className="sr-only">Active</span>
+        </label>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <input
-          type="radio"
-          aria-label={`Select ${company.name} as the active company`}
-          checked={isSelected}
-          onChange={onSelect}
-          className="h-4 w-4 accent-accent"
-        />
-        <Link href={`/companies/${company.id}`} aria-label={`Open ${company.name}`} className="text-fg-muted hover:text-fg">
-          <Pencil className="h-4 w-4" />
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge color={BUSINESS_MODEL_COLORS[company.businessModel]}>{BUSINESS_MODEL_LABELS[company.businessModel]}</Badge>
+        <Badge color={isSelected ? "blue" : "default"}>{isSelected ? "Active" : "Not active"}</Badge>
+        {company.industry ? <Badge>{company.industry}</Badge> : null}
+      </div>
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3">
+        <Link
+          href={`/companies/${company.id}`}
+          aria-label={`Open ${company.name}`}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted transition-colors hover:text-accent"
+        >
+          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Company profile
+          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
         </Link>
-        <button type="button" aria-label={`Delete ${company.name}`} onClick={onDelete} className="text-fg-muted hover:text-destructive">
+        <button
+          type="button"
+          aria-label={`Delete ${company.name}`}
+          onClick={onDelete}
+          className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+        >
           <Trash2 className="h-4 w-4" />
         </button>
       </div>

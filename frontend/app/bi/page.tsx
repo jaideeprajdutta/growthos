@@ -7,19 +7,21 @@ import { z } from "zod";
 import { companyProfileFormSchema, BUSINESS_MODELS, COMPANY_STAGES, REVENUE_MODELS } from "@/lib/validation";
 import type { Company, CompanyProfile, IntelligenceProfile } from "@/types";
 import Link from "next/link";
+import { ArrowUpRight, Sparkles } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { Breadcrumbs, PageHeader } from "@/components/layout/page-header";
 import { ResearchPanel } from "@/components/shared/research-panel";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { formatDate } from "@/lib/utils";
 
 type CompanyProfileFormValues = z.infer<typeof companyProfileFormSchema>;
 
@@ -62,6 +64,18 @@ const REVENUE_MODEL_LABELS: Record<Company["revenueModel"], string> = {
   sales_led: "Sales-led",
   other: "Other",
 };
+
+function ProfileSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-5 border-b border-line px-5 py-6 last:border-0 sm:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
+      <div>
+        <h2 className="font-display text-lg leading-tight text-fg">{title}</h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">{description}</p>
+      </div>
+      <div className="min-w-0 space-y-4">{children}</div>
+    </section>
+  );
+}
 
 export default function BusinessIntelligencePage() {
   const { company, loading, error } = useActiveCompany();
@@ -124,12 +138,20 @@ export default function BusinessIntelligencePage() {
     <>
       <Breadcrumbs items={[{ label: "Companies", href: "/companies" }, { label: "Business Intelligence" }]} />
       <PageHeader
+        eyebrow="Stage 01 · Research"
         title="Business Intelligence"
-        description="Structured information about the company: overview, product, audience, market, competitors and positioning."
+        description="Structured information about the company: overview, product, audience, market, competitors and positioning. This context grounds every diagnosis."
+        actions={
+          <Link href="/diagnosis">
+            <Button variant="secondary">
+              Growth Diagnosis <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+        }
       />
       {loading ? (
-        <Card className="space-y-3 p-4">
-          <div className="grid gap-2 sm:grid-cols-2"><Skeleton className="h-9 w-40" /><Skeleton className="h-9 w-56" /></div>
+        <Card className="space-y-3 p-5">
+          <div className="grid gap-3 sm:grid-cols-2"><Skeleton className="h-9 w-40" /><Skeleton className="h-9 w-56" /></div>
           <Skeleton className="h-9 w-full" />
         </Card>
       ) : error ? (
@@ -142,59 +164,50 @@ export default function BusinessIntelligencePage() {
         />
       ) : (
         <form onSubmit={form.handleSubmit(onSave)} className="space-y-6">
-          <Card>
-            <CardHeader><CardTitle>Company overview</CardTitle><CardDescription>Name, website and industry.</CardDescription></CardHeader>
-            <CardContent className="space-y-4">
+          <Card className="overflow-hidden">
+            <ProfileSection title="Company overview" description="Name, website and industry.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input label="Company name" {...form.register("name")} error={form.formState.errors.name?.message} />
                 <Input label="Website" {...form.register("website")} error={form.formState.errors.website?.message} />
               </div>
               <Input label="Industry" {...form.register("industry")} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Product and service</CardTitle><CardDescription>What the company sells and describes.</CardDescription></CardHeader>
-            <CardContent className="space-y-4">
+            </ProfileSection>
+
+            <ProfileSection title="Product and service" description="What the company sells and describes.">
               <Input label="Main product or service" {...form.register("mainProductOrService")} />
               <Textarea label="Company description" rows={4} {...form.register("companyDescription")} error={form.formState.errors.companyDescription?.message} />
               <Textarea label="Product description" rows={4} {...form.register("productDescription")} error={form.formState.errors.productDescription?.message} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Target audience</CardTitle><CardDescription>Who the company serves.</CardDescription></CardHeader>
-            <CardContent className="space-y-4">
+            </ProfileSection>
+
+            <ProfileSection title="Target audience" description="Who the company serves.">
               <Textarea label="Target audience" rows={4} {...form.register("targetAudience")} error={form.formState.errors.targetAudience?.message} />
               <Input label="Primary market" {...form.register("primaryMarket")} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Market context</CardTitle><CardDescription>How the market is structured.</CardDescription></CardHeader>
-            <CardContent>
+            </ProfileSection>
+
+            <ProfileSection title="Market context" description="How the market is structured.">
               <Textarea label="Market context" rows={4} {...form.register("marketContext")} error={form.formState.errors.marketContext?.message} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Competitor research</CardTitle><CardDescription>Landscape of relevant competitors.</CardDescription></CardHeader>
-            <CardContent>
+            </ProfileSection>
+
+            <ProfileSection title="Competitor research" description="Landscape of relevant competitors.">
               <Textarea label="Competitive landscape" rows={4} {...form.register("competitiveLandscape")} error={form.formState.errors.competitiveLandscape?.message} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Positioning</CardTitle><CardDescription>The business position in the market.</CardDescription></CardHeader>
-            <CardContent>
+            </ProfileSection>
+
+            <ProfileSection title="Positioning" description="The business position in the market.">
               <Textarea label="Positioning statement" rows={4} {...form.register("positioningStatement")} error={form.formState.errors.positioningStatement?.message} />
-            </CardContent>
+            </ProfileSection>
+
+            <ProfileSection title="Business model" description="How the company makes money.">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Select label="Business model" value={form.watch("businessModel")} onChange={(value) => form.setValue("businessModel", value as Company["businessModel"])} options={BUSINESS_MODELS.map((model) => ({ value: model, label: BUSINESS_MODEL_LABELS[model] }))} />
+                <Select label="Business stage" value={form.watch("businessStage")} onChange={(value) => form.setValue("businessStage", value as Company["businessStage"])} options={COMPANY_STAGES.map((stage) => ({ value: stage, label: COMPANY_STAGE_LABELS[stage] }))} />
+                <Select label="Revenue model" value={form.watch("revenueModel")} onChange={(value) => form.setValue("revenueModel", value as Company["revenueModel"])} options={REVENUE_MODELS.map((model) => ({ value: model, label: REVENUE_MODEL_LABELS[model] }))} />
+              </div>
+            </ProfileSection>
           </Card>
-          <Card>
-            <CardHeader><CardTitle>Business model</CardTitle><CardDescription>How the company makes money.</CardDescription></CardHeader>
-            <CardContent className="space-y-4">
-              <Select label="Business model" value={form.watch("businessModel")} onChange={(value) => form.setValue("businessModel", value as Company["businessModel"])} options={BUSINESS_MODELS.map((model) => ({ value: model, label: BUSINESS_MODEL_LABELS[model] }))} />
-              <Select label="Business stage" value={form.watch("businessStage")} onChange={(value) => form.setValue("businessStage", value as Company["businessStage"])} options={COMPANY_STAGES.map((stage) => ({ value: stage, label: COMPANY_STAGE_LABELS[stage] }))} />
-              <Select label="Revenue model" value={form.watch("revenueModel")} onChange={(value) => form.setValue("revenueModel", value as Company["revenueModel"])} options={REVENUE_MODELS.map((model) => ({ value: model, label: REVENUE_MODEL_LABELS[model] }))} />
-            </CardContent>
-          </Card>
-          <div className="flex justify-end">
-            <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
+
+          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-strong bg-bg-raised/95 px-4 py-3 shadow-lg backdrop-blur">
+            <p className="text-xs text-fg-muted">Changes apply to research, diagnosis and opportunities for this company.</p>
+            <Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
           </div>
         </form>
       )}
@@ -224,40 +237,48 @@ function IntelligenceOverview({ companyId }: { companyId: string }) {
   }
 
   return (
-    <Card className="space-y-3 p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-fg">Business intelligence profile</h3>
+    <Card className="mt-6 overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+        <div>
+          <h2 className="font-display text-lg leading-tight text-fg">Business intelligence profile</h2>
+          <p className="mt-1 text-xs text-fg-muted">A structured reading of the company, generated from recorded evidence.</p>
+        </div>
         <Button variant="secondary" size="sm" disabled={generating} onClick={() => void generateReport()}>
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           {generating ? "Generating…" : profile.data ? "Regenerate report" : "Generate report"}
         </Button>
       </div>
-      {profile.loading ? (
-        <Skeleton className="h-4 w-48" />
-      ) : profile.error ? (
-        <p className="text-sm text-destructive">{profile.error}</p>
-      ) : !profile.data ? (
-        <p className="text-sm text-fg-muted">
-          No intelligence profile yet. Generate a report to create one from research evidence.
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {[
-            ["Value proposition", profile.data.valueProposition],
-            ["Target audience", profile.data.targetAudience],
-            ["Customer pain points", profile.data.customerPainPoints],
-            ["Pricing model", profile.data.pricingModel],
-            ["Key differentiators", profile.data.keyDifferentiators],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{label}</h4>
-              <p className="mt-0.5 max-h-24 overflow-y-auto text-sm text-fg">{value || "Not available."}</p>
-            </div>
-          ))}
-          <p className="text-xs text-fg-muted">
-            Version {profile.data.version} — {profile.data.refreshedAt ? new Date(profile.data.refreshedAt).toLocaleString() : "not yet"}
+      <CardContent className="p-5 sm:p-6">
+        {profile.loading ? (
+          <div className="space-y-2"><Skeleton className="h-4 w-48" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" /></div>
+        ) : profile.error ? (
+          <p className="text-sm text-destructive">{profile.error}</p>
+        ) : !profile.data ? (
+          <p className="text-sm leading-relaxed text-fg-muted">
+            No intelligence profile yet. Generate a report to create one from research evidence.
           </p>
-        </div>
-      )}
+        ) : (
+          <div className="space-y-5">
+            <dl className="grid gap-5 sm:grid-cols-2">
+              {[
+                ["Value proposition", profile.data.valueProposition],
+                ["Target audience", profile.data.targetAudience],
+                ["Customer pain points", profile.data.customerPainPoints],
+                ["Pricing model", profile.data.pricingModel],
+                ["Key differentiators", profile.data.keyDifferentiators],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="eyebrow">{label}</dt>
+                  <dd className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-fg thin-scroll">{value || "Not available."}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="meta border-t border-line pt-3">
+              Version {profile.data.version} — {profile.data.refreshedAt ? formatDate(profile.data.refreshedAt) : "not yet"}
+            </p>
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, Check, CircleAlert } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, ChevronRight } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
@@ -155,18 +155,49 @@ function nextActionFor(input: NextActionInput): NextAction {
   };
 }
 
-function StatCard({ title, count, detail, href }: { title: string; count: number; detail: string; href: string }) {
+interface Stage {
+  label: string;
+  href: string;
+  done: boolean;
+}
+
+function StageRail({ stages, loading }: { stages: Stage[]; loading: boolean }) {
   return (
-    <Link href={href} className="group">
-      <Card className="h-full p-5 transition-colors group-hover:border-accent/50">
-        <p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{title}</p>
-        <p className="mt-2 text-2xl font-semibold text-fg">{count}</p>
-        <p className="mt-1 text-xs text-fg-muted">{detail}</p>
-        <p className="mt-3 flex items-center gap-1 text-xs text-fg-muted group-hover:text-accent">
-          See details <ArrowRight className="h-3 w-3" aria-hidden="true" />
-        </p>
-      </Card>
-    </Link>
+    <div className="-mx-1 overflow-x-auto px-1 pb-1 thin-scroll" aria-label="Growth workflow">
+      <ol className="flex min-w-max items-stretch">
+        {stages.map((stage, index) => {
+          const current = !stage.done && stages.findIndex((entry) => !entry.done) === index;
+          return (
+            <li key={stage.label} className="flex items-center">
+              <Link
+                href={stage.href}
+                className={cn(
+                  "group flex min-w-[7.25rem] flex-col gap-1 rounded-md border px-3 py-2.5 transition-colors",
+                  current
+                    ? "border-accent/40 bg-accent-soft"
+                    : "border-transparent hover:border-line hover:bg-bg-raised"
+                )}
+              >
+                <span className={cn("font-mono text-[10px] uppercase tracking-[0.14em]", current ? "text-accent" : "text-fg-subtle")}>
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                  {stage.label}
+                  {loading ? (
+                    <Skeleton className="h-3 w-3 rounded-full" />
+                  ) : stage.done ? (
+                    <Check className="h-3 w-3 text-success" aria-label="complete" />
+                  ) : null}
+                </span>
+              </Link>
+              {index < stages.length - 1 ? (
+                <ChevronRight className="mx-0.5 h-3.5 w-3.5 shrink-0 text-line-strong" aria-hidden="true" />
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -194,6 +225,7 @@ function ContentState({
       <div className="space-y-3" aria-label="Loading">
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-2/3" />
       </div>
     );
   }
@@ -234,21 +266,23 @@ function SectionCard({
   linkLabel?: string;
 } & Omit<Parameters<typeof ContentState>[0], "children"> & { children: ReactNode }) {
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="border-b border-border px-5 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-fg">{title}</h2>
-            {description ? <p className="mt-1 text-xs text-fg-muted">{description}</p> : null}
-          </div>
-          {href ? (
-            <Link href={href} className="flex items-center gap-1 text-xs text-fg-muted transition-colors hover:text-accent">
-              {linkLabel ?? "View all"} <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
-          ) : null}
+    <Card className="flex flex-col overflow-hidden">
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg leading-tight text-fg">{title}</h2>
+          {description ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">{description}</p> : null}
         </div>
+        {href ? (
+          <Link
+            href={href}
+            className="group inline-flex shrink-0 items-center gap-1 text-xs font-medium text-fg-muted transition-colors hover:text-accent"
+          >
+            {linkLabel ?? "View all"}
+            <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </Link>
+        ) : null}
       </CardHeader>
-      <CardContent className="p-5">
+      <CardContent className="flex-1 p-5">
         <ContentState
           loading={loading}
           error={error}
@@ -262,6 +296,36 @@ function SectionCard({
         </ContentState>
       </CardContent>
     </Card>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  detail,
+  href,
+}: {
+  label: string;
+  value: number;
+  detail: string;
+  href: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-center justify-between gap-3 border-b border-line py-3 last:border-0"
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium text-fg">{label}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-fg-subtle">{detail}</span>
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="font-display text-2xl leading-none text-fg tabular-nums transition-colors group-hover:text-accent">
+          {value}
+        </span>
+        <ChevronRight className="h-3.5 w-3.5 text-line-strong transition-transform group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
+      </span>
+    </Link>
   );
 }
 
@@ -323,6 +387,8 @@ export default function OverviewPage() {
   const feedbackOpportunities = opportunityList.filter((opportunity) => opportunity.lastLearningOutcome);
   const pendingActions = actionsList.filter((action) => action.status === "pending");
   const failedActions = actionsList.filter((action) => action.status === "failed");
+  const selectedOpportunities = opportunityList.filter((opportunity) => opportunity.status === "selected");
+  const primaryObjectives = objectiveList.filter((objective) => objective.isPrimary);
   const opportunityTitles = new Map(opportunityList.map((opportunity) => [opportunity.id, opportunity.title]));
 
   const allSections = [objectives, opportunities, experiments, researchRuns, evidence, diagnostics, intelligence, activity, actions];
@@ -339,15 +405,30 @@ export default function OverviewPage() {
     diagnostics: diagnosticList,
   });
 
+  const researchDone = researchList.some((run) => run.status === "completed" || run.status === "partially_completed");
+  const stages: Stage[] = [
+    { label: "Research", href: "/bi", done: researchDone && evidenceList.length > 0 },
+    { label: "Diagnose", href: "/diagnosis", done: diagnosticList.length > 0 },
+    { label: "Prioritise", href: "/opportunities", done: opportunityList.length > 0 },
+    { label: "Experiment", href: "/experiments", done: experimentList.length > 0 },
+    {
+      label: "Execute",
+      href: "/execution",
+      done: runningExperiments.length > 0 || completedExperiments.length > 0,
+    },
+    { label: "Measure", href: "/analytics", done: experimentsWithOutcomes.length > 0 },
+    { label: "Learn", href: "/opportunities", done: feedbackOpportunities.length > 0 },
+  ];
+
   const checklist = [
     {
       label: "Company and primary objective set",
-      done: Boolean(activeCompany?.website.trim()) && objectiveList.some((objective) => objective.isPrimary),
+      done: Boolean(activeCompany?.website.trim()) && primaryObjectives.length > 0,
       href: activeCompany ? `/companies/${activeCompany.id}` : "/companies/onboarding",
     },
     {
       label: "Research completed",
-      done: researchList.some((run) => run.status === "completed" || run.status === "partially_completed"),
+      done: researchDone,
       href: "/bi",
     },
     {
@@ -357,7 +438,7 @@ export default function OverviewPage() {
     },
     {
       label: "Opportunity selected",
-      done: opportunityList.some((opportunity) => opportunity.status === "selected"),
+      done: selectedOpportunities.length > 0,
       href: "/opportunities",
     },
     {
@@ -426,14 +507,11 @@ export default function OverviewPage() {
   if (loadingCompany || (sectionsLoading && !activeCompany && !companyError)) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Overview" description="Loading your workspace…" />
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((index) => (
-            <Card key={index} className="p-5">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="mt-3 h-8 w-16" />
-            </Card>
-          ))}
+        <PageHeader title="Overview" description="Loading your workspace…" eyebrow="Workspace" />
+        <Skeleton className="h-16 w-full" />
+        <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-64 w-full" />
         </div>
       </div>
     );
@@ -443,7 +521,12 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <PageHeader
         title="Overview"
-        description={activeCompany ? `What is happening, what GrowthOS learned and the next step for ${activeCompany.name}.` : undefined}
+        eyebrow={activeCompany ? `Workspace · ${activeCompany.name}` : "Workspace"}
+        description={
+          activeCompany
+            ? "Where the business stands, what needs attention and the single next step."
+            : "Set up a company to start the growth loop."
+        }
       />
 
       {companyError ? (
@@ -452,296 +535,150 @@ export default function OverviewPage() {
         <EmptyState
           title="No active company yet"
           description="Add a company to start the GrowthOS workflow: Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn."
-          action={<Link href="/companies/onboarding"><Button>Add a company</Button></Link>}
+          action={<Link href="/companies/onboarding"><Button variant="primary">Add a company</Button></Link>}
         />
       ) : (
         <>
-          <Card className="border-accent/40 bg-accent/5 p-5 sm:p-6">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-accent">Continue where you left off</p>
+          <StageRail stages={stages} loading={sectionsLoading} />
+
+          <section className="animate-rise overflow-hidden rounded-lg border border-accent/30 bg-bg-raised">
+            <div className="grid gap-0 lg:grid-cols-[1.7fr_1fr]">
+              <div className="p-5 sm:p-7">
+                <p className="eyebrow text-accent">Next step</p>
                 {sectionsLoading ? (
                   <div className="mt-3 space-y-2">
-                    <Skeleton className="h-5 w-64" />
+                    <Skeleton className="h-7 w-64 max-w-full" />
                     <Skeleton className="h-4 w-80 max-w-full" />
                   </div>
                 ) : sectionsError ? (
                   <>
-                    <h2 className="mt-2 text-lg font-semibold text-fg">A recommendation needs a complete picture</h2>
-                    <p role="alert" className="mt-1 max-w-xl text-sm text-fg-muted">{sectionsError}</p>
+                    <h2 className="mt-2.5 font-display text-2xl leading-tight text-fg sm:text-[1.75rem]">
+                      A recommendation needs a complete picture
+                    </h2>
+                    <p role="alert" className="mt-2 max-w-xl text-sm leading-relaxed text-fg-muted">{sectionsError}</p>
                   </>
                 ) : (
                   <>
-                    <h2 className="mt-2 text-lg font-semibold text-fg">{nextAction.title}</h2>
-                    <p className="mt-1 max-w-xl text-sm text-fg-muted">{nextAction.description}</p>
+                    <h2 className="mt-2.5 max-w-2xl font-display text-2xl leading-tight text-fg sm:text-[1.75rem]">
+                      {nextAction.title}
+                    </h2>
+                    <p className="mt-2 max-w-xl text-sm leading-relaxed text-fg-muted">{nextAction.description}</p>
                   </>
                 )}
-              </div>
-              {sectionsError ? (
-                <Button onClick={retry}>Retry loading</Button>
-              ) : sectionsLoading ? null : (
-                <Link href={nextAction.href}>
-                  <Button variant="primary" size="lg">
-                    {nextAction.cta} <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </Link>
-              )}
-            </div>
-            <ContextualTip id="overview-next-action" title="How this is chosen" className="mt-5">
-              This step is calculated from the research, evidence, opportunities and experiments recorded for this company. It changes as new data arrives.
-            </ContextualTip>
-          </Card>
-
-          {sectionsLoading ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((index) => (
-                <Card key={index} className="p-5"><Skeleton className="h-4 w-24" /><Skeleton className="mt-3 h-8 w-16" /></Card>
-              ))}
-            </div>
-          ) : sectionsError ? null : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <StatCard
-                title="Objectives"
-                count={objectiveList.length}
-                detail={`${objectiveList.filter((objective) => objective.isPrimary).length} primary`}
-                href={`/companies/${activeCompany.id}`}
-              />
-              <StatCard
-                title="Opportunities"
-                count={opportunityList.length}
-                detail={`${opportunityList.filter((opportunity) => opportunity.status === "selected").length} selected`}
-                href="/opportunities"
-              />
-              <StatCard
-                title="Running experiments"
-                count={runningExperiments.length}
-                detail={`${completedExperiments.length} completed`}
-                href="/experiments"
-              />
-              <StatCard
-                title="Actions to review"
-                count={pendingActions.length}
-                detail={`${failedActions.length} failed`}
-                href="/execution"
-              />
-            </div>
-          )}
-
-          <Card>
-            <CardHeader className="border-b border-border px-5 py-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-fg">First-session checklist</h2>
-                  <p className="mt-1 text-xs text-fg-muted">Completion reflects data already recorded for this company.</p>
-                </div>
-                {ready ? (
-                  <span className="text-xs font-medium text-fg-muted">
-                    {checklist.filter((item) => item.done).length} of {checklist.length} complete
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  {sectionsError ? (
+                    <Button onClick={retry}>Retry loading</Button>
+                  ) : sectionsLoading ? null : (
+                    <Link href={nextAction.href}>
+                      <Button variant="primary">
+                        {nextAction.cta} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </Link>
+                  )}
+                  <span className="text-[11px] text-fg-subtle">
+                    Derived from recorded company data only
                   </span>
-                ) : null}
+                </div>
               </div>
-            </CardHeader>
-            <CardContent className="p-5">
-              <ContentState
-                loading={sectionsLoading}
-                error={sectionsError}
+              <div className="border-t border-line bg-bg-muted/40 p-5 sm:p-6 lg:border-l lg:border-t-0">
+                <p className="eyebrow">Workflow</p>
+                <p className="mt-2 font-display text-4xl leading-none text-fg tabular-nums">
+                  {sectionsLoading ? "—" : `${stages.filter((stage) => stage.done).length}`}
+                  <span className="text-base text-fg-subtle">/7</span>
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+                  stages have recorded activity. Each stage builds on the evidence captured before it.
+                </p>
+                <div className="mt-4 flex gap-1" aria-hidden="true">
+                  {stages.map((stage) => (
+                    <span
+                      key={stage.label}
+                      className={cn("h-1 flex-1 rounded-full", stage.done ? "bg-success" : "bg-line-strong")}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <ContextualTip id="overview-next-action" title="How this is chosen">
+            This step is calculated from the research, evidence, opportunities and experiments recorded for this
+            company. It changes as new data arrives.
+          </ContextualTip>
+
+          <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
+            <div className="space-y-4">
+              <SectionCard
+                title="Needs attention"
+                description="Issues and decisions that came from recorded data."
+                href="/execution"
+                linkLabel="Execution"
+                loading={researchRuns.loading || actions.loading || opportunities.loading || experiments.loading}
+                error={researchRuns.error ?? actions.error ?? opportunities.error ?? experiments.error}
                 onRetry={retry}
-                isEmpty={false}
-                emptyTitle=""
-                emptyDescription=""
+                isEmpty={attention.length === 0}
+                emptyTitle="Nothing needs attention"
+                emptyDescription="No failed research, pending actions, untested selections or missing outcomes."
               >
-                <ul className="grid gap-2 sm:grid-cols-2">
-                  {checklist.map((item) => (
-                    <li key={item.label}>
-                      <Link
-                        href={item.href}
-                        className={cn(
-                          "flex items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-sm transition-colors hover:border-accent/50",
-                          item.done ? "text-fg" : "text-fg-muted"
-                        )}
-                      >
+                <ul className="divide-y divide-line">
+                  {attention.slice(0, 8).map((item, index) => (
+                    <li key={item.id}>
+                      <Link href={item.href} className="group flex items-start gap-3 py-3 first:pt-0 last:pb-0">
                         <span
                           className={cn(
-                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                            item.done ? "border-success bg-success/10 text-success" : "border-line text-fg-muted"
+                            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px]",
+                            index === 0
+                              ? "border-warning/40 bg-warning-soft text-warning"
+                              : "border-line bg-bg-muted text-fg-subtle"
                           )}
-                          aria-hidden="true"
                         >
-                          {item.done ? <Check className="h-3 w-3" /> : null}
+                          {index + 1}
                         </span>
-                        <span className="min-w-0 flex-1">{item.label}</span>
-                        <span className="text-xs">{item.done ? "Done" : "Open"}</span>
-                        <span className="sr-only">{item.done ? "complete" : "not complete"}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-fg group-hover:text-accent">{item.title}</span>
+                          <span className="mt-0.5 block line-clamp-2 text-xs leading-relaxed text-fg-muted">{item.detail}</span>
+                        </span>
+                        <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-line-strong transition-transform group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
                 </ul>
-              </ContentState>
-            </CardContent>
-          </Card>
+              </SectionCard>
 
-          <SectionCard
-            title="What GrowthOS learned"
-            description="Evidence, intelligence and diagnosis recorded for this company."
-            href="/bi"
-            linkLabel="Business Intelligence"
-            loading={intelligence.loading || evidence.loading || diagnostics.loading}
-            error={intelligence.error ?? evidence.error ?? diagnostics.error}
-            onRetry={retry}
-            isEmpty={!intelligence.data && evidenceList.length === 0 && diagnosticList.length === 0}
-            emptyTitle="Nothing learned yet"
-            emptyDescription="Research and diagnosis populate this section with real evidence and findings."
-          >
-            <div className="space-y-4">
-              <p className="text-sm text-fg-muted">
-                {evidenceList.length} evidence item{evidenceList.length === 1 ? "" : "s"} captured.
-              </p>
-              {intelligence.data ? (
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Intelligence profile</h3>
-                    <p className="text-xs text-fg-muted">
-                      Version {intelligence.data.version}
-                      {intelligence.data.refreshedAt ? ` · updated ${formatDate(intelligence.data.refreshedAt)}` : ""}
-                    </p>
-                  </div>
-                  {profileFields.length > 0 ? (
-                    <dl className="mt-2 space-y-1.5 text-sm">
-                      {profileFields.map(([label, value]) => (
-                        <div key={label} className="grid gap-1 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3">
-                          <dt className="text-fg-muted">{label}</dt>
-                          <dd className="text-fg">{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : (
-                    <p className="mt-2 text-sm text-fg-muted">The profile has no narrative fields yet.</p>
-                  )}
-                </div>
-              ) : (
-                <p className="text-sm text-fg-muted">No intelligence profile has been generated yet.</p>
-              )}
-              {diagnosticList.length > 0 ? (
-                <div className="border-t border-border pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Latest diagnosis findings</h3>
-                  <ul className="mt-2 space-y-2">
-                    {diagnosticList.slice(0, 3).map((finding) => (
-                      <li key={finding.id} className="text-sm">
-                        <p className="text-fg">{finding.problemStatement || finding.description || finding.dimension}</p>
-                        <p className="text-xs text-fg-muted">
-                          {finding.severity !== null ? `Severity ${finding.severity}` : finding.dimension}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          </SectionCard>
-
-          <SectionCard
-            title="Needs attention"
-            description="Issues and decisions that came from recorded data."
-            href="/execution"
-            linkLabel="Execution"
-            loading={researchRuns.loading || actions.loading || opportunities.loading || experiments.loading}
-            error={researchRuns.error ?? actions.error ?? opportunities.error ?? experiments.error}
-            onRetry={retry}
-            isEmpty={attention.length === 0}
-            emptyTitle="Nothing needs attention"
-            emptyDescription="No failed research, pending actions, untested selections or missing outcomes."
-          >
-            <ul className="space-y-3">
-              {attention.slice(0, 8).map((item) => (
-                <li key={item.id} className="rounded-lg border border-border px-4 py-3">
-                  <p className="text-sm font-medium text-fg">{item.title}</p>
-                  <p className="mt-0.5 line-clamp-2 text-sm text-fg-muted">{item.detail}</p>
-                  <Link href={item.href} className="mt-2 inline-flex items-center gap-1 text-xs text-accent hover:underline">
-                    Review <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </SectionCard>
-
-          <SectionCard
-            title="Running experiments"
-            description="Experiments currently in progress."
-            href="/experiments"
-            linkLabel="All experiments"
-            loading={experiments.loading}
-            error={experiments.error}
-            onRetry={retry}
-            isEmpty={runningExperiments.length === 0}
-            emptyTitle="No running experiments"
-            emptyDescription="Start an experiment from a selected opportunity to see it here."
-          >
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Experiment</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Success metric</TableHead>
-                    <TableHead>Opportunity</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {runningExperiments.slice(0, 5).map((experiment) => (
-                    <TableRow key={experiment.id}>
-                      <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.name || experiment.hypothesis}</TableCell>
-                      <TableCell><StatusBadge status={experiment.status} /></TableCell>
-                      <TableCell className="text-fg-muted">{experiment.successMetric || "—"}</TableCell>
-                      <TableCell className="text-fg-muted">
-                        {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) || "—" : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <Link href={`/experiments/${experiment.id}`} className="text-xs text-accent hover:underline">
-                          Open
-                        </Link>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </SectionCard>
-
-          <SectionCard
-            title="Recorded results"
-            description="Experiment outcomes and learning feedback on opportunities."
-            href="/analytics"
-            linkLabel="Analytics"
-            loading={experiments.loading || opportunities.loading}
-            error={experiments.error ?? opportunities.error}
-            onRetry={retry}
-            isEmpty={experimentsWithOutcomes.length === 0 && feedbackOpportunities.length === 0}
-            emptyTitle="No outcomes recorded yet"
-            emptyDescription="Complete an experiment and record its outcome to build the results history."
-          >
-            <div className="space-y-5">
-              {experimentsWithOutcomes.length > 0 ? (
-                <div className="overflow-x-auto">
+              <SectionCard
+                title="Running experiments"
+                description="Tests currently in progress."
+                href="/experiments"
+                linkLabel="All experiments"
+                loading={experiments.loading}
+                error={experiments.error}
+                onRetry={retry}
+                isEmpty={runningExperiments.length === 0}
+                emptyTitle="No running experiments"
+                emptyDescription="Start an experiment from a selected opportunity to see it here."
+              >
+                <div className="thin-scroll -mx-1 overflow-x-auto px-1">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Experiment</TableHead>
-                        <TableHead>Outcome</TableHead>
-                        <TableHead>Actual result</TableHead>
-                        <TableHead>Completed</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Success metric</TableHead>
+                        <TableHead>Opportunity</TableHead>
                         <TableHead />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {experimentsWithOutcomes.slice(0, 5).map((experiment) => (
+                      {runningExperiments.slice(0, 5).map((experiment) => (
                         <TableRow key={experiment.id}>
-                          <TableCell className="max-w-sm truncate font-medium text-fg">{experiment.name || experiment.hypothesis}</TableCell>
-                          <TableCell>{experiment.outcome ? <StatusBadge status={experiment.outcome} /> : "—"}</TableCell>
-                          <TableCell className="max-w-sm truncate text-fg-muted">{experiment.actualOutcome || "—"}</TableCell>
-                          <TableCell className="text-xs text-fg-muted">{formatDate(experiment.completedAt)}</TableCell>
+                          <TableCell className="max-w-[16rem] truncate font-medium text-fg">{experiment.name || experiment.hypothesis}</TableCell>
+                          <TableCell><StatusBadge status={experiment.status} /></TableCell>
+                          <TableCell className="text-fg-muted">{experiment.successMetric || "—"}</TableCell>
+                          <TableCell className="max-w-[12rem] truncate text-fg-muted">
+                            {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) || "—" : "—"}
+                          </TableCell>
                           <TableCell>
-                            <Link href={`/experiments/${experiment.id}`} className="text-xs text-accent hover:underline">
+                            <Link href={`/experiments/${experiment.id}`} className="text-xs font-medium text-accent hover:underline">
                               Open
                             </Link>
                           </TableCell>
@@ -750,27 +687,221 @@ export default function OverviewPage() {
                     </TableBody>
                   </Table>
                 </div>
-              ) : null}
-              {feedbackOpportunities.length > 0 ? (
-                <div className="border-t border-border pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Learning feedback</h3>
-                  <ul className="mt-2 space-y-2">
-                    {feedbackOpportunities.slice(0, 5).map((opportunity) => (
-                      <li key={opportunity.id} className="text-sm">
-                        <Link href="/opportunities" className="font-medium text-fg hover:underline">{opportunity.title}</Link>
-                        {opportunity.lastLearningOutcome ? (
-                          <StatusBadge status={opportunity.lastLearningOutcome} className="ml-2" />
-                        ) : null}
-                        {opportunity.lastLearningSummary ? (
-                          <p className="mt-0.5 text-fg-muted">{opportunity.lastLearningSummary}</p>
-                        ) : null}
+              </SectionCard>
+            </div>
+
+            <div className="space-y-4">
+              <Card>
+                <CardHeader className="border-b border-line px-5 py-4">
+                  <h2 className="font-display text-lg leading-tight text-fg">At a glance</h2>
+                  <p className="mt-1 text-xs text-fg-muted">Recorded counts for this company.</p>
+                </CardHeader>
+                <CardContent className="px-5 py-1">
+                  {sectionsLoading ? (
+                    <div className="space-y-3 py-3">
+                      {[1, 2, 3, 4].map((index) => (
+                        <Skeleton key={index} className="h-10 w-full" />
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <Metric
+                        label="Objectives"
+                        value={objectiveList.length}
+                        detail={`${primaryObjectives.length} primary`}
+                        href={`/companies/${activeCompany.id}`}
+                      />
+                      <Metric
+                        label="Opportunities"
+                        value={opportunityList.length}
+                        detail={`${selectedOpportunities.length} selected`}
+                        href="/opportunities"
+                      />
+                      <Metric
+                        label="Running experiments"
+                        value={runningExperiments.length}
+                        detail={`${completedExperiments.length} completed`}
+                        href="/experiments"
+                      />
+                      <Metric
+                        label="Actions to review"
+                        value={pendingActions.length}
+                        detail={`${failedActions.length} failed`}
+                        href="/execution"
+                      />
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex-row items-center justify-between border-b border-line px-5 py-4">
+                  <div>
+                    <h2 className="font-display text-lg leading-tight text-fg">Setup checklist</h2>
+                    <p className="mt-1 text-xs text-fg-muted">Reflects data already recorded.</p>
+                  </div>
+                  {ready ? (
+                    <span className="font-mono text-xs text-fg-muted tabular-nums">
+                      {checklist.filter((item) => item.done).length}/{checklist.length}
+                    </span>
+                  ) : null}
+                </CardHeader>
+                <CardContent className="p-3">
+                  <ul className="space-y-0.5">
+                    {checklist.map((item) => (
+                      <li key={item.label}>
+                        <Link
+                          href={item.href}
+                          className="group flex items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors hover:bg-bg-muted"
+                        >
+                          <span
+                            className={cn(
+                              "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border",
+                              item.done ? "border-success bg-success-soft text-success" : "border-line-strong text-transparent"
+                            )}
+                            aria-hidden="true"
+                          >
+                            <Check className="h-2.5 w-2.5" />
+                          </span>
+                          <span className={cn("min-w-0 flex-1 text-[13px]", item.done ? "text-fg-muted" : "text-fg")}>
+                            {item.label}
+                          </span>
+                          <span className="sr-only">{item.done ? "complete" : "not complete"}</span>
+                        </Link>
                       </li>
                     ))}
                   </ul>
-                </div>
-              ) : null}
+                </CardContent>
+              </Card>
             </div>
-          </SectionCard>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SectionCard
+              title="What GrowthOS learned"
+              description="Evidence, intelligence and diagnosis recorded for this company."
+              href="/bi"
+              linkLabel="Business Intelligence"
+              loading={intelligence.loading || evidence.loading || diagnostics.loading}
+              error={intelligence.error ?? evidence.error ?? diagnostics.error}
+              onRetry={retry}
+              isEmpty={!intelligence.data && evidenceList.length === 0 && diagnosticList.length === 0}
+              emptyTitle="Nothing learned yet"
+              emptyDescription="Research and diagnosis populate this section with real evidence and findings."
+            >
+              <div className="space-y-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-sm text-fg">
+                    <span className="font-display text-2xl text-fg tabular-nums">{evidenceList.length}</span>
+                    <span className="ml-1.5 text-fg-muted">evidence item{evidenceList.length === 1 ? "" : "s"} captured</span>
+                  </p>
+                  <Link href="/bi" className="text-xs font-medium text-accent hover:underline">Review</Link>
+                </div>
+                {intelligence.data ? (
+                  <div className="border-t border-line pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="eyebrow">Intelligence profile</h3>
+                      <p className="meta">
+                        v{intelligence.data.version}
+                        {intelligence.data.refreshedAt ? ` · ${formatDate(intelligence.data.refreshedAt)}` : ""}
+                      </p>
+                    </div>
+                    {profileFields.length > 0 ? (
+                      <dl className="mt-2.5 space-y-2 text-sm">
+                        {profileFields.map(([label, value]) => (
+                          <div key={label} className="grid gap-0.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-3">
+                            <dt className="text-xs text-fg-subtle">{label}</dt>
+                            <dd className="leading-relaxed text-fg">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="mt-2 text-sm text-fg-muted">The profile has no narrative fields yet.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="border-t border-line pt-4 text-sm text-fg-muted">No intelligence profile has been generated yet.</p>
+                )}
+                {diagnosticList.length > 0 ? (
+                  <div className="border-t border-line pt-4">
+                    <h3 className="eyebrow">Latest diagnosis findings</h3>
+                    <ul className="mt-2 space-y-2.5">
+                      {diagnosticList.slice(0, 3).map((finding) => (
+                        <li key={finding.id} className="text-sm">
+                          <p className="leading-snug text-fg">{finding.problemStatement || finding.description || finding.dimension}</p>
+                          <p className="meta mt-0.5">
+                            {finding.severity !== null ? `Severity ${finding.severity}` : finding.dimension}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </SectionCard>
+
+            <SectionCard
+              title="Recorded results"
+              description="Experiment outcomes and learning feedback."
+              href="/analytics"
+              linkLabel="Analytics"
+              loading={experiments.loading || opportunities.loading}
+              error={experiments.error ?? opportunities.error}
+              onRetry={retry}
+              isEmpty={experimentsWithOutcomes.length === 0 && feedbackOpportunities.length === 0}
+              emptyTitle="No outcomes recorded yet"
+              emptyDescription="Complete an experiment and record its outcome to build the results history."
+            >
+              <div className="space-y-5">
+                {experimentsWithOutcomes.length > 0 ? (
+                  <div className="thin-scroll -mx-1 overflow-x-auto px-1">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Experiment</TableHead>
+                          <TableHead>Outcome</TableHead>
+                          <TableHead>Completed</TableHead>
+                          <TableHead />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {experimentsWithOutcomes.slice(0, 5).map((experiment) => (
+                          <TableRow key={experiment.id}>
+                            <TableCell className="max-w-[14rem] truncate font-medium text-fg">{experiment.name || experiment.hypothesis}</TableCell>
+                            <TableCell>{experiment.outcome ? <StatusBadge status={experiment.outcome} /> : "—"}</TableCell>
+                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">{formatDate(experiment.completedAt)}</TableCell>
+                            <TableCell>
+                              <Link href={`/experiments/${experiment.id}`} className="text-xs font-medium text-accent hover:underline">
+                                Open
+                              </Link>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : null}
+                {feedbackOpportunities.length > 0 ? (
+                  <div className="border-t border-line pt-4">
+                    <h3 className="eyebrow">Learning feedback</h3>
+                    <ul className="mt-2.5 space-y-2.5">
+                      {feedbackOpportunities.slice(0, 5).map((opportunity) => (
+                        <li key={opportunity.id} className="text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link href="/opportunities" className="font-medium text-fg hover:text-accent hover:underline">{opportunity.title}</Link>
+                            {opportunity.lastLearningOutcome ? <StatusBadge status={opportunity.lastLearningOutcome} /> : null}
+                          </div>
+                          {opportunity.lastLearningSummary ? (
+                            <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">{opportunity.lastLearningSummary}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </SectionCard>
+          </div>
 
           <SectionCard
             title="Recent activity"
@@ -782,7 +913,7 @@ export default function OverviewPage() {
             emptyTitle="No activity yet"
             emptyDescription="Activity entries appear as company data changes — research, opportunities and experiments all record events."
           >
-            <div className="overflow-x-auto">
+            <div className="thin-scroll -mx-1 overflow-x-auto px-1">
               <Table>
                 <TableHeader>
                   <TableRow><TableHead>Activity</TableHead><TableHead>Type</TableHead><TableHead>When</TableHead></TableRow>
@@ -790,9 +921,9 @@ export default function OverviewPage() {
                 <TableBody>
                   {activityList.slice(0, 6).map((entry) => (
                     <TableRow key={entry.id}>
-                      <TableCell className="max-w-sm truncate text-fg">{entry.title}</TableCell>
+                      <TableCell className="max-w-[24rem] truncate text-fg">{entry.title}</TableCell>
                       <TableCell className="text-fg-muted">{entry.action}</TableCell>
-                      <TableCell className="whitespace-nowrap text-xs text-fg-muted">{formatTimestamp(entry.createdAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">{formatTimestamp(entry.createdAt)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
