@@ -14,6 +14,8 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Product shell and workflow
 
+✅ Interface: a warm editorial workspace with ink navigation, paper surfaces, hairline rules, serif page titles, mono metadata and a single terracotta signal accent. Shared tokens and components are documented in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md); the shell groups navigation by workspace, growth loop and configuration, with a mobile drawer and a persistent company switcher.
+
 ✅ All navigation destinations are real pages: Overview, Companies, Business Intelligence, Growth Diagnosis, Opportunities, Experiments, Execution, Analytics, Integrations, Settings, plus an admin-only `/admin` view.
 
 ✅ Auth and tenant isolation: email/password registration and login, hashed bearer sessions, logout, per-account private workspace, server-side workspace checks on every company-scoped route, and rate limiting on auth endpoints.

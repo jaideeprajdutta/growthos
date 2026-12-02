@@ -8,7 +8,7 @@ GrowthOS helps businesses understand their growth, identify bottlenecks, discove
 
 It supports SaaS, e-commerce, digital agency and online service businesses.
 
-This repository is GrowthOS — the product: the Next.js application, the FastAPI backend with a data layer, and the GrowthOS workspaces. See [docs/PRODUCT_IMPLEMENTATION_STATUS.md](docs/PRODUCT_IMPLEMENTATION_STATUS.md) for what is implemented, AI-configured and what is deferred.
+This repository is GrowthOS — the product: the Next.js application, the FastAPI backend with a data layer, and the GrowthOS workspaces. See [docs/PRODUCT_IMPLEMENTATION_STATUS.md](docs/PRODUCT_IMPLEMENTATION_STATUS.md) for what is implemented, AI-configured and what is deferred, and [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) for the interface foundations and component conventions.
 
 ## Repository structure
 

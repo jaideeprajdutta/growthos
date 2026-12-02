@@ -34,7 +34,7 @@ These identifiers are public metadata; no credentials are recorded here.
 | Layer | Live value |
 | --- | --- |
 | Frontend | Vercel Hobby project `jaideeprajduttas-projects/growthos`, production URL <https://growthos-woad.vercel.app> |
-| Frontend deployment | `dpl_52KT4QTE8nwTxiYo4dZjSmgG2Snj` (`READY`, aliased to the production URL) |
+| Frontend deployment | `dpl_s1eqwB3RWf2tDa7XgfkWFK9ZicCn` (`READY`, source `51f65b7`, aliased to the production URL) |
 | Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
 | Backend environment deploy | `dep-dc6plketlv9c73fs9110` (`Deploy succeeded`, source `17d4990`, live health check green) |
 | Admin allowlist | `ADMIN_EMAILS` is configured in Render for the product-owner account. The address is not committed to the repository. |
@@ -133,6 +133,8 @@ vercel --prod
 
 Alternatively, import the repository in the Vercel dashboard with framework preset **Next.js**, root directory `frontend`, and add the same environment variable. Vercel detects `next build`; no custom build command is required.
 
+This project is currently deployed manually rather than through a Git integration. After pushing to `master`, run `npx vercel@latest --prod --yes` from `frontend/` to publish. `vercel git connect` can enable automatic deployments if that is preferred.
+
 The production build includes `/login` and `/register`. The frontend calls `${NEXT_PUBLIC_API_BASE_URL}/api/v1/...`, so the value must be the Render origin only — no trailing `/api/v1`.
 
 After Vercel gives the production URL (for example `https://growthos-<hash>.vercel.app`), set the backend `CORS_ORIGINS` to that exact URL and redeploy Render. CORS must match the browser origin exactly, including `https://`.
@@ -188,12 +190,14 @@ Use a real browser, not only `curl`:
 
 - Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `129 passed`.
 - Alembic: head is `20261202_phase5_product_feedback`; a fresh SQLite migration to head succeeded, and the local development database was migrated with data preserved.
-- Frontend: `npm run typecheck` passed; ESLint reported `0 errors` and 9 non-blocking React Compiler/Hook warnings; `npm run build` succeeded with 19 generated routes; `npm run e2e` passed `39` Playwright tests against isolated `backend/e2e.db` on ports 8301/3101.
+- Frontend: `npm run typecheck` passed; ESLint reported `0 errors` and 9 non-blocking React Compiler/Hook warnings; `npm run build` succeeded with 19 generated routes; `npm run e2e` passed `40` Playwright tests against isolated `backend/e2e.db` on ports 8301/3101.
+- Redesign: the temporary capture run produced 45 before/after screenshots across 13 routes at 1440, 768 and 375 px, plus auth and admin views. The layout audit reported no document-level horizontal overflow, uncontained tables or clipped text.
 - The mobile E2E check seeds a real experiment and asserts that `/analytics` and `/` have no document-level horizontal overflow at a 375 px viewport; the navigation dialog opens correctly.
 
 ### Live production checks
 
-- Frontend production URL returned `200`; latest deployment `dpl_52KT4QTE8nwTxiYo4dZjSmgG2Snj` reported `READY` and is aliased to <https://growthos-woad.vercel.app>.
+- Frontend production URL returned `200`; latest deployment `dpl_s1eqwB3RWf2tDa7XgfkWFK9ZicCn` reported `READY` and is aliased to <https://growthos-woad.vercel.app>.
+- The redesign deploy was verified in production: the served CSS chunk contains the new `.font-display` utility and serif token stack, confirming the new frontend build is live.
 - `GET /api/v1/health` → `{"status":"ok"}`; `GET /api/v1/health/ready` → `{"status":"ready"}` after the `ADMIN_EMAILS` environment deploy.
 - Unauthenticated `GET /api/v1/companies` → `401`; unauthenticated `GET /api/v1/feedback` → `401`; unauthenticated `GET /api/v1/admin/analytics` and `GET /api/v1/admin/feedback` → `401`.
 - `/docs` and `/openapi.json` → `404` in production.
