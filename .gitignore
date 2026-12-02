@@ -18,6 +18,7 @@ coverage/
 # misc
 test-results/
 frontend/test-results/
+frontend/visual-review/
 .DS_Store
 *.pem
 *.tsbuildinfo
