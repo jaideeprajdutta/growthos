@@ -45,6 +45,22 @@ def create_app() -> FastAPI:
         docs_url=docs_url,
         redoc_url=docs_url and "/redoc",
         openapi_url=docs_url and "/openapi.json",
+        # FastAPI >= 0.165 ships a native OpenTelemetry request pipeline that is
+        # enabled by default and runs on the first request. Its OTel client calls
+        # are incompatible with opentelemetry-api >= 1.46 (logger arguments became
+        # keyword-only), which crashes request handling with:
+        #   TypeError: get_logger() takes 1 positional argument but 3 positional
+        #   arguments (and 1 keyword-only argument) were given.
+        # GrowthOS logs through its own stdlib logging setup and never consumes
+        # this pipeline (no OTLP endpoint/provider is configured), so it is
+        # explicitly disabled rather than relying on upstream defaults.
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+        },
     )
 
     app.add_middleware(
