@@ -2,12 +2,13 @@
 
 from functools import lru_cache
 
-from app.ai.client import AIClient, AnthropicClient, OpenAIClient
+from app.ai.client import AIClient, AnthropicClient, GeminiClient, OpenAIClient
 from app.core.config import settings
 
 _DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-20241022",
+    "gemini": "gemini-2.5-flash",
 }
 
 
@@ -25,4 +26,6 @@ def get_ai_client() -> AIClient | None:
         return OpenAIClient(api_key=api_key, model=model)
     if provider == "anthropic":
         return AnthropicClient(api_key=api_key, model=model)
+    if provider == "gemini":
+        return GeminiClient(api_key=api_key, model=model)
     return None

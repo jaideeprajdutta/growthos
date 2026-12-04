@@ -56,11 +56,15 @@ class Settings:
         self.admin_emails = frozenset(admin_emails)
 
         ai_provider = os.getenv("AI_PROVIDER", "").strip().lower()
-        if ai_provider not in ("", "openai", "anthropic"):
-            raise ValueError("AI_PROVIDER must be 'openai' or 'anthropic'.")
+        if ai_provider not in ("", "openai", "anthropic", "gemini"):
+            raise ValueError("AI_PROVIDER must be 'openai', 'anthropic' or 'gemini'.")
         self.ai_provider = ai_provider
         self.ai_api_key = (
-            os.getenv("AI_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or ""
+            os.getenv("AI_API_KEY")
+            or os.getenv("GEMINI_API_KEY")
+            or os.getenv("OPENAI_API_KEY")
+            or os.getenv("ANTHROPIC_API_KEY")
+            or ""
         ).strip()
         self.ai_model = os.getenv("AI_MODEL", "").strip()
 

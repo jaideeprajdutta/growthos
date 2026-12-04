@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import BaseModel
 
-from app.ai.client import AIError, AnthropicClient, OpenAIClient, Usage
+from app.ai.client import AIError, AnthropicClient, GeminiClient, OpenAIClient, Usage
 from app.ai.service import get_ai_client
 from app.ai.structured import generate_structured
 
@@ -51,6 +51,31 @@ def test_anthropic_client_generates_json_via_tool_use():
     raw, usage = client.generate_json(Strict, "prompt")
     assert raw == {"answer": 7}
     assert usage.output_tokens == 2
+
+
+def test_gemini_client_generates_json():
+    http = MagicMock()
+    http.post.return_value = _fake_response(
+        {
+            "candidates": [{"content": {"parts": [{"text": '{"answer": 9}'}]}}],
+            "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3},
+            "modelVersion": "gemini-2.5-flash",
+        }
+    )
+    client = GeminiClient(api_key="k", model="gemini-2.5-flash", httpx_client=http)
+    raw, usage = client.generate_json(Strict, "prompt", system_prompt="answer in one word")
+    assert raw == {"answer": 9}
+    assert usage.input_tokens == 2
+    assert usage.output_tokens == 3
+    assert usage.model == "gemini-2.5-flash"
+
+
+def test_gemini_client_raises_on_error():
+    http = MagicMock()
+    http.post.return_value = _fake_response({"error": "nope"}, status_code=400)
+    client = GeminiClient(api_key="k", model="gemini-2.5-flash", httpx_client=http)
+    with pytest.raises(AIError):
+        client.generate_json(Strict, "prompt")
 
 
 def test_generate_structured_validates_and_retries(monkeypatch):

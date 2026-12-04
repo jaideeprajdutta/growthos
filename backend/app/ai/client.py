@@ -4,6 +4,7 @@ Implemented over ``httpx`` so there are no hard dependencies on AI vendor SDKs:
 
 - ``OpenAIClient`` — chat completions with JSON-schema structured outputs.
 - ``AnthropicClient`` — messages API with forced tool-use for structured output.
+- ``GeminiClient`` — generative language API with JSON response type + response schema.
 
 Both return ``dict`` payloads plus token usage for transparency and logging.
 """
@@ -44,6 +45,25 @@ def openai_strict_schema(schema: type[BaseModel]) -> dict[str, Any]:
     schema_dict = schema.model_json_schema()
     strictify(schema_dict)
     return schema_dict
+
+
+def gemini_response_schema(schema: type[BaseModel]) -> dict[str, Any]:
+    """Translate a Pydantic JSON schema into a Gemini ``responseSchema``.
+
+    Gemini expects an object schema with ``type`` and ``properties``; the
+    property list doubles as the required fields. Vendor-specific extras such
+    as ``additionalProperties`` are dropped because Gemini rejects them.
+    """
+
+    schema_dict = schema.model_json_schema()
+    properties = schema_dict.get("properties") or {}
+    gemini_schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {name: definition for name, definition in properties.items() if isinstance(definition, dict)},
+    }
+    required = schema_dict.get("required") or list(gemini_schema.get("properties") or {}).keys()
+    gemini_schema["required"] = list(required)
+    return gemini_schema
 
 
 @dataclass
@@ -123,6 +143,56 @@ class OpenAIClient:
             input_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
             model=data.get("model", self.model),
+        )
+
+
+class GeminiClient:
+    """Google Gemini client using the Generative Language API JSON mode."""
+
+    provider = "gemini"
+
+    def __init__(self, api_key: str, model: str, httpx_client: httpx.Client | None = None):
+        self.api_key = api_key
+        self.model = model
+        self._httpx = httpx_client or httpx.Client(timeout=60.0)
+
+    def generate_json(
+        self,
+        schema: type[T],
+        prompt: str,
+        system_prompt: str | None = None,
+        timeout: float = 60.0,
+    ) -> tuple[dict[str, Any], Usage]:
+        response = self._httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+            headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt or ""}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": gemini_response_schema(schema),
+                },
+            },
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            raise AIError(f"Gemini API error {response.status_code}: {response.text[:500]}")
+        data = response.json()
+        parts = data.get("candidates") or [{}]
+        text = ""
+        for candidate in parts:
+            for part in candidate.get("content", {}).get("parts") or []:
+                if part.get("text"):
+                    text = part.get("text") or ""
+                    break
+        if not text:
+            raise AIError("Gemini API returned no JSON content.")
+        usage_meta = data.get("usageMetadata") or {}
+        return json.loads(text), Usage(
+            input_tokens=usage_meta.get("promptTokenCount") or 0,
+            output_tokens=usage_meta.get("candidatesTokenCount") or 0,
+            model=data.get("modelVersion") or self.model,
         )
 
 
