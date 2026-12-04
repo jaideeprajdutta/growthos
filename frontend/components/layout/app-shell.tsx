@@ -172,6 +172,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const invalidateCompanies = () => {
+      void refreshCompanies();
+    };
+    window.addEventListener("growthos:companies-changed", invalidateCompanies);
+    return () => window.removeEventListener("growthos:companies-changed", invalidateCompanies);
+  }, [refreshCompanies]);
+
+  useEffect(() => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem("growthos:sidebar", collapsed ? "1" : "0");
     }

@@ -6,7 +6,7 @@ outside the workspace they belong to.
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DuplicateError, NotFoundError
@@ -77,6 +77,15 @@ def create_company(db: Session, workspace_id: str, data: CompanyCreate) -> Compa
     db.add(company)
     db.commit()
     db.refresh(company)
+    if data.isActive:
+        # A workspace has a single active company; activating a new one retires the previous.
+        db.execute(
+            update(Company)
+            .where(Company.workspace_id == company.workspace_id, Company.is_active.is_(True), Company.id != company.id)
+            .values(is_active=False)
+        )
+        db.commit()
+        db.refresh(company)
     return company
 
 
@@ -93,6 +102,17 @@ def update_company(db: Session, company_id: str, workspace_id: str, data: Compan
         company.website = data.website
     if data.isActive is not None:
         company.is_active = data.isActive
+        if data.isActive:
+            # Activating one company retires any other active company in the same workspace.
+            db.execute(
+                update(Company)
+                .where(
+                    Company.workspace_id == company.workspace_id,
+                    Company.is_active.is_(True),
+                    Company.id != company.id,
+                )
+                .values(is_active=False)
+            )
     if data.businessModel is not None:
         company.business_model = data.businessModel
     if data.industry is not None:

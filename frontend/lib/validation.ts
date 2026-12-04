@@ -175,7 +175,7 @@ const numberOrNull = z.preprocess(
 );
 
 const requiredNumber = z.preprocess(
-  (value) => (typeof value === "number" ? value : Number(value)),
+  (value) => (value === "" || value === null || value === undefined ? Number.NaN : typeof value === "number" ? value : Number(value)),
   z.number().finite()
 );
 

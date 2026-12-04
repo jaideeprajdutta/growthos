@@ -143,6 +143,9 @@ export default function SettingsPage() {
         revenueModel: values.revenueModel,
         primaryMarket: values.primaryMarket,
       });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("growthos:companies-changed"));
+      }
       toast.success("Settings saved");
       setRefreshKey((key) => key + 1);
     } catch (err) {
@@ -221,7 +224,7 @@ export default function SettingsPage() {
                     <option key={company.id} value={company.id}>{company.name}</option>
                   ))}
                 </select>
-                <p className="text-xs text-fg-muted">Switching the active company changes the workspace everywhere.</p>
+                <p className="text-xs text-fg-muted">Saving applies the selected company as the active workspace for this account.</p>
               </div>
 
               {selectedCompany ? (

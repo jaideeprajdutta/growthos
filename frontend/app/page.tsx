@@ -747,30 +747,38 @@ export default function OverviewPage() {
                   ) : null}
                 </CardHeader>
                 <CardContent className="p-3">
-                  <ul className="space-y-0.5">
-                    {checklist.map((item) => (
-                      <li key={item.label}>
-                        <Link
-                          href={item.href}
-                          className="group flex items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors hover:bg-bg-muted"
-                        >
-                          <span
-                            className={cn(
-                              "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border",
-                              item.done ? "border-success bg-success-soft text-success" : "border-line-strong text-transparent"
-                            )}
-                            aria-hidden="true"
+                  {sectionsLoading ? (
+                    <div className="space-y-3 py-3">
+                      {[1, 2, 3, 4, 5, 6].map((index) => (
+                        <Skeleton key={index} className="h-9 w-full" />
+                      ))}
+                    </div>
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {checklist.map((item) => (
+                        <li key={item.label}>
+                          <Link
+                            href={item.href}
+                            className="group flex items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors hover:bg-bg-muted"
                           >
-                            <Check className="h-2.5 w-2.5" />
-                          </span>
-                          <span className={cn("min-w-0 flex-1 text-[13px]", item.done ? "text-fg-muted" : "text-fg")}>
-                            {item.label}
-                          </span>
-                          <span className="sr-only">{item.done ? "complete" : "not complete"}</span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
+                            <span
+                              className={cn(
+                                "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border",
+                                item.done ? "border-success bg-success-soft text-success" : "border-line-strong text-transparent"
+                              )}
+                              aria-hidden="true"
+                            >
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                            <span className={cn("min-w-0 flex-1 text-[13px]", item.done ? "text-fg-muted" : "text-fg")}>
+                              {item.label}
+                            </span>
+                            <span className="sr-only">{item.done ? "complete" : "not complete"}</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </CardContent>
               </Card>
             </div>

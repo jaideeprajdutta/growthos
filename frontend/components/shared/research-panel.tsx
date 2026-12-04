@@ -328,7 +328,7 @@ function ResearchPanelBody({ company }: { company: Company }) {
               </div>
             ) : null}
 
-            {TERMINAL_STATUSES.has(activeRun.status) && (pages.data ?? []).length === 0 ? (
+            {TERMINAL_STATUSES.has(activeRun.status) && !pages.loading && !pages.error && (pages.data ?? []).length === 0 ? (
               <EmptyState
                 title="No pages found"
                 description="This website-research run finished with no pages. Try starting research again with a different URL."

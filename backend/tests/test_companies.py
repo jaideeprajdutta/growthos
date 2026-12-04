@@ -65,6 +65,25 @@ def test_update_missing_company_is_404(client):
     assert response.status_code == 404
 
 
+def test_activating_second_company_deactivates_first(client):
+    first = client.post("/api/v1/companies", json={"name": "Solo Alpha"}).json()
+    second = client.post("/api/v1/companies", json={"name": "Solo Beta"}).json()
+    response = client.put(f"/api/v1/companies/{second['id']}", json={"isActive": True})
+    assert response.status_code == 200
+    assert response.json()["isActive"] is True
+    assert client.get(f"/api/v1/companies/{second['id']}").json()["isActive"] is True
+    assert client.get(f"/api/v1/companies/{first['id']}").json()["isActive"] is False
+
+
+def test_create_company_with_is_active_deactivates_other_companies(client):
+    first = client.post("/api/v1/companies", json={"name": "Solo Gamma", "isActive": True}).json()
+    second = client.post("/api/v1/companies", json={"name": "Solo Delta", "isActive": True}).json()
+    assert first["isActive"] is True
+    assert second["isActive"] is True
+    assert client.get(f"/api/v1/companies/{first['id']}").json()["isActive"] is False
+    assert client.get(f"/api/v1/companies/{second['id']}").json()["isActive"] is True
+
+
 def test_delete_company(client):
     created = client.post("/api/v1/companies", json={"name": "Alpha"}).json()
     response = client.delete(f"/api/v1/companies/{created['id']}")
