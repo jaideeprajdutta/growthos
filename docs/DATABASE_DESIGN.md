@@ -53,8 +53,9 @@ Alembic revision history:
 | `20261123_authentication` | Users, sessions and workspace ownership |
 | `20261202_phase5_product_feedback` | Product analytics events and in-product feedback |
 | `20261203_finding_report_ids` | Report-scoped intelligence findings, with guarded backfill of existing rows |
+| `20261204_fix_report_links` | One-time repair of legacy finding attribution (nearest report in time) and recomputed `findings_count` |
 
-The dev database is applied to Alembic head (`20261203_finding_report_ids`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
+The dev database is applied to Alembic head (`20261204_fix_report_links`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
 
 ## Conventions
 

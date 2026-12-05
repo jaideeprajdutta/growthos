@@ -48,7 +48,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ✅ Playwright E2E: `npm run e2e` — **39 passed** against an isolated `backend/e2e.db` on ports 8301/3101. Suites cover auth/redirects, shell navigation, onboarding six-field flow and drafts, research panel and failures, diagnosis, opportunities, growth loop, feedback, admin access and API 403s, reliability fixes, cross-company isolation, mobile layout, persistence, and backend-unavailable handling.
 
-✅ Migration: `20261203_finding_report_ids` was applied to a local SQLite database seeded with legacy reports/findings; the `report_id` backfill mapped each finding to the matching report, left unmatchable rows null, and the downgrade preserved all rows. Production start command runs `alembic upgrade head` before Uvicorn.
+✅ Migration: `20261203_finding_report_ids` was applied to a local SQLite database seeded with legacy reports/findings; the `report_id` backfill mapped each finding to the matching report, left unmatchable rows null, and the downgrade preserved all rows. `20261204_fix_report_links` then corrected the known pre-fix flush-order shift by re-linking each legacy finding to the nearest report in time and recomputing `findings_count`; verified on the same seeded database (counts now match actual links, new report-scoped findings stay put). Production start command runs `alembic upgrade head` before Uvicorn.
 
 ## AI status
 
@@ -56,7 +56,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Database
 
-✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_finding_report_ids`. The head is forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten; legacy findings are attributed to the report that existed when they were created, and unmatchable rows stay null rather than being guessed.
+✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_finding_report_ids` → `20261204_fix_report_links`. The heads are forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten; legacy findings are attributed to the report generated closest in time, and every report's `findingsCount` is recomputed from its actual links.
 
 ## Known limitations
 

@@ -18,7 +18,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 From `backend/`:
 
-- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (129 passing after Phase 5 analytics/feedback/admin work).
+- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (148 passing after the intelligence report-scoping fixes).
 - `.venv/Scripts/alembic upgrade head` — apply migrations.
 - `.venv/Scripts/uvicorn app.main:app --reload --host 127.0.0.1 --port 8300` — start the API (dev backend on `http://localhost:8300`).
 - `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` — first-time setup.
@@ -43,7 +43,7 @@ From `frontend/`:
 - `next.config.ts`: `cacheComponents` and `partialPrefetching` enabled; turbopack CSS rule via `@tailwindcss/turbopack`.
 - Product models (`app/models/`): Phase 2 research/intelligence/diagnosis/opportunity models plus Phase 5 `ProductEvent` and `Feedback`; workspace/user/session models back authentication and tenant isolation.
 - AI: `AI_PROVIDER` (`openai`/`anthropic`), `AI_API_KEY` (or `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`), `AI_MODEL` — see `backend/.env.example`; AI features are **not active** in this environment (no credentials); attempts return 503 with a clear message.
-- Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` (forward-only, guarded alignment).
+- Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_finding_report_ids` → `20261204_fix_report_links` (forward-only, guarded alignment).
 
 ## Product context
 
