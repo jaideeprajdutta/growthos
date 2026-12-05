@@ -1,9 +1,12 @@
 """AI client factory from environment configuration."""
 
+import logging
 from functools import lru_cache
 
 from app.ai.client import AIClient, AnthropicClient, GeminiClient, OpenAIClient
 from app.core.config import settings
+
+logger = logging.getLogger("growthos.ai")
 
 _DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
@@ -13,6 +16,14 @@ _DEFAULT_MODELS = {
     "gemini": "gemini-3.6-flash",
 }
 
+# Retired Gemini model ids that should transparently resolve to a current
+# replacement so a stale ``AI_MODEL`` override (e.g. a Render env var pinned to
+# a retired id) still reaches a working provider. The Gemini API itself returns
+# a 404 for retired models, which used to surface as AI generation failures.
+_RETIRED_GEMINI_MODELS: dict[str, str] = {
+    "gemini-2.5-flash": "gemini-3.6-flash",
+}
+
 
 def resolve_model(provider: str) -> tuple[str, str]:
     """Return the effective model id for ``provider`` and where it came from.
@@ -20,11 +31,24 @@ def resolve_model(provider: str) -> tuple[str, str]:
     Source is ``"env"`` when ``AI_MODEL`` is set explicitly, otherwise
     ``"default"`` (the built-in fallback). Reported by ``/ai/status`` so
     operators can tell a stale env override from the code default.
+
+    Retired Gemini model ids are mapped to a current replacement so a stale
+    environment override keeps resolving to a working provider model.
     """
     explicit = settings.ai_model
     if explicit:
-        return explicit, "env"
-    return _DEFAULT_MODELS[provider], "default"
+        model, source = explicit, "env"
+    else:
+        model, source = _DEFAULT_MODELS[provider], "default"
+    if provider == "gemini" and model in _RETIRED_GEMINI_MODELS:
+        replacement = _RETIRED_GEMINI_MODELS[model]
+        logger.warning(
+            "AI_MODEL %r is retired for new API keys; falling back to %r",
+            model,
+            replacement,
+        )
+        model = replacement
+    return model, source
 
 
 @lru_cache(maxsize=1)

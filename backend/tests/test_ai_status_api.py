@@ -24,3 +24,14 @@ def test_resolve_model_falls_back_to_provider_default(monkeypatch):
     model, source = ai_service.resolve_model("gemini")
     assert source == "default"
     assert model == ai_service._DEFAULT_MODELS["gemini"]
+
+
+def test_resolve_model_maps_retired_gemini_to_current_model(monkeypatch):
+    """A stale AI_MODEL that Gemini retired must resolve to a working model."""
+    monkeypatch.setattr(settings, "ai_model", "gemini-2.5-flash")
+    assert ai_service.resolve_model("gemini") == ("gemini-3.6-flash", "env")
+
+
+def test_resolve_model_keeps_valid_env_override(monkeypatch):
+    monkeypatch.setattr(settings, "ai_model", "gemini-3.8-flash")
+    assert ai_service.resolve_model("gemini") == ("gemini-3.8-flash", "env")
