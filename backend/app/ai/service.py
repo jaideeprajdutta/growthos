@@ -14,6 +14,19 @@ _DEFAULT_MODELS = {
 }
 
 
+def resolve_model(provider: str) -> tuple[str, str]:
+    """Return the effective model id for ``provider`` and where it came from.
+
+    Source is ``"env"`` when ``AI_MODEL`` is set explicitly, otherwise
+    ``"default"`` (the built-in fallback). Reported by ``/ai/status`` so
+    operators can tell a stale env override from the code default.
+    """
+    explicit = settings.ai_model
+    if explicit:
+        return explicit, "env"
+    return _DEFAULT_MODELS[provider], "default"
+
+
 @lru_cache(maxsize=1)
 def get_ai_client() -> AIClient | None:
     """Return the configured AI client, or ``None`` when no provider is configured."""
@@ -23,7 +36,7 @@ def get_ai_client() -> AIClient | None:
     api_key = settings.ai_api_key
     if not api_key:
         return None
-    model = settings.ai_model or _DEFAULT_MODELS[provider]
+    model, _source = resolve_model(provider)
     if provider == "openai":
         return OpenAIClient(api_key=api_key, model=model)
     if provider == "anthropic":
