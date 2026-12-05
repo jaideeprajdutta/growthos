@@ -8,7 +8,9 @@ from app.core.config import settings
 _DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-20241022",
-    "gemini": "gemini-2.5-flash",
+    # gemini-2.5-flash is retired for new API keys (404). 3.6 Flash is the
+    # current production Flash model on the free tier with structured outputs.
+    "gemini": "gemini-3.6-flash",
 }
 
 
