@@ -7,7 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.ai.structured import generate_structured
 from app.diagnostics.schemas import DiagnosticsPayload
-from app.models import Company, CompanyIntelligenceProfile, DiagnosticFinding, DiagnosticRun, Evidence, IntelligenceFinding
+from app.models import (
+    Company,
+    CompanyIntelligenceProfile,
+    DiagnosticFinding,
+    DiagnosticRun,
+    Evidence,
+    IntelligenceFinding,
+    IntelligenceReport,
+)
 
 logger = logging.getLogger("growthos.diagnostics")
 
@@ -53,6 +61,13 @@ def build_diagnostics_prompt(company: Company, profile, findings: list, evidence
         "For each phase identify: confirmed issues, potential bottlenecks, recommendations that require more evidence, and unknown areas that require research.",
         "Assign severity (1-5), confidence (0-1), root-cause hypotheses and validation methods. Be specific and evidence-based; cite evidence IDs from the evidence list.",
         "",
+        "## Grounding rules",
+        "- Base each finding strictly on the cited evidence; do not generalise beyond what it states.",
+        "- Do not convert stated intent or possibility (\"would\", \"can\", \"plans to\") into realized behavior or trust.",
+        "- Do not make negative claims (for example, \"no programme exists\") unless the evidence explicitly states the absence.",
+        "- Preserve qualifiers such as sandbox, early access, pilot or invite-only. Distinguish sandbox testing from production onboarding.",
+        "- Do not invent prices, metrics, baselines or timelines; mark assumptions explicitly.",
+        "",
         "## Diagnostic framework",
         framework_for_business_model(company.business_model),
         "",
@@ -85,9 +100,16 @@ def generate_diagnostics(db: Session, company_id: str) -> DiagnosticRun:
     profile = db.execute(
         select(CompanyIntelligenceProfile).where(CompanyIntelligenceProfile.company_id == company_id)
     ).scalar_one_or_none()
-    findings = db.execute(
-        select(IntelligenceFinding).where(IntelligenceFinding.company_id == company_id).order_by(IntelligenceFinding.created_at)
-    ).scalars().all()
+    latest_report = db.execute(
+        select(IntelligenceReport)
+        .where(IntelligenceReport.company_id == company_id)
+        .order_by(IntelligenceReport.generated_at.desc(), IntelligenceReport.id.desc())
+    ).scalars().first()
+    findings_query = select(IntelligenceFinding).where(IntelligenceFinding.company_id == company_id)
+    if latest_report is not None:
+        # Diagnose the current report, not a pile of findings from older runs.
+        findings_query = findings_query.where(IntelligenceFinding.report_id == latest_report.id)
+    findings = db.execute(findings_query.order_by(IntelligenceFinding.created_at)).scalars().all()
     evidence_rows = db.execute(
         select(Evidence)
         .where(Evidence.company_id == company_id)
@@ -101,7 +123,9 @@ def generate_diagnostics(db: Session, company_id: str) -> DiagnosticRun:
         prompt,
         system_prompt=(
             "You are a senior growth diagnostician. Produce structured, evidence-backed findings. "
-            "Cite evidence IDs only when present in the provided evidence list. Distinguish confirmed issues from hypotheses."
+            "Cite evidence IDs only when present in the provided evidence list. Distinguish confirmed issues from hypotheses. "
+            "Never upgrade intent into realized behavior, never assert an absence the evidence does not state, "
+            "and preserve sandbox/early-access qualifiers."
         ),
     )
     payload = result.result

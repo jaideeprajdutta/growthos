@@ -5,7 +5,7 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from app.ai.client import StructuredResult, Usage
-from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
+from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload, IntelligenceSections
 from app.intelligence.report import generate_intelligence_report
 from app.models import Evidence, ResearchRun
 from app.models.base import utc_now
@@ -15,7 +15,7 @@ from tests.helpers import make_company
 def _report_payload(summary="Executive summary text."):
     return IntelligenceReportPayload(
         executive_summary=summary,
-        sections={"business_model": "SaaS"},
+        sections=IntelligenceSections(market_context="SaaS"),
         profile_update=CompanyIntelligenceUpdatePayload(value_proposition="VP text"),
         findings=[],
     )

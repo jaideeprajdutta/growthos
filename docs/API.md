@@ -74,7 +74,7 @@ Evidence fields: `id`, `sourceUrl`, `sourceTitle`, `sourceType`, `dimension`, `e
 - `POST /companies/{id}/intelligence/generate?force_refresh=false` (200) — generate or reuse the company's intelligence report.
 - `GET /companies/{id}/reports` (200) — list intelligence reports, newest first.
 
-`IntelligenceReport`: `id`, `companyId`, `runId`, `version` (auto-increments on refresh), `executiveSummary`, `sections`, `findingsCount`, `aiUsageJson` (input/output tokens, model, invalid evidence references). Evidence references that don't exist for the company are flagged and filtered.
+`IntelligenceReport`: `id`, `companyId`, `runId`, `version` (auto-increments on refresh), `executiveSummary`, `sections`, `findings`, `findingsCount`, `aiUsageJson` (input/output tokens, model, invalid evidence references). Each report returns only the findings generated with it (`findings.length == findingsCount`); sections are always populated (`market_context`, `competitive_landscape`, `growth_diagnosis`, `strategic_recommendations`, `risks_and_assumptions`). Evidence references that don't exist for the company are flagged and filtered.
 
 ## Diagnostics
 

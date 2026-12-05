@@ -32,8 +32,8 @@ A GrowthOS deployment uses a single local workspace (`workspaces` — "GrowthOS"
 | `research_runs` | Website-research jobs: status (pending/running/completed/partially_completed/failed), pageCount, pagesScanned, errorMessage, startedAt/finishedAt |
 | `research_pages` | Crawled pages per run: url, status (pending/scanned/failed), extracted text + word count, duration |
 | `evidence` | Extracted, traceable statements: source URL/title, sourceType, dimension, extractedStatement, supportingExcerpt, observationDate, collectedAt, classification, reliabilityJson, verificationStatus |
-| `intelligence_findings` | Positioning/audience findings per company: dimension, title, category, status, severity, confidence, evidenceIds |
-| `intelligence_reports` | Structured intelligence reports: version, executiveSummary, sections, findingsCount, aiUsageJson (token usage, model, invalid evidence refs) |
+| `intelligence_findings` | Positioning/audience findings per company and report: `report_id`, dimension, title, category, status, severity, confidence, evidenceIds |
+| `intelligence_reports` | Structured intelligence reports: version, executiveSummary, typed sections, findingsCount, aiUsageJson (token usage, model, invalid evidence refs) |
 | `diagnostic_runs` | Diagnostic engine runs: model, aiUsageJson, inputSummary |
 | `diagnostic_findings` | Diagnostic findings per run: dimension (the 7 growth phases), problemStatement, description, category, severity (1–5), confidence (0–1), rootCauseHypothesis, validationMethod, suggestedNextStep, evidenceIds |
 | `opportunity_evidence` | Links between opportunities and evidence rows (company-scoped) |
@@ -49,8 +49,12 @@ Alembic revision history:
 | `20261121_initial` | Phase 1 schema (workspaces, companies, profiles, objectives, opportunities, experiments, execution actions, integrations, activity log) |
 | `20261130_phase2_models` | Phase 2 schema (intelligence, research, evidence, diagnostics, opportunity links) |
 | `20261201_schema_alignment` | Forward, idempotent alignment of migration-built databases with the current ORM models |
+| `20261122_phase3_growth_loop` | Phase 3 growth-loop records (experiment tasks, measurements, learnings, outcome history) |
+| `20261123_authentication` | Users, sessions and workspace ownership |
+| `20261202_phase5_product_feedback` | Product analytics events and in-product feedback |
+| `20261203_intelligence_finding_report_ids` | Report-scoped intelligence findings, with guarded backfill of existing rows |
 
-The dev database is applied to Alembic head (`20261201_schema_alignment`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
+The dev database is applied to Alembic head (`20261203_intelligence_finding_report_ids`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
 
 ## Conventions
 

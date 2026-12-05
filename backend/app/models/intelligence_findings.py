@@ -13,6 +13,9 @@ class IntelligenceFinding(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(String(36), ForeignKey("companies.id"), nullable=False, index=True)
+    report_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("intelligence_reports.id"), nullable=True, index=True
+    )
     run_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("research_runs.id"), nullable=True, index=True)
     dimension: Mapped[str] = mapped_column(String(100), nullable=False)
     title: Mapped[str] = mapped_column(String(500), nullable=False)

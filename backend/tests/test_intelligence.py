@@ -6,7 +6,12 @@ from sqlalchemy import select
 
 from app.ai.client import StructuredResult, Usage
 from app.intelligence import generate_intelligence_report
-from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceFindingPayload, IntelligenceReportPayload
+from app.intelligence.schemas import (
+    CompanyIntelligenceUpdatePayload,
+    IntelligenceFindingPayload,
+    IntelligenceReportPayload,
+    IntelligenceSections,
+)
 from app.models import CompanyIntelligenceProfile, Evidence, IntelligenceFinding, ResearchRun
 from app.models.base import utc_now
 from tests.helpers import make_company
@@ -39,7 +44,7 @@ def test_generate_intelligence_report_creates_profile_and_findings(db):
 
     payload = IntelligenceReportPayload(
         executive_summary="Summary text.",
-        sections={"business_model": "SaaS"},
+        sections=IntelligenceSections(market_context="SaaS"),
         profile_update=CompanyIntelligenceUpdatePayload(value_proposition="VP text"),
         findings=[
             IntelligenceFindingPayload(

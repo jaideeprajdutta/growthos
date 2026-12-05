@@ -45,7 +45,7 @@ def generate_intelligence(
     report = generate_intelligence_report(db, company_id, force_refresh=force_refresh)
     findings = db.execute(
         select(IntelligenceFinding)
-        .where(IntelligenceFinding.company_id == company_id)
+        .where(IntelligenceFinding.report_id == report.id)
         .order_by(IntelligenceFinding.created_at, IntelligenceFinding.id)
     ).scalars().all()
     return intelligence_report_out(report, findings)
@@ -68,14 +68,9 @@ def list_reports(
         findings = (
             db.execute(
                 select(IntelligenceFinding)
-                .where(
-                    IntelligenceFinding.company_id == company_id,
-                    IntelligenceFinding.run_id == report.run_id,
-                )
+                .where(IntelligenceFinding.report_id == report.id)
                 .order_by(IntelligenceFinding.created_at, IntelligenceFinding.id)
             ).scalars().all()
-            if report.run_id
-            else []
         )
         results.append(intelligence_report_out(report, findings))
     return results

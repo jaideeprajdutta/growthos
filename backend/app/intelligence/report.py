@@ -44,6 +44,23 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
         "In findings, cite evidence IDs exactly as they appear; mark inferred causal relationships as hypotheses.",
         "Be specific to this company rather than generic.",
         "",
+        "## Grounding rules",
+        "- Ground every factual claim in the evidence list. Do not invent prices, metrics, percentages, baselines, timelines or customer counts.",
+        "- Do not convert stated intent or possibility (\"would\", \"can\", \"plans to\") into realized behavior or trust.",
+        "- Do not make negative claims (for example, \"no programme exists\") unless the evidence explicitly states the absence.",
+        "- Preserve qualifiers such as sandbox, early access, pilot or invite-only. Do not describe a gated or trial capability as generally available.",
+        "- When a pricing model includes usage or transaction-based revenue, state that alongside any flat fee rather than calling it flat SaaS.",
+        "- Mark assumptions and unverified causal links explicitly as assumptions or hypotheses.",
+        "",
+        "## Report sections",
+        "Fill every field of the `sections` object with 2–4 evidence-grounded sentences:",
+        "- market_context: the market, demand and competitive context.",
+        "- competitive_landscape: how the company is positioned versus alternatives.",
+        "- growth_diagnosis: the most important growth constraints, ordered by expected impact.",
+        "- strategic_recommendations: concrete, prioritised next moves.",
+        "- risks_and_assumptions: what is uncertain, what must be validated, and which assumptions the analysis rests on.",
+        "If the evidence does not cover a section, say so explicitly instead of inventing detail. Never leave a section empty.",
+        "",
         "## Company identity",
         f"- Name: {company.name}",
         f"- Website: {company.website or 'unknown'}",
@@ -75,23 +92,43 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
     return "\n".join(lines)
 
 
-def generate_intelligence_report(db: Session, company_id: str, force_refresh: bool = False) -> IntelligenceReport:
-    """Generate (or reuse) the company's intelligence report.
-
-    Reuses the latest report unless ``force_refresh`` is set. Evidence
-    references that do not exist for the company are flagged and filtered.
-    """
-    latest = (
+def _latest_report(db: Session, company_id: str) -> IntelligenceReport | None:
+    return (
         db.execute(
             select(IntelligenceReport)
             .where(IntelligenceReport.company_id == company_id)
             .order_by(IntelligenceReport.generated_at.desc(), IntelligenceReport.id.desc())
         ).scalars().first()
     )
+
+
+def _lock_company(db: Session, company_id: str) -> Company | None:
+    """Acquire the company row lock so report versions are assigned serially.
+
+    ``SELECT … FOR UPDATE`` is a no-op on SQLite (used by the test suite) and
+    serialises concurrent force-refreshes on PostgreSQL.
+    """
+    statement = select(Company).where(Company.id == company_id)
+    if db.get_bind().dialect.name != "sqlite":
+        statement = statement.with_for_update()
+    return db.execute(statement).scalar_one_or_none()
+
+
+def generate_intelligence_report(db: Session, company_id: str, force_refresh: bool = False) -> IntelligenceReport:
+    """Generate (or reuse) the company's intelligence report.
+
+    Reuses the latest report unless ``force_refresh`` is set. Evidence
+    references that do not exist for the company are flagged and filtered.
+    The write phase takes a company row lock so concurrent refreshes receive
+    distinct versions instead of racing.
+    """
+    latest = _latest_report(db, company_id)
     if latest is not None and not force_refresh:
         return latest
 
     company = db.get(Company, company_id)
+    if company is None:
+        raise ValueError(f"Company {company_id} not found.")
     profile = db.execute(
         select(CompanyIntelligenceProfile).where(CompanyIntelligenceProfile.company_id == company_id)
     ).scalar_one_or_none()
@@ -113,7 +150,8 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
         prompt,
         system_prompt=(
             "You are a senior business-intelligence analyst. Produce structured, evidence-backed findings. "
-            "Cite evidence IDs only when present in the provided evidence list. Distinguish facts from hypotheses."
+            "Cite evidence IDs only when present in the provided evidence list. Distinguish facts from hypotheses. "
+            "Never invent metrics, prices, baselines or outcomes; never upgrade intent into realized behavior."
         ),
     )
     payload = result.result
@@ -126,6 +164,18 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     for finding in payload.findings:
         finding.evidence_ids = [evidence_id for evidence_id in finding.evidence_ids if evidence_id in valid_ids]
 
+    # Serialise the short write phase: the AI call above stays outside the lock.
+    if _lock_company(db, company_id) is None:
+        raise ValueError(f"Company {company_id} not found.")
+    db.expire_all()
+    latest = _latest_report(db, company_id)
+    if latest is not None and not force_refresh:
+        # Another request produced a report while this one was generating.
+        return latest
+
+    profile = db.execute(
+        select(CompanyIntelligenceProfile).where(CompanyIntelligenceProfile.company_id == company_id)
+    ).scalar_one_or_none()
     if profile is None:
         profile = CompanyIntelligenceProfile(
             company_id=company_id,
@@ -147,15 +197,14 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
         "generated_at": utc_now().isoformat(),
     }
     _update_profile_fields(profile, payload.profile_update)
-    db.commit()
-    db.refresh(profile)
+    db.flush()
 
     report = IntelligenceReport(
         company_id=company_id,
         run_id=run.id if run else None,
         version=(latest.version + 1) if latest is not None else 1,
         executive_summary=payload.executive_summary or None,
-        sections=payload.sections,
+        sections=payload.sections.model_dump(),
         findings_count=len(payload.findings),
         ai_usage_json={
             "input_tokens": usage.input_tokens,
@@ -166,10 +215,12 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
         model=usage.model or None,
     )
     db.add(report)
+    db.flush()
     for finding in payload.findings:
         db.add(
             IntelligenceFinding(
                 company_id=company_id,
+                report_id=report.id,
                 run_id=report.run_id,
                 dimension=finding.dimension,
                 title=finding.title,

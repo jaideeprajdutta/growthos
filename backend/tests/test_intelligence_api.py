@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 from app.ai.client import StructuredResult, Usage
 from app.intelligence import generate_intelligence_report
-from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
+from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload, IntelligenceSections
 
 
 def test_generate_intelligence_endpoint(client):
     company = client.post("/api/v1/companies", json={"name": "Alpha"}).json()
     payload = IntelligenceReportPayload(
         executive_summary="Executive summary.",
-        sections={"business_model": "SaaS"},
+        sections=IntelligenceSections(market_context="SaaS"),
         profile_update=CompanyIntelligenceUpdatePayload(value_proposition="VP text"),
         findings=[],
     )

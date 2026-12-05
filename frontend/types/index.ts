@@ -337,12 +337,14 @@ export interface IntelligenceFinding {
 export interface IntelligenceReport {
   id: string;
   companyId: string;
+  runId: string | null;
   version: number;
   generatedAt: string;
   executiveSummary: string | null;
   sections: Record<string, string>;
   findings: IntelligenceFinding[];
   findingsCount: number;
+  aiUsageJson: Record<string, unknown> | null;
 }
 
 export interface DiagnosticRun {

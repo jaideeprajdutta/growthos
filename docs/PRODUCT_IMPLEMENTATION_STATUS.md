@@ -42,13 +42,13 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **129 passed**. Coverage includes CRUD/validation, research/crawler/robots, intelligence, diagnostics, opportunity scoring/dedup, AI-503 behaviour, deletion cascades, URL safety, and Phase 5 analytics/feedback/admin/isolation/validation tests.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **148 passed**. Coverage includes CRUD/validation, research/crawler/robots, intelligence, diagnostics, opportunity scoring/dedup, AI-503 behaviour, deletion cascades, URL safety, Phase 5 analytics/feedback/admin/isolation/validation tests, plus regressions for report-scoped findings, persisted report sections, unique report versions, and opportunity-prompt duplicate/fabrication guardrails.
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with 19 generated routes.
 
 ✅ Playwright E2E: `npm run e2e` — **39 passed** against an isolated `backend/e2e.db` on ports 8301/3101. Suites cover auth/redirects, shell navigation, onboarding six-field flow and drafts, research panel and failures, diagnosis, opportunities, growth loop, feedback, admin access and API 403s, reliability fixes, cross-company isolation, mobile layout, persistence, and backend-unavailable handling.
 
-✅ Migration: `20261202_phase5_product_feedback` was applied to a fresh SQLite database and to the local development database with data preserved. Production start command runs `alembic upgrade head` before Uvicorn.
+✅ Migration: `20261203_intelligence_finding_report_ids` was applied to a local SQLite database seeded with legacy reports/findings; the `report_id` backfill mapped each finding to the matching report, left unmatchable rows null, and the downgrade preserved all rows. Production start command runs `alembic upgrade head` before Uvicorn.
 
 ## AI status
 
@@ -56,7 +56,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Database
 
-✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback`. The head is forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten.
+✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_intelligence_finding_report_ids`. The head is forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten; legacy findings are attributed to the report that existed when they were created, and unmatchable rows stay null rather than being guessed.
 
 ## Known limitations
 

@@ -43,10 +43,25 @@ class IntelligenceFindingPayload(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
 
 
+class IntelligenceSections(BaseModel):
+    """Narrative sections of a business-intelligence report.
+
+    Typed fields (rather than a free-form ``dict``) give the AI provider a
+    concrete schema, so the model fills every section instead of returning an
+    empty object. Persisted as a ``{field: text}`` map on the report.
+    """
+
+    market_context: str = Field(default="", max_length=4000)
+    competitive_landscape: str = Field(default="", max_length=4000)
+    growth_diagnosis: str = Field(default="", max_length=4000)
+    strategic_recommendations: str = Field(default="", max_length=4000)
+    risks_and_assumptions: str = Field(default="", max_length=4000)
+
+
 class IntelligenceReportPayload(BaseModel):
     """Full intelligence report payload."""
 
     executive_summary: str = Field(default="", max_length=8000)
-    sections: dict[str, str] = Field(default_factory=dict)
+    sections: IntelligenceSections = Field(default_factory=IntelligenceSections)
     profile_update: CompanyIntelligenceUpdatePayload = Field(default_factory=CompanyIntelligenceUpdatePayload)
     findings: list[IntelligenceFindingPayload] = Field(default_factory=list)

@@ -93,22 +93,26 @@ def intelligence_finding_out(finding: IntelligenceFinding) -> IntelligenceFindin
 class IntelligenceReportOut(BaseModel):
     id: str
     companyId: str
+    runId: Optional[str]
     version: int
     generatedAt: datetime
     executiveSummary: Optional[str]
     sections: dict
     findings: list[IntelligenceFindingOut]
     findingsCount: int
+    aiUsageJson: Optional[dict]
 
 
 def intelligence_report_out(report: IntelligenceReport, findings: list[IntelligenceFinding]) -> IntelligenceReportOut:
     return IntelligenceReportOut(
         id=report.id,
         companyId=report.company_id,
+        runId=report.run_id,
         version=report.version,
         generatedAt=report.generated_at,
         executiveSummary=report.executive_summary,
         sections=report.sections,
         findings=[intelligence_finding_out(finding) for finding in findings],
         findingsCount=report.findings_count,
+        aiUsageJson=report.ai_usage_json,
     )
