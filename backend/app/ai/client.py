@@ -47,23 +47,105 @@ def openai_strict_schema(schema: type[BaseModel]) -> dict[str, Any]:
     return schema_dict
 
 
+_GEMINI_SCHEMA_KEYS = frozenset(
+    {
+        "type",
+        "format",
+        "properties",
+        "required",
+        "items",
+        "enum",
+        "description",
+        "nullable",
+        "minimum",
+        "maximum",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "anyOf",
+    }
+)
+_GEMINI_DROPPED_KEYS = frozenset({"$defs", "title", "default", "additionalProperties"})
+
+
 def gemini_response_schema(schema: type[BaseModel]) -> dict[str, Any]:
     """Translate a Pydantic JSON schema into a Gemini ``responseSchema``.
 
-    Gemini expects an object schema with ``type`` and ``properties``; the
-    property list doubles as the required fields. Vendor-specific extras such
-    as ``additionalProperties`` are dropped because Gemini rejects them.
+    Gemini accepts only a subset of JSON Schema, so this translator:
+
+    - inlines ``$ref``/``$defs`` references (Gemini does not resolve ours),
+    - drops keywords Gemini rejects (``title``, ``default``,
+      ``additionalProperties``, ``$defs``, ``$ref``),
+    - rewrites ``Optional[X]`` (``anyOf`` with a null branch) to
+      ``nullable: true`` on the concrete type,
+    - lists every property of an object as ``required`` so the model fills the
+      whole structure (Pydantic still applies defaults when fields are absent).
     """
 
     schema_dict = schema.model_json_schema()
-    properties = schema_dict.get("properties") or {}
-    gemini_schema: dict[str, Any] = {
-        "type": "object",
-        "properties": {name: definition for name, definition in properties.items() if isinstance(definition, dict)},
-    }
-    required = schema_dict.get("required") or list(gemini_schema.get("properties") or {}).keys()
-    gemini_schema["required"] = list(required)
-    return gemini_schema
+    definitions = schema_dict.get("$defs") or {}
+
+    def convert(node: Any, resolving: frozenset[str]) -> Any:
+        if not isinstance(node, dict):
+            return node
+
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            name = ref.rsplit("/", 1)[-1]
+            if name not in definitions or name in resolving:
+                # Unsupported or recursive reference: fall back to a free-form
+                # object rather than sending a $ref Gemini cannot resolve.
+                return {"type": "object"}
+            return convert(definitions[name], resolving | {name})
+
+        any_of = node.get("anyOf")
+        if isinstance(any_of, list) and any_of:
+            concrete = [
+                branch
+                for branch in any_of
+                if not (isinstance(branch, dict) and branch.get("type") == "null")
+            ]
+            if len(concrete) == 1 and len(concrete) != len(any_of):
+                converted = convert(concrete[0], resolving)
+                if isinstance(converted, dict):
+                    converted["nullable"] = True
+                    return converted
+            converted = {
+                key: value
+                for key, value in node.items()
+                if key in ("description",) or key in _GEMINI_SCHEMA_KEYS
+            }
+            converted["anyOf"] = [convert(branch, resolving) for branch in any_of]
+            return converted
+
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in _GEMINI_DROPPED_KEYS:
+                continue
+            if key not in _GEMINI_SCHEMA_KEYS:
+                continue
+            if key == "properties" and isinstance(value, dict):
+                out["properties"] = {
+                    name: convert(definition, resolving)
+                    for name, definition in value.items()
+                    if isinstance(definition, dict)
+                }
+            elif key == "items":
+                out["items"] = convert(value, resolving)
+            else:
+                out[key] = value
+
+        if out.get("type") is None and "properties" in out:
+            out["type"] = "object"
+        if out.get("type") == "object" and isinstance(out.get("properties"), dict) and out["properties"]:
+            out["required"] = list(out["properties"].keys())
+        return out
+
+    return convert(schema_dict, frozenset())
 
 
 @dataclass

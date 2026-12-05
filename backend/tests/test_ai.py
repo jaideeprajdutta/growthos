@@ -6,7 +6,14 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import BaseModel
 
-from app.ai.client import AIError, AnthropicClient, GeminiClient, OpenAIClient, Usage
+from app.ai.client import (
+    AIError,
+    AnthropicClient,
+    GeminiClient,
+    OpenAIClient,
+    Usage,
+    gemini_response_schema,
+)
 from app.ai.service import get_ai_client
 from app.ai.structured import generate_structured
 
@@ -76,6 +83,81 @@ def test_gemini_client_raises_on_error():
     client = GeminiClient(api_key="k", model="gemini-2.5-flash", httpx_client=http)
     with pytest.raises(AIError):
         client.generate_json(Strict, "prompt")
+
+
+class _PayloadWithoutRequired(BaseModel):
+    """Reproduces the production payloads: every field has a default."""
+
+    summary: str = ""
+    count: int = 0
+
+
+class _Child(BaseModel):
+    value: str
+
+
+class _PayloadWithRefs(BaseModel):
+    child: _Child
+    mapping: dict[str, str]
+    note: str | None = None
+
+
+def test_gemini_response_schema_requires_properties_without_required():
+    """Regression: schemas with no `required` used to raise TypeError.
+
+    The production payloads (intelligence, diagnostics, opportunities) all have
+    defaulted fields, so ``schema_dict.get("required")`` is empty and the old
+    translator called ``.keys()`` on a list:
+
+        TypeError: 'list' object has no attribute 'keys'
+    """
+    schema = gemini_response_schema(_PayloadWithoutRequired)
+    assert schema["type"] == "object"
+    assert schema["required"] == ["summary", "count"]
+
+
+def test_gemini_response_schema_inlines_refs_and_strips_unsupported_keywords():
+    """Gemini rejects $ref/$defs, additionalProperties, title and default."""
+    schema = gemini_response_schema(_PayloadWithRefs)
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                assert key not in ("$ref", "$defs", "title", "default", "additionalProperties"), key
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(schema)
+
+    child = schema["properties"]["child"]
+    assert child["type"] == "object"
+    assert child["required"] == ["value"]
+    assert schema["properties"]["mapping"]["type"] == "object"
+    note = schema["properties"]["note"]
+    assert note["type"] == "string"
+    assert note["nullable"] is True
+
+
+def test_gemini_client_sends_translated_response_schema():
+    """The request body must carry the translated schema, not Pydantic's raw one."""
+    http = MagicMock()
+    http.post.return_value = _fake_response(
+        {
+            "candidates": [{"content": {"parts": [{"text": '{"summary":"s","count":1}'}]}}],
+            "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 2},
+        }
+    )
+    client = GeminiClient(api_key="k", model="gemini-2.5-flash", httpx_client=http)
+    raw, usage = client.generate_json(_PayloadWithoutRequired, "prompt")
+    assert raw == {"summary": "s", "count": 1}
+    assert usage.input_tokens == 1
+
+    sent = http.post.call_args.kwargs["json"]
+    response_schema = sent["generationConfig"]["responseSchema"]
+    assert response_schema["required"] == ["summary", "count"]
+    assert "$defs" not in response_schema
 
 
 def test_generate_structured_validates_and_retries(monkeypatch):
