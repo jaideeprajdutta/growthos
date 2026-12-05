@@ -6,14 +6,14 @@ recent report for the same company that existed when the finding was created;
 rows that cannot be matched are left null rather than guessed. Every step is
 guarded so a hand-repaired database still upgrades safely.
 
-Revision ID: 20261203_intelligence_finding_report_ids
+Revision ID: 20261203_finding_report_ids
 Revises: 20261202_phase5_product_feedback
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "20261203_intelligence_finding_report_ids"
+revision = "20261203_finding_report_ids"
 down_revision = "20261202_phase5_product_feedback"
 branch_labels = None
 depends_on = None

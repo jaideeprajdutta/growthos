@@ -52,9 +52,9 @@ Alembic revision history:
 | `20261122_phase3_growth_loop` | Phase 3 growth-loop records (experiment tasks, measurements, learnings, outcome history) |
 | `20261123_authentication` | Users, sessions and workspace ownership |
 | `20261202_phase5_product_feedback` | Product analytics events and in-product feedback |
-| `20261203_intelligence_finding_report_ids` | Report-scoped intelligence findings, with guarded backfill of existing rows |
+| `20261203_finding_report_ids` | Report-scoped intelligence findings, with guarded backfill of existing rows |
 
-The dev database is applied to Alembic head (`20261203_intelligence_finding_report_ids`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
+The dev database is applied to Alembic head (`20261203_finding_report_ids`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
 
 ## Conventions
 
