@@ -50,7 +50,7 @@ export function MarkerCircle({ className, color = "var(--cream)" }: { className?
       <path
         d="M148 9C79 6 19 28 10 60c-9 33 46 51 126 52 79 2 147-16 154-47 6-29-49-52-124-55-15 0-29 1-42 3"
         stroke={color}
-        strokeWidth="3.5"
+        strokeWidth="2.5"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />

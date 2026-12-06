@@ -78,8 +78,15 @@ const INITIAL_PHRASE = "AMBITION";
 /** Hero entrance order: TURN → word → INTO → GROWTH. */
 const ENTRANCE = { turn: 0, word: 120, into: 240, growth: 400 } as const;
 
-/** Shows the splash at most once per browser session. */
-const SPLASH_KEY = "growthos:splash-seen";
+/**
+ * Guards the brand intro against replaying during client-side navigation.
+ *
+ * A module-level flag (not storage) is deliberate: it survives route changes
+ * inside this page load, but a full reload starts a fresh visit and shows the
+ * intro again. `sessionStorage` would hide it for the whole tab session, which
+ * made it look like the intro did not exist.
+ */
+let introShownInThisPageLoad = false;
 
 function subscribeToReducedMotion(callback: () => void) {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -164,16 +171,19 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          "mt-1 block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft sm:mt-2",
+          // The big gap reserves room for the pencil loop that overhangs GROWTH.
+          "mt-[clamp(1.5rem,0.35em,5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
       >
         <span className="relative inline-block">
           Growth.
-          {/* White pencil loop, framing the whole word with clear air around it. */}
+          {/* White pencil loop, drawn around the word itself (not the headline).
+              Horizontal insets are a share of the word width so the loop keeps
+              the same margin at every breakpoint. */}
           <span
-            className="pointer-events-none absolute -inset-x-[0.09em] -top-[0.24em] -bottom-[0.12em]"
+            className="pointer-events-none absolute -inset-x-[4%] -top-[0.22em] -bottom-[0.1em]"
             aria-hidden="true"
           >
             <MarkerCircle color="#ffffff" className="opacity-90" />
@@ -193,15 +203,15 @@ export function LandingPage() {
   const reducedMotion = useReducedMotion();
   const [intro, setIntro] = useState<"logo" | "fade" | "done">(() => {
     if (typeof window === "undefined") return "done";
-    if (window.sessionStorage.getItem(SPLASH_KEY) === "1") return "done";
+    if (introShownInThisPageLoad) return "done";
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "done";
     return "logo";
   });
 
   useEffect(() => {
     if (intro !== "logo") return;
-    // Marked immediately so a refresh or internal navigation never replays it.
-    window.sessionStorage.setItem(SPLASH_KEY, "1");
+    // Set immediately so an internal route change never replays it.
+    introShownInThisPageLoad = true;
     const timer = window.setTimeout(() => setIntro("fade"), 2000);
     return () => window.clearTimeout(timer);
   }, [intro]);
