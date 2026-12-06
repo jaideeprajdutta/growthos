@@ -34,11 +34,13 @@ These identifiers are public metadata; no credentials are recorded here.
 | Layer | Live value |
 | --- | --- |
 | Frontend | Vercel Hobby project `jaideeprajduttas-projects/growthos`, production URL <https://growthos-woad.vercel.app> |
-| Frontend deployment | `dpl_2FVoFE52wtbaZQKUAurut7pmXuh5` (`Ready`, production alias, deployed from the latest `master` push, source `7bb96a4`) |
+| Frontend deployment | `dpl_96HTb1RaSPkY1nsvFmir6mwEP5wR` (`Ready`, production alias, built from local `bfa99f3` via the Vercel CLI) |
 | Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
-| Backend environment deploy | Deployed from commit `7bb96a4f797b0d62c38c3e99f9e93564f4a662a3` (auto-deployed from `master`); live health check green |
+| Backend environment deploy | Deployed from commit `ba931603683de603336e7efbe13919337f31c3d1` (auto-deployed from `master`); live health check green |
 | Admin allowlist | `ADMIN_EMAILS` is configured in Render for the product-owner account. The address is not committed to the repository. |
 | Database | Supabase project `growthos`, ref `uwpdxeirbccffervydhp`, region `us-west-2`, observed pooler port `5432` |
+
+> **Frontend deploys are manual.** The Vercel project is not connected to Git, so pushing to `master` does not deploy the frontend. Deploy from `frontend/` with `npx vercel deploy --prod` after the local checks pass. The backend (Render) does auto-deploy from `master`.
 
 ## What is production-ready in this build
 
