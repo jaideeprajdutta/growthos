@@ -8,12 +8,14 @@ from sqlalchemy.orm import Session
 from app.core.constants import LOCAL_ACTOR
 from app.core.exceptions import DomainValidationError, NotFoundError
 from app.models import ExperimentResult
+from app.models.base import as_utc
 from app.repositories import evidence_repository, experiment_repository
 from app.schemas.experiment_results import ExperimentResultCreate, ExperimentResultUpdate, MeasurementImport
 
 
 def _validate_range(start, end) -> None:
-    if start and end and end < start:
+    start_utc, end_utc = as_utc(start), as_utc(end)
+    if start_utc and end_utc and end_utc < start_utc:
         raise DomainValidationError("Measurement end must be after the start.")
 
 

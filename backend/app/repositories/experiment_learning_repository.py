@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import LOCAL_ACTOR
 from app.core.exceptions import DomainValidationError, NotFoundError
-from app.models import CompanyIntelligenceProfile, ExperimentLearning, Opportunity
+from app.models import CompanyIntelligenceProfile, ExperimentLearning, ExperimentResult, Opportunity
 from app.models.base import utc_now
 from app.opportunities import scoring
 from app.repositories import evidence_repository, experiment_repository
@@ -47,9 +47,8 @@ def _write_back(
         ).scalar_one_or_none()
         if opportunity is not None:
             adjustment = OUTCOME_ADJUSTMENTS.get(outcome, 0)
-            base_score = scoring.score_opportunity(opportunity)
-            opportunity.priority_score = max(0, min(100, base_score + adjustment))
             opportunity.outcome_adjustment = adjustment
+            opportunity.priority_score = scoring.score_with_learning(opportunity)
             opportunity.last_learning_outcome = outcome
             opportunity.last_learning_summary = summary
 
@@ -82,6 +81,13 @@ def save_learning(
     experiment = experiment_repository.require_experiment(db, experiment_id, company_id)
     if experiment.status != "completed":
         raise DomainValidationError("Complete the experiment before recording an outcome review.")
+    has_measurement = db.execute(
+        select(ExperimentResult.id)
+        .where(ExperimentResult.experiment_id == experiment_id, ExperimentResult.company_id == company_id)
+        .limit(1)
+    ).first()
+    if has_measurement is None:
+        raise DomainValidationError("Record at least one measurement before recording an outcome review.")
 
     learning = get_learning(db, experiment_id, company_id)
     values = {

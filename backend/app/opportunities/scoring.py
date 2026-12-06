@@ -44,3 +44,9 @@ def score_opportunity(opportunity, weights=None, status_bonus=None) -> int:
         + bonus.get(opportunity.status, 0)
     )
     return max(0, min(100, score))
+
+
+def score_with_learning(opportunity, weights=None, status_bonus=None) -> int:
+    """Deterministic score plus the recorded outcome adjustment, clamped to 0–100."""
+    base = score_opportunity(opportunity, weights, status_bonus)
+    return max(0, min(100, base + (opportunity.outcome_adjustment or 0)))

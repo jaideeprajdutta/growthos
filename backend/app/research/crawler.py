@@ -62,8 +62,14 @@ def normalize_url(url: str) -> str:
     return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path or "/", parsed.query, ""))
 
 
+def _host_key(url: str) -> str:
+    """Treat ``example.com`` and ``www.example.com`` as the same site."""
+    host = (urlparse(url).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
 def _same_host(url_a: str, url_b: str) -> bool:
-    return urlparse(url_a).netloc.lower() == urlparse(url_b).netloc.lower()
+    return _host_key(url_a) == _host_key(url_b)
 
 
 def _is_crawlable(url: str) -> bool:

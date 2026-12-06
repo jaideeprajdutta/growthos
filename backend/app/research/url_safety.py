@@ -59,7 +59,11 @@ def is_safe_url(url: str) -> None:
         raise UnsafeUrlError("URL has no hostname.")
     if hostname.lower() in _BLOCKED_HOSTS:
         raise UnsafeUrlError(f"Host {hostname} is blocked.")
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        # Accessing ``port`` raises ValueError for out-of-range or malformed ports.
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise UnsafeUrlError(f"Invalid port in URL: {url}") from exc
     try:
         infos = socket.getaddrinfo(hostname, port)
     except socket.gaierror as exc:

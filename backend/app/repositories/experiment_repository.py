@@ -16,7 +16,7 @@ from app.models import (
     ExperimentTask,
     Opportunity,
 )
-from app.models.base import utc_now
+from app.models.base import as_utc, utc_now
 from app.schemas.experiments import ExperimentCreate, ExperimentUpdate
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
@@ -52,7 +52,8 @@ def _history_entry(previous: str | None, target: str, note: str, at: datetime) -
 
 
 def _validate_dates(start: datetime | None, end: datetime | None) -> None:
-    if start and end and end < start:
+    start_utc, end_utc = as_utc(start), as_utc(end)
+    if start_utc and end_utc and end_utc < start_utc:
         raise DomainValidationError("Experiment end date must be after the start date.")
 
 
@@ -91,6 +92,13 @@ def _apply_status(experiment: Experiment, target: str, note: str, at: datetime) 
 
 
 def create_experiment(db: Session, company_id: str, data: ExperimentCreate) -> Experiment:
+    # Experiments must not be created directly into a running/completed state:
+    # approval and every later transition go through the validated lifecycle.
+    if data.status not in ("proposed", "approved"):
+        raise DomainValidationError(
+            "New experiments must start as proposed or approved. "
+            "Use the status endpoint to start or complete an experiment."
+        )
     _validate_links(db, company_id, data.opportunityId, data.diagnosticFindingId)
     _validate_dates(data.startDate, data.endDate)
     now = utc_now()

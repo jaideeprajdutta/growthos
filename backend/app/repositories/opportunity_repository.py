@@ -2,11 +2,12 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
-from app.models import Opportunity
+from app.models import Experiment, Opportunity, OpportunityEvidence
+from app.opportunities import scoring
 from app.schemas.opportunities import OpportunityCreate, OpportunityUpdate
 
 
@@ -30,6 +31,9 @@ def create_opportunity(db: Session, company_id: str, data: OpportunityCreate) ->
         status=data.status,
         recommended_next_action=data.recommendedNextAction or "",
     )
+    if opportunity.priority_score is None:
+        # Derive the transparent score from recorded fields; an explicit score wins.
+        opportunity.priority_score = scoring.score_opportunity(opportunity)
     db.add(opportunity)
     db.commit()
     db.refresh(opportunity)
@@ -75,12 +79,29 @@ def update_opportunity(db: Session, opportunity_id: str, company_id: str, data: 
         opportunity.status = data.status
     if data.recommendedNextAction is not None:
         opportunity.recommended_next_action = data.recommendedNextAction
+    if data.priorityScore is not None:
+        opportunity.priority_score = data.priorityScore
+    elif any(value is not None for value in (data.confidence, data.effort, data.status)):
+        # Keep the score in step with the inputs it is derived from.
+        opportunity.priority_score = scoring.score_with_learning(opportunity)
     db.commit()
     db.refresh(opportunity)
     return opportunity
 
 
 def delete_opportunity(db: Session, opportunity_id: str, company_id: str) -> None:
+    """Delete an opportunity and its evidence links without deleting its experiments.
+
+    Linked experiments are real records of work already done, so they are detached
+    rather than removed. Deleting the join rows first keeps the foreign keys valid
+    on databases that enforce them (PostgreSQL).
+    """
     opportunity = _get_scoped(db, opportunity_id, company_id)
+    db.execute(
+        update(Experiment)
+        .where(Experiment.opportunity_id == opportunity.id, Experiment.company_id == company_id)
+        .values(opportunity_id=None)
+    )
+    db.execute(delete(OpportunityEvidence).where(OpportunityEvidence.opportunity_id == opportunity.id))
     db.delete(opportunity)
     db.commit()

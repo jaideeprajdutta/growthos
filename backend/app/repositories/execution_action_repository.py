@@ -17,7 +17,7 @@ def create_execution_action(db: Session, company_id: str, data: ExecutionActionC
         title=data.title,
         description=data.description or "",
         status=data.status,
-        executed_at=data.executedAt,
+        executed_at=data.executedAt or (utc_now() if data.status == "executed" else None),
         last_error=data.lastError,
     )
     db.add(action)

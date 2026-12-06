@@ -145,8 +145,8 @@ def update_opportunity_status(
     if opportunity is None:
         raise NotFoundError(f"Opportunity {opportunity_id} not found.")
     opportunity.status = data.status
-    if opportunity.priority_score is None:
-        opportunity.priority_score = scoring.score_opportunity(opportunity)
+    # Status carries a scoring bonus, so the stored priority must follow it.
+    opportunity.priority_score = scoring.score_with_learning(opportunity)
     db.commit()
     db.refresh(opportunity)
     activity_log_repository.log_activity(
@@ -183,7 +183,7 @@ def create_experiment_for_opportunity(
     if opportunity is None:
         raise NotFoundError(f"Opportunity {opportunity_id} not found.")
     existing_experiment = db.execute(
-        select(Experiment.id).where(Experiment.opportunity_id == opportunity.id)
+        select(Experiment.id).where(Experiment.opportunity_id == opportunity.id).limit(1)
     ).scalar_one_or_none()
     if existing_experiment is not None:
         raise DuplicateError("An experiment already exists for this opportunity.")

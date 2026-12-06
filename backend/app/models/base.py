@@ -13,6 +13,13 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def as_utc(value: datetime | None) -> datetime | None:
+    """Normalise a datetime to aware UTC so stored (naive) and request (aware) values compare safely."""
+    if value is None:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
 def new_id() -> str:
     """New UUID string for primary keys."""
     return str(uuid4())

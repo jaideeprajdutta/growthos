@@ -9,12 +9,18 @@ def test_experiment_lifecycle_with_results(client):
     company = create_company(client)
     response = client.post(
         f"/api/v1/companies/{company['id']}/experiments",
-        json={"hypothesis": "B2B leads increase with outbound email", "status": "running"},
+        json={"hypothesis": "B2B leads increase with outbound email"},
     )
     assert response.status_code == 201
     experiment = response.json()
     assert experiment["hypothesis"].startswith("B2B leads")
-    assert experiment["status"] == "running"
+    assert experiment["status"] == "proposed"
+    for status in ("approved", "running"):
+        transition = client.post(
+            f"/api/v1/companies/{company['id']}/experiments/{experiment['id']}/status",
+            json={"status": status},
+        )
+        assert transition.status_code == 200, transition.text
     list_response = client.get(f"/api/v1/companies/{company['id']}/experiments")
     assert [item["id"] for item in list_response.json()] == [experiment["id"]]
     put_response = client.put(
@@ -23,6 +29,7 @@ def test_experiment_lifecycle_with_results(client):
     )
     assert put_response.status_code == 200
     assert put_response.json()["actualOutcome"] == "Lift of 8%"
+    assert put_response.json()["status"] == "completed"
     result_response = client.post(
         f"/api/v1/companies/{company['id']}/experiments/{experiment['id']}/results",
         json={"outcome": "conversion improved", "metrics": {"lift": "8%", "sampleSize": 500}},

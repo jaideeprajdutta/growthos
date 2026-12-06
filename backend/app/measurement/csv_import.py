@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import datetime
+from math import isfinite
 
 ALIASES = {
     "baseline": "baselineValue",
@@ -42,7 +43,10 @@ def _normalise(name: str | None) -> str:
 
 def _number(value: str) -> float:
     cleaned = value.strip().replace(",", "")
-    return float(cleaned)
+    number = float(cleaned)
+    if not isfinite(number):
+        raise ValueError("must be a finite number")
+    return number
 
 
 def _date(value: str) -> str | None:

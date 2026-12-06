@@ -7,6 +7,7 @@ outside the workspace they belong to.
 from collections.abc import Sequence
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DuplicateError, NotFoundError
@@ -75,17 +76,25 @@ def create_company(db: Session, workspace_id: str, data: CompanyCreate) -> Compa
         primary_market=data.primaryMarket or "",
     )
     db.add(company)
-    db.commit()
-    db.refresh(company)
-    if data.isActive:
-        # A workspace has a single active company; activating a new one retires the previous.
-        db.execute(
-            update(Company)
-            .where(Company.workspace_id == company.workspace_id, Company.is_active.is_(True), Company.id != company.id)
-            .values(is_active=False)
-        )
+    try:
+        # Flush first so a concurrent duplicate name fails inside this transaction.
+        db.flush()
+        if data.isActive:
+            # A workspace has a single active company; activating a new one retires the previous.
+            db.execute(
+                update(Company)
+                .where(
+                    Company.workspace_id == company.workspace_id,
+                    Company.is_active.is_(True),
+                    Company.id != company.id,
+                )
+                .values(is_active=False)
+            )
         db.commit()
-        db.refresh(company)
+    except IntegrityError as exc:
+        db.rollback()
+        raise DuplicateError(f"A company named {data.name!r} already exists in this workspace.") from exc
+    db.refresh(company)
     return company
 
 
@@ -129,7 +138,13 @@ def update_company(db: Session, company_id: str, workspace_id: str, data: Compan
         company.main_product_or_service = data.mainProductOrService
     if data.primaryMarket is not None:
         company.primary_market = data.primaryMarket
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise DuplicateError(
+            f"A company named {data.name or company.name!r} already exists in this workspace."
+        ) from exc
     db.refresh(company)
     return company
 

@@ -1,12 +1,30 @@
 """Experiment result/measurement request and response schemas."""
 
 from datetime import datetime
+from math import isfinite
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.experiment_results import ExperimentResult
+from app.models.base import as_utc
 from app.schemas.common import MeasurementDataSource, MeasurementDirection
+
+
+def _ensure_finite(value: Any, label: str) -> None:
+    """Reject NaN/Infinity in a submitted numeric value, metrics object or list.
+
+    Starlette serialises JSON with ``allow_nan=False``, so accepting these values
+    would store a record the API can never return.
+    """
+    if isinstance(value, float) and not isfinite(value):
+        raise ValueError(f"{label} must be a finite number.")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _ensure_finite(item, f"{label}.{key}")
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _ensure_finite(item, f"{label}[{index}]")
 
 
 def calculate_result(baseline: float | None, observed: float | None, target: float | None, direction: str) -> dict:
@@ -49,6 +67,15 @@ class MeasurementRow(BaseModel):
     sourceName: str = Field(default="", max_length=200)
     notes: str = Field(default="", max_length=2000)
 
+    @model_validator(mode="after")
+    def finite_and_ordered(self):
+        for field in ("baselineValue", "observedValue", "targetValue"):
+            _ensure_finite(getattr(self, field), field)
+        start, end = as_utc(self.measurementStart), as_utc(self.measurementEnd)
+        if start and end and end < start:
+            raise ValueError("Measurement end must be after the start.")
+        return self
+
 
 class ExperimentResultCreate(BaseModel):
     # Kept optional for structured measurements; a free-text outcome alone is
@@ -71,7 +98,12 @@ class ExperimentResultCreate(BaseModel):
     def has_data(self):
         if not self.outcome.strip() and self.observedValue is None and not self.metrics:
             raise ValueError("Provide an observed value, an outcome, or metrics.")
-        if self.measurementStart and self.measurementEnd and self.measurementEnd < self.measurementStart:
+        for field in ("baselineValue", "observedValue", "targetValue"):
+            _ensure_finite(getattr(self, field), field)
+        if self.metrics:
+            _ensure_finite(self.metrics, "metrics")
+        start, end = as_utc(self.measurementStart), as_utc(self.measurementEnd)
+        if start and end and end < start:
             raise ValueError("Measurement end must be after the start.")
         return self
 
@@ -90,6 +122,19 @@ class ExperimentResultUpdate(BaseModel):
     evidenceIds: list[str] | None = Field(default=None, max_length=50)
     notes: str | None = Field(default=None, max_length=2000)
     interpretation: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def finite_and_ordered(self):
+        for field in ("baselineValue", "observedValue", "targetValue"):
+            value = getattr(self, field)
+            if value is not None:
+                _ensure_finite(value, field)
+        if self.metrics:
+            _ensure_finite(self.metrics, "metrics")
+        start, end = as_utc(self.measurementStart), as_utc(self.measurementEnd)
+        if start and end and end < start:
+            raise ValueError("Measurement end must be after the start.")
+        return self
 
 
 class MeasurementImport(BaseModel):
