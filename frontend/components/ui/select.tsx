@@ -15,17 +15,33 @@ interface SelectProps {
   "aria-label"?: string;
 }
 
-export function Select({ id, label, hint, error, options, value, onChange, className, disabled, placeholder, "aria-label": ariaLabel }: SelectProps) {
+export function Select({
+  id,
+  label,
+  hint,
+  error,
+  options,
+  value,
+  onChange,
+  className,
+  disabled,
+  placeholder,
+  "aria-label": ariaLabel,
+}: SelectProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      {label ? <label htmlFor={id} className="text-[13px] font-medium text-fg">{label}</label> : null}
+      {label ? (
+        <label htmlFor={id} className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg-muted">
+          {label}
+        </label>
+      ) : null}
       <span className="relative flex items-center">
         <select
           id={id}
           aria-label={ariaLabel}
           className={cn(
-            "w-full appearance-none rounded-md border border-line-strong bg-bg-raised py-2 pl-3 pr-9 text-sm text-fg shadow-[0_1px_0_0_rgb(28_25_20_/_0.02)] transition-colors focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60",
-            error && "border-destructive focus:border-destructive focus-visible:ring-destructive/20",
+            "w-full cursor-pointer appearance-none rounded-[0.4rem] border border-line-strong bg-bg-deep py-2.5 pl-3 pr-9 text-sm text-fg transition-colors hover:border-fg/25 focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",
+            error && "border-destructive focus:border-destructive focus-visible:ring-destructive/25",
             className
           )}
           value={value}
@@ -41,7 +57,11 @@ export function Select({ id, label, hint, error, options, value, onChange, class
         </select>
         <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-fg-subtle" aria-hidden="true" />
       </span>
-      {error ? <p className="text-xs text-destructive">{error}</p> : hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
+      {error ? (
+        <p className="text-xs text-destructive">{error}</p>
+      ) : hint ? (
+        <p className="text-xs leading-relaxed text-fg-subtle">{hint}</p>
+      ) : null}
     </div>
   );
 }

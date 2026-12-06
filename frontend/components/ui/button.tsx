@@ -5,18 +5,36 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | 
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-on-accent hover:bg-accent-hover",
-  secondary: "border border-line-strong bg-bg-raised text-fg hover:border-fg/25 hover:bg-bg-muted",
-  ghost: "text-fg-muted hover:bg-bg-muted hover:text-fg",
-  destructive: "bg-destructive text-on-accent hover:bg-destructive/90",
-  ink: "bg-fg text-bg hover:bg-fg/90",
+  // Hero red block: the one loud action on a screen.
+  primary:
+    "bg-accent-fill text-on-accent hover:bg-accent-fill-hover active:translate-y-px",
+  // Hairline block on the soot canvas.
+  secondary:
+    "border border-line-strong bg-bg-raised text-fg hover:border-fg/40 hover:bg-bg-ink-raised active:translate-y-px",
+  ghost: "text-fg-muted hover:bg-bg-raised hover:text-fg",
+  destructive:
+    "border border-destructive/45 bg-destructive-soft text-destructive hover:border-destructive/70 hover:bg-destructive/15",
+  // Bone block: cream fill carrying the soot label.
+  ink: "bg-fg text-bg hover:bg-cream/90 active:translate-y-px",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 rounded-md px-3 text-xs",
-  md: "h-9 rounded-md px-3.5 text-sm",
-  lg: "h-10 rounded-md px-4 text-sm",
+  sm: "h-9 rounded-[0.4rem] px-3 text-[11px] tracking-[0.1em]",
+  md: "h-10 rounded-[0.5rem] px-4 text-[11.5px] tracking-[0.09em]",
+  lg: "h-12 rounded-[0.6rem] px-6 text-[12.5px] tracking-[0.08em]",
 };
+
+const BASE =
+  "inline-flex cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap font-semibold uppercase transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45";
+
+/** Shared recipe so links can look like buttons without nesting a <button>. */
+export function buttonClasses({
+  variant = "secondary",
+  size = "md",
+  className,
+}: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}) {
+  return cn(BASE, SIZES[size], VARIANTS[variant], className);
+}
 
 export function Button({
   variant = "secondary",
@@ -24,16 +42,5 @@ export function Button({
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        "inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50",
-        SIZES[size],
-        VARIANTS[variant],
-        className
-      )}
-      {...props}
-    />
-  );
+  return <button type="button" className={buttonClasses({ variant, size, className })} {...props} />;
 }

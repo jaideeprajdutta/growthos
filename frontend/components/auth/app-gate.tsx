@@ -37,10 +37,10 @@ export function AppGate({ children }: { children: ReactNode }) {
 
 function AuthScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg px-6">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-        <p className="text-sm text-fg-muted">Loading GrowthOS…</p>
+    <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+        <p className="meta">Loading GrowthOS…</p>
       </div>
     </div>
   );
@@ -63,14 +63,18 @@ function BackendUnavailableScreen() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg px-6">
-      <div role="alert" className="w-full max-w-md rounded-xl border border-line bg-bg p-8 text-center shadow-sm">
-        <h1 className="text-lg font-semibold text-fg">Backend unavailable</h1>
-        <p className="mt-2 text-sm text-fg-muted">
-          Couldn&apos;t load the workspace. The service did not respond, so no company data is shown. Your saved data is unchanged.
+    <div className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
+      <div role="alert" className="w-full max-w-lg rounded-t-[1.75rem] border border-line-strong bg-bg-raised p-8 text-center">
+        <p className="eyebrow text-accent-text">Service unavailable</p>
+        <h1 className="mt-3 font-display display-md text-fg">Backend unavailable</h1>
+        <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">
+          Couldn&apos;t load the workspace. The service did not respond, so no company data is shown. Your saved data is
+          unchanged.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Button variant="primary" onClick={() => window.location.reload()}>Retry</Button>
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            Retry
+          </Button>
           <Button variant="secondary" disabled={signingOut} onClick={() => void signOut()}>
             {signingOut ? "Signing out…" : "Sign out"}
           </Button>

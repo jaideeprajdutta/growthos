@@ -1,14 +1,15 @@
 import { cn } from "@/lib/utils";
 import type { HTMLAttributes } from "react";
 
-export type BadgeColor = "default" | "blue" | "green" | "amber" | "red";
+export type BadgeColor = "default" | "blue" | "green" | "amber" | "red" | "cream";
 
 const COLORS: Record<BadgeColor, string> = {
-  default: "border-line bg-bg-muted text-fg-muted",
-  blue: "border-accent/25 bg-accent-soft text-accent",
-  green: "border-success/25 bg-success-soft text-success",
-  amber: "border-warning/25 bg-warning-soft text-warning",
-  red: "border-destructive/25 bg-destructive-soft text-destructive",
+  default: "border-line-strong bg-bg-muted text-fg-muted",
+  blue: "border-accent/40 bg-accent-soft text-accent-text",
+  green: "border-success/30 bg-success-soft text-success",
+  amber: "border-warning/30 bg-warning-soft text-warning",
+  red: "border-destructive/30 bg-destructive-soft text-destructive",
+  cream: "border-transparent bg-fg text-bg",
 };
 
 export function Badge({
@@ -19,7 +20,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium leading-4 tracking-[0.01em]",
+        "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-4 tracking-[0.09em]",
         COLORS[color],
         className
       )}

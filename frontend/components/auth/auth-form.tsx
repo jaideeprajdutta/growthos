@@ -7,6 +7,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MarkerUnderline } from "@/components/ui/marker";
 import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 
@@ -36,6 +37,21 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     <Suspense fallback={<AuthFormFallback />}>
       <AuthFormFields mode={mode} />
     </Suspense>
+  );
+}
+
+function BrandLockup({ className }: { className?: string }) {
+  return (
+    <Link href="/" className={className} aria-label="GrowthOS home">
+      <span className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 items-center justify-center bg-logo-red font-display text-[1.1rem] leading-none text-cream">
+          G
+        </span>
+        <span className="font-display text-[1.35rem] leading-none text-fg">
+          Growth<span className="text-accent-text">OS</span>
+        </span>
+      </span>
+    </Link>
   );
 }
 
@@ -84,65 +100,72 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
   }
 
   return (
-    <div className="grid min-h-screen bg-bg lg:grid-cols-[1.02fr_1fr]">
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-bg-ink px-10 py-10 text-fg-on-ink lg:flex xl:px-14">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full border border-line-ink opacity-60" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-32 -left-20 h-80 w-80 rounded-full border border-line-ink opacity-40" aria-hidden="true" />
+    <div className="grid min-h-dvh bg-bg lg:grid-cols-[1.06fr_0.94fr]">
+      {/* Editorial statement panel — hidden on small screens so the form leads. */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-bg-deep px-10 py-10 lg:flex xl:px-14">
+        <div className="pointer-events-none absolute inset-0 hairline-grid opacity-60" aria-hidden="true" />
+        <div
+          className="pointer-events-none absolute -bottom-40 -left-32 h-[28rem] w-[28rem] rounded-full bg-[radial-gradient(circle,rgba(245,28,32,0.22),transparent_68%)]"
+          aria-hidden="true"
+        />
 
-        <Link href="/" className="relative flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[6px] bg-accent font-display text-lg leading-none text-on-accent">
-            G
-          </span>
-          <span className="font-display text-xl tracking-tight text-fg-on-ink">GrowthOS</span>
-        </Link>
+        <div className="relative">
+          <BrandLockup />
+        </div>
 
-        <div className="relative max-w-md">
-          <p className="eyebrow text-accent">Growth operating system</p>
-          <h2 className="mt-4 font-display text-[2.6rem] leading-[1.08] text-fg-on-ink xl:text-[3rem]">
-            One connected loop from evidence to outcome.
+        <div className="relative max-w-2xl py-10">
+          <p className="eyebrow text-accent-text">Growth operating system</p>
+          <h2 className="mt-5 font-display display-xl text-fg">
+            Evidence in.
+            <br />
+            <span className="relative inline-block text-accent glow-red">
+              Growth
+              <MarkerUnderline className="absolute -bottom-1 left-0 h-4 w-full" color="var(--cream)" />
+            </span>{" "}
+            out.
           </h2>
-          <p className="mt-4 text-sm leading-relaxed text-fg-on-ink-muted">
-            Research, diagnosis, opportunities, experiments and execution in a single private workspace — every
-            recommendation traceable to recorded evidence.
+          <p className="mt-7 max-w-md text-sm leading-relaxed text-fg-muted">
+            Research, diagnosis, opportunities, experiments and execution in one private workspace. Every
+            recommendation traces back to recorded evidence.
           </p>
-          <ol className="mt-8 space-y-0">
+
+          <ol className="mt-10 grid grid-cols-2 gap-x-8">
             {WORKFLOW.map((step, index) => (
-              <li key={step} className="flex items-center gap-3 border-t border-line-ink py-2.5 first:border-t-0">
-                <span className="font-mono text-[10px] text-fg-on-ink-muted tabular-nums">
+              <li
+                key={step}
+                className="flex items-baseline gap-3 border-t border-line py-2.5 first:border-t-0 [&:nth-child(2)]:border-t-0"
+              >
+                <span className="text-[10px] font-semibold tracking-[0.12em] text-fg-subtle">
                   {String(index + 1).padStart(2, "0")}
                 </span>
-                <span className="text-sm text-fg-on-ink">{step}</span>
-                <ArrowRight className="ml-auto h-3.5 w-3.5 text-line-ink" aria-hidden="true" />
+                <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-fg">{step}</span>
               </li>
             ))}
           </ol>
         </div>
 
-        <p className="relative max-w-sm text-[11px] leading-relaxed text-fg-on-ink-muted">
-          Private workspace · first-party analytics · no demo metrics or invented results.
+        <p className="relative max-w-sm text-[10px] font-semibold uppercase leading-relaxed tracking-[0.14em] text-fg-subtle">
+          Private workspace · first-party analytics · no demo metrics or invented results
         </p>
       </aside>
 
-      <div className="flex min-h-screen items-center justify-center px-4 py-12 sm:px-6">
-        <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[6px] bg-accent font-display text-lg leading-none text-on-accent">
-              G
-            </span>
-            <span className="font-display text-xl tracking-tight text-fg">GrowthOS</span>
-          </div>
+      <div className="flex min-h-dvh flex-col px-4 py-8 sm:px-8 sm:py-10 lg:px-12">
+        <div className="lg:hidden">
+          <BrandLockup />
+        </div>
 
-          <p className="eyebrow">{isRegister ? "Create workspace" : "Welcome back"}</p>
-          <h1 className="mt-2 font-display text-[2rem] leading-tight text-fg">
+        <div className="m-auto w-full max-w-[27rem] py-10">
+          <p className="eyebrow text-accent-text">{isRegister ? "Create workspace" : "Welcome back"}</p>
+          <h1 className="mt-3 font-display display-md text-fg">
             {isRegister ? "Create your account" : "Sign in"}
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">
             {isRegister
               ? "Create a private workspace for your growth data."
               : "Sign in to continue the growth loop for your workspace."}
           </p>
 
-          <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
+          <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
             {isRegister ? (
               <Input
                 label="Display name"
@@ -196,36 +219,43 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
               aria-label={showPassword ? "Hide passwords" : "Show passwords"}
               aria-pressed={showPassword}
               onClick={() => setShowPassword((visible) => !visible)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35"
+              className="inline-flex min-h-9 items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               {showPassword ? "Hide passwords" : "Show passwords"}
             </button>
 
             {error ? (
-              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">
+              <p role="alert" className="border border-destructive/40 bg-destructive-soft px-3 py-2.5 text-[13px] text-destructive">
                 {error}
               </p>
             ) : null}
 
-            <Button type="submit" variant="primary" className="w-full" disabled={submitting}>
+            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={submitting}>
               {submitting ? "Please wait…" : isRegister ? "Create account" : "Sign in"}
+              {submitting ? null : <ArrowRight className="h-4 w-4" aria-hidden="true" />}
             </Button>
           </form>
 
-          <div className="mt-6 border-t border-line pt-5">
-            <p className="text-center text-sm text-fg-muted">
+          <div className="mt-7 border-t border-line pt-5">
+            <p className="text-[13px] text-fg-muted">
               {isRegister ? (
                 <>
                   Already have an account?{" "}
-                  <Link href={`/login${nextQuery}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent">
+                  <Link
+                    href={`/login${nextQuery}`}
+                    className="font-semibold text-fg underline decoration-accent decoration-2 underline-offset-4 transition-colors hover:text-accent-text"
+                  >
                     Sign in
                   </Link>
                 </>
               ) : (
                 <>
                   New to GrowthOS?{" "}
-                  <Link href={`/register${nextQuery}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent">
+                  <Link
+                    href={`/register${nextQuery}`}
+                    className="font-semibold text-fg underline decoration-accent decoration-2 underline-offset-4 transition-colors hover:text-accent-text"
+                  >
                     Create an account
                   </Link>
                 </>
@@ -233,7 +263,7 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
             </p>
           </div>
 
-          <p className="mt-6 text-center text-[11px] leading-relaxed text-fg-subtle">
+          <p className="mt-6 text-[10px] font-semibold uppercase leading-relaxed tracking-[0.13em] text-fg-subtle">
             Your workspace and data stay private to your account.
           </p>
         </div>
@@ -244,10 +274,10 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
 
 function AuthFormFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg px-6">
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-7 w-7 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-        <p className="text-sm text-fg-muted">Loading sign-in…</p>
+    <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
+      <div className="flex flex-col items-center gap-4">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+        <p className="meta">Loading sign-in…</p>
       </div>
     </div>
   );

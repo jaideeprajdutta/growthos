@@ -38,7 +38,7 @@ function addToast(item: Omit<ToastItem, "id">) {
   const full: ToastItem = { ...item, id };
   toasts = [full, ...toasts];
   emit();
-  window.setTimeout(() => dismissToast(id), 4500);
+  window.setTimeout(() => dismissToast(id), 5000);
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -63,7 +63,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ add, dismiss }}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed right-3 top-3 z-50 flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 sm:right-4 sm:top-4">
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-3 top-3 z-[60] flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:top-4 sm:w-full sm:max-w-sm"
+      >
         {list.map((item) => (
           <ToastView key={item.id} item={item} onClose={() => dismiss(item.id)} />
         ))}
@@ -94,29 +97,31 @@ const KIND_CLASSES: Record<ToastKind, string> = {
 
 function ToastView({ item, onClose }: { item: ToastItem; onClose: () => void }) {
   useEffect(() => {
-    const timer = window.setTimeout(onClose, 4500);
+    const timer = window.setTimeout(onClose, 5000);
     return () => window.clearTimeout(timer);
   }, [onClose]);
 
   return (
     <div
       className={cn(
-        "pointer-events-auto w-full rounded-md border border-line border-l-2 bg-bg-raised px-4 py-3 shadow-lg",
+        "pointer-events-auto w-full border border-line border-l-2 bg-bg-raised px-4 py-3",
         KIND_CLASSES[item.kind]
       )}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          {item.title ? <p className="text-sm font-semibold text-fg">{item.title}</p> : null}
-          <p className="text-sm leading-relaxed text-fg-muted">{item.message}</p>
+          {item.title ? (
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg">{item.title}</p>
+          ) : null}
+          <p className="mt-0.5 text-[13px] leading-relaxed text-fg-muted">{item.message}</p>
         </div>
         <button
           type="button"
           aria-label="Dismiss"
           onClick={onClose}
-          className="shrink-0 rounded-sm p-1 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+          className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

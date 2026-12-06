@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { growthosApi } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,7 @@ function MetricLine({ label, value, suffix }: { label: string; value: number | s
 }
 
 export default function AnalyticsPage() {
+  const isWide = useMediaQuery("(min-width: 1024px)");
   const { company, loading, error } = useActiveCompany();
   const companyId = company?.id ?? "";
   const stats = useApi<CompanyStats>(companyId ? () => growthosApi.getCompanyStats(companyId) : null, `analytics-stats-${companyId}`);
@@ -198,16 +200,18 @@ export default function AnalyticsPage() {
                 />
               </div>
             ) : (
-              <div className="thin-scroll overflow-x-auto">
+              <>
+              {isWide ? (
+              <div className="scroll-x">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Experiment</TableHead>
-                      <TableHead>Opportunity</TableHead>
+                      <TableHead className="hidden lg:table-cell">Opportunity</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Tasks</TableHead>
                       <TableHead>Latest measurement</TableHead>
-                      <TableHead>Learning</TableHead>
+                      <TableHead className="hidden lg:table-cell">Learning</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -216,7 +220,7 @@ export default function AnalyticsPage() {
                         <TableCell className="max-w-[14rem]">
                           <Link href={`/experiments/${summary.id}`} className="font-medium text-fg transition-colors hover:text-accent">{summary.name}</Link>
                         </TableCell>
-                        <TableCell className="max-w-[12rem] truncate text-fg-muted">{summary.opportunityTitle ?? "—"}</TableCell>
+                        <TableCell className="hidden max-w-[12rem] truncate text-fg-muted lg:table-cell">{summary.opportunityTitle ?? "—"}</TableCell>
                         <TableCell><StatusBadge status={summary.status} /></TableCell>
                         <TableCell className="whitespace-nowrap text-sm text-fg">
                           {summary.tasksCompleted} / {summary.tasksTotal}
@@ -232,12 +236,61 @@ export default function AnalyticsPage() {
                             </div>
                           ) : <span className="text-fg-muted">—</span>}
                         </TableCell>
-                        <TableCell>{summary.learningOutcome ? <StatusBadge status={summary.learningOutcome} /> : <span className="text-fg-muted">—</span>}</TableCell>
+                        <TableCell className="hidden lg:table-cell">{summary.learningOutcome ? <StatusBadge status={summary.learningOutcome} /> : <span className="text-fg-muted">—</span>}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </div>
+              ) : (
+              <div className="space-y-3 p-4">
+                {data.experimentSummaries.map((summary) => (
+                  <article key={summary.id} className="rounded-[var(--radius-card)] border border-line bg-bg-muted/30 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <Link href={`/experiments/${summary.id}`} className="text-[14px] font-semibold leading-snug text-fg">
+                        {summary.name}
+                      </Link>
+                      <StatusBadge status={summary.status} className="shrink-0" />
+                    </div>
+                    {summary.opportunityTitle ? (
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">{summary.opportunityTitle}</p>
+                    ) : null}
+                    <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
+                      <div>
+                        <dt className="eyebrow">Tasks</dt>
+                        <dd className="mt-1 text-[13px] text-fg">
+                          {summary.tasksCompleted} / {summary.tasksTotal}
+                          {summary.tasksAwaitingApproval > 0 ? (
+                            <Badge color="amber" className="ml-2">{summary.tasksAwaitingApproval} awaiting</Badge>
+                          ) : null}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="eyebrow">Learning</dt>
+                        <dd className="mt-1">
+                          {summary.learningOutcome ? <StatusBadge status={summary.learningOutcome} /> : <span className="text-[12px] text-fg-muted">—</span>}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 border-t border-line pt-3">
+                      <p className="eyebrow">Latest measurement</p>
+                      {summary.latestMeasurement ? (
+                        <p className="mt-1 text-[12px] text-fg-muted">
+                          <span className="text-[13px] text-fg">
+                            {formatNumber(summary.latestMeasurement.baselineValue)} → {formatNumber(summary.latestMeasurement.observedValue)}
+                          </span>
+                          <br />
+                          {humanLabel(summary.latestMeasurement.dataSource)} · {formatPercent(summary.latestMeasurement.targetAttainmentPct)} attainment
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[12px] text-fg-muted">No measurement recorded.</p>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+              )}
+              </>
             )}
           </CardContent>
         </Card>

@@ -193,8 +193,8 @@ function CompanyCard({
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border font-display text-lg leading-none ${
-              isSelected ? "border-accent/30 bg-bg-raised text-accent" : "border-line bg-bg-muted text-fg-muted"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center font-display text-xl leading-none ${
+              isSelected ? "bg-logo-red text-cream" : "bg-bg-muted text-fg-muted"
             }`}
             aria-hidden="true"
           >

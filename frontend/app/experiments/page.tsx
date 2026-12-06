@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { growthosApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -36,6 +37,7 @@ export default function ExperimentsPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const toast = useToast();
+  const isWide = useMediaQuery("(min-width: 1024px)");
 
   const opportunityTitles = new Map((opportunities.data ?? []).map((item) => [item.id, item.title]));
   const experimentList = experiments ?? [];
@@ -108,17 +110,19 @@ export default function ExperimentsPage() {
           action={<Button variant="primary" onClick={openCreate}><Plus className="h-4 w-4" aria-hidden="true" /> Add experiment</Button>}
         />
       ) : (
+        <>
+        {isWide ? (
         <Card className="overflow-hidden">
-          <div className="thin-scroll overflow-x-auto">
+          <div className="scroll-x">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Experiment</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Opportunity</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Success metric</TableHead>
-                  <TableHead>Period</TableHead>
+                  <TableHead className="hidden xl:table-cell">Owner</TableHead>
+                  <TableHead className="hidden lg:table-cell">Success metric</TableHead>
+                  <TableHead className="hidden xl:table-cell">Period</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -139,9 +143,9 @@ export default function ExperimentsPage() {
                     <TableCell className="max-w-[12rem] truncate text-fg-muted">
                       {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) ?? "Linked opportunity" : "—"}
                     </TableCell>
-                    <TableCell className="text-fg-muted">{experiment.owner || "—"}</TableCell>
-                    <TableCell className="max-w-xs truncate text-fg-muted">{experiment.successMetric || "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                    <TableCell className="hidden text-fg-muted xl:table-cell">{experiment.owner || "—"}</TableCell>
+                    <TableCell className="hidden max-w-xs truncate text-fg-muted lg:table-cell">{experiment.successMetric || "—"}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-[11px] text-fg-subtle xl:table-cell">
                       {formatDate(experiment.startDate)} → {formatDate(experiment.endDate)}
                     </TableCell>
                     <TableCell>
@@ -177,6 +181,74 @@ export default function ExperimentsPage() {
             </Table>
           </div>
         </Card>
+        ) : (
+        <div className="space-y-3">
+          {experimentList.map((experiment) => (
+            <article
+              key={experiment.id}
+              className="rounded-[var(--radius-card)] border border-line bg-bg-raised p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <Link
+                  href={`/experiments/${experiment.id}`}
+                  className="text-[14px] font-semibold leading-snug text-fg"
+                >
+                  {experiment.name}
+                </Link>
+                <StatusBadge status={experiment.status} className="shrink-0" />
+              </div>
+              <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed text-fg-muted">{experiment.hypothesis}</p>
+              <dl className="mt-3 space-y-1.5 border-t border-line pt-3 text-[11px] text-fg-subtle">
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0">Opportunity</dt>
+                  <dd className="min-w-0 truncate text-right text-fg-muted">
+                    {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) ?? "Linked" : "—"}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0">Success metric</dt>
+                  <dd className="min-w-0 truncate text-right text-fg-muted">{experiment.successMetric || "—"}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0">Owner</dt>
+                  <dd className="text-right text-fg-muted">{experiment.owner || "—"}</dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                <span className="text-[10px] uppercase tracking-[0.1em] text-fg-subtle">
+                  {formatDate(experiment.startDate)} → {formatDate(experiment.endDate)}
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <Link
+                    href={`/experiments/${experiment.id}`}
+                    aria-label={`Open ${experiment.name}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                  >
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${experiment.name}`}
+                    onClick={() => { setEditing(experiment); setDialogOpen(true); }}
+                    className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${experiment.name}`}
+                    onClick={() => setConfirmDeleteId(experiment.id)}
+                    className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+        )}
+        </>
       )}
 
       <ExperimentFormDialog

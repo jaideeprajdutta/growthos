@@ -206,9 +206,13 @@ export default function BusinessIntelligencePage() {
             </ProfileSection>
           </Card>
 
-          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-strong bg-bg-raised/95 px-4 py-3 shadow-lg backdrop-blur">
-            <p className="text-xs text-fg-muted">Changes apply to research, diagnosis and opportunities for this company.</p>
-            <Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
+          <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
+              Changes apply to research, diagnosis and opportunities for this company.
+            </p>
+            <Button type="submit" variant="primary" disabled={saving} className="shrink-0">
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
           </div>
         </form>
       )}

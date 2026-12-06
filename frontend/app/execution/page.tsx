@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { growthosApi } from "@/lib/api";
 import { EXECUTION_ACTION_STATUSES, executionActionSchema } from "@/lib/validation";
 import { Badge } from "@/components/ui/badge";
@@ -113,6 +114,7 @@ function TaskCard({
 
 export default function ExecutionPage() {
   const toast = useToast();
+  const isWide = useMediaQuery("(min-width: 1024px)");
   const { company: activeCompany, loading: loadingCompany, error: companyError } = useActiveCompany();
   const companyId = activeCompany?.id ?? "";
   const [refreshKey, setRefreshKey] = useState(0);
@@ -396,14 +398,16 @@ export default function ExecutionPage() {
                   />
                 </div>
               ) : (
-                <div className="thin-scroll overflow-x-auto">
+                <>
+                {isWide ? (
+                <div className="scroll-x">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Action</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Recorded</TableHead>
-                        <TableHead>Executed</TableHead>
+                        <TableHead className="hidden lg:table-cell">Recorded</TableHead>
+                        <TableHead className="hidden lg:table-cell">Executed</TableHead>
                         <TableHead className="text-right">Manage</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -416,10 +420,10 @@ export default function ExecutionPage() {
                             {action.lastError ? <p className="mt-1 text-xs text-destructive">{action.lastError}</p> : null}
                           </TableCell>
                           <TableCell><StatusBadge status={action.status} /></TableCell>
-                          <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                          <TableCell className="hidden whitespace-nowrap text-[11px] text-fg-subtle lg:table-cell">
                             {formatTimestamp(action.createdAt)}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                          <TableCell className="hidden whitespace-nowrap text-[11px] text-fg-subtle lg:table-cell">
                             {action.executedAt ? formatTimestamp(action.executedAt) : "—"}
                           </TableCell>
                           <TableCell>
@@ -447,6 +451,44 @@ export default function ExecutionPage() {
                     </TableBody>
                   </Table>
                 </div>
+                ) : (
+                <div className="space-y-3 p-4">
+                  {visibleActions.map((action) => (
+                    <article key={action.id} className="rounded-[var(--radius-card)] border border-line bg-bg-muted/30 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-[13px] font-semibold leading-snug text-fg">{action.title}</p>
+                        <StatusBadge status={action.status} className="shrink-0" />
+                      </div>
+                      {action.description ? (
+                        <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-fg-muted">{action.description}</p>
+                      ) : null}
+                      {action.lastError ? <p className="mt-1.5 text-[12px] text-destructive">{action.lastError}</p> : null}
+                      <p className="mt-2 text-[10px] uppercase tracking-[0.1em] text-fg-subtle">
+                        Recorded {formatTimestamp(action.createdAt)}
+                      </p>
+                      <div className="mt-2 flex justify-end gap-0.5 border-t border-line pt-2">
+                        <button
+                          type="button"
+                          aria-label={`Edit ${action.title}`}
+                          onClick={() => editAction(action)}
+                          className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${action.title}`}
+                          onClick={() => setConfirmDeleteId(action.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                )}
+                </>
               )}
             </Card>
           </section>

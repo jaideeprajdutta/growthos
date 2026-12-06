@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Eye, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { ApiError, growthosApi } from "@/lib/api";
 import { opportunitySchema } from "@/lib/validation";
 import { useForm } from "react-hook-form";
@@ -83,6 +84,7 @@ export default function OpportunitiesPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const toast = useToast();
+  const isWide = useMediaQuery("(min-width: 1024px)");
 
   const [detail, setDetail] = useState<OpportunityDetail | null>(null);
   const [statusDraft, setStatusDraft] = useState<OpportunityStatus>("proposed");
@@ -211,6 +213,23 @@ export default function OpportunitiesPage() {
     form.reset(DEFAULT_DIALOG_VALUES);
   };
 
+  const openEdit = (opportunity: Opportunity) => {
+    setEditing(opportunity);
+    setDialogOpen(true);
+    form.reset({
+      title: opportunity.title,
+      description: opportunity.description,
+      supportingEvidence: opportunity.supportingEvidence,
+      expectedImpact: opportunity.expectedImpact,
+      confidence: opportunity.confidence,
+      effort: opportunity.effort,
+      risk: opportunity.risk,
+      priorityScore: opportunity.priorityScore,
+      status: opportunity.status,
+      recommendedNextAction: opportunity.recommendedNextAction,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -287,25 +306,27 @@ export default function OpportunitiesPage() {
           {sorted.length === 0 ? (
             <EmptyState title="No opportunities match your filters" description="Try a different search or clear the status filter." />
           ) : (
+            <>
+            {isWide ? (
             <Card className="overflow-hidden">
-              <div className="thin-scroll overflow-x-auto">
+              <div className="scroll-x">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Title</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Confidence</TableHead>
-                      <TableHead className="text-right">Effort</TableHead>
+                      <TableHead className="hidden text-right 2xl:table-cell">Effort</TableHead>
                       <TableHead className="text-right">Priority</TableHead>
-                      <TableHead>Learning</TableHead>
-                      <TableHead>Recommended action</TableHead>
+                      <TableHead className="hidden xl:table-cell">Learning</TableHead>
+                      <TableHead className="hidden 2xl:table-cell">Recommended action</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {sorted.map((opportunity) => (
                       <TableRow key={opportunity.id}>
-                        <TableCell className="max-w-sm">
+                        <TableCell className="max-w-[13rem] xl:max-w-[16rem]">
                           <button
                             type="button"
                             onClick={() => void openDetail(opportunity.id)}
@@ -316,16 +337,16 @@ export default function OpportunitiesPage() {
                         </TableCell>
                         <TableCell><StatusBadge status={opportunity.status} /></TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums text-fg">{opportunity.confidence}%</TableCell>
-                        <TableCell className="text-right font-mono text-xs tabular-nums text-fg">{opportunity.effort}</TableCell>
+                        <TableCell className="hidden text-right font-mono text-xs tabular-nums text-fg 2xl:table-cell">{opportunity.effort}</TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums text-fg">{opportunity.priorityScore ?? "—"}</TableCell>
-                        <TableCell>{opportunity.lastLearningOutcome ? <StatusBadge status={opportunity.lastLearningOutcome} /> : <span className="text-fg-subtle">—</span>}</TableCell>
-                        <TableCell className="max-w-sm truncate text-fg-muted">{opportunity.recommendedNextAction || "—"}</TableCell>
+                        <TableCell className="hidden xl:table-cell">{opportunity.lastLearningOutcome ? <StatusBadge status={opportunity.lastLearningOutcome} /> : <span className="text-fg-subtle">—</span>}</TableCell>
+                        <TableCell className="hidden max-w-[14rem] truncate text-fg-muted 2xl:table-cell">{opportunity.recommendedNextAction || "—"}</TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-0.5">
                             <button type="button" aria-label={`View ${opportunity.title}`} onClick={() => void openDetail(opportunity.id)} className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg">
                               <Eye className="h-4 w-4" aria-hidden="true" />
                             </button>
-                            <button type="button" aria-label={`Edit ${opportunity.title}`} onClick={() => { setEditing(opportunity); setDialogOpen(true); form.reset({ title: opportunity.title, description: opportunity.description, supportingEvidence: opportunity.supportingEvidence, expectedImpact: opportunity.expectedImpact, confidence: opportunity.confidence, effort: opportunity.effort, risk: opportunity.risk, priorityScore: opportunity.priorityScore, status: opportunity.status, recommendedNextAction: opportunity.recommendedNextAction }); }} className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg">
+                            <button type="button" aria-label={`Edit ${opportunity.title}`} onClick={() => openEdit(opportunity)} className="flex h-8 w-8 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg">
                               <Pencil className="h-4 w-4" aria-hidden="true" />
                             </button>
                             <button type="button" aria-label={`Delete ${opportunity.title}`} onClick={() => setConfirmDeleteId(opportunity.id)} className="rounded-md p-1.5 text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive">
@@ -339,6 +360,89 @@ export default function OpportunitiesPage() {
                 </Table>
               </div>
             </Card>
+            ) : (
+            <div className="space-y-3">
+              {sorted.map((opportunity) => (
+                <article
+                  key={opportunity.id}
+                  className="rounded-[var(--radius-card)] border border-line bg-bg-raised p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(opportunity.id)}
+                      className="text-left text-[14px] font-semibold leading-snug text-fg"
+                    >
+                      {opportunity.title}
+                    </button>
+                    <StatusBadge status={opportunity.status} className="shrink-0" />
+                  </div>
+                  {opportunity.description ? (
+                    <p className="mt-2 line-clamp-2 text-[12px] leading-relaxed text-fg-muted">
+                      {opportunity.description}
+                    </p>
+                  ) : null}
+                  <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3">
+                    <div>
+                      <dt className="eyebrow">Confidence</dt>
+                      <dd className="mt-1 font-display text-[1.5rem] leading-none text-fg data">
+                        {opportunity.confidence}%
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="eyebrow">Effort</dt>
+                      <dd className="mt-1 font-display text-[1.5rem] leading-none text-fg data">{opportunity.effort}</dd>
+                    </div>
+                    <div>
+                      <dt className="eyebrow">Priority</dt>
+                      <dd className="mt-1 font-display text-[1.5rem] leading-none text-fg data">
+                        {opportunity.priorityScore ?? "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                  {opportunity.recommendedNextAction ? (
+                    <p className="mt-3 text-[11px] leading-relaxed text-fg-subtle">
+                      Next: {opportunity.recommendedNextAction}
+                    </p>
+                  ) : null}
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                    {opportunity.lastLearningOutcome ? (
+                      <StatusBadge status={opportunity.lastLearningOutcome} />
+                    ) : (
+                      <span className="meta">No learning yet</span>
+                    )}
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-label={`View ${opportunity.title}`}
+                        onClick={() => void openDetail(opportunity.id)}
+                        className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                      >
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${opportunity.title}`}
+                        onClick={() => openEdit(opportunity)}
+                        className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${opportunity.title}`}
+                        onClick={() => setConfirmDeleteId(opportunity.id)}
+                        className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+            )}
+            </>
           )}
         </>
       )}

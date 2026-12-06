@@ -20,6 +20,7 @@ import { integrationSchema, INTEGRATION_PROVIDERS, INTEGRATION_STATUSES } from "
 import { formatTimestamp } from "@/lib/utils";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { growthosApi } from "@/lib/api";
 import type { Integration } from "@/types";
 import type { z } from "zod";
@@ -32,7 +33,7 @@ const KNOWN_INTEGRATIONS = [
   { provider: "stripe", label: "Stripe" },
   { provider: "meta_ads", label: "Meta Ads" },
   { provider: "google_ads", label: "Google Ads" },
-  { provider: "crm", label: "CRM (Salesforce, HubSpot, …)" },
+  { provider: "crm", label: "CRM (Salesforce, HubSpot)" },
   { provider: "other", label: "Other" },
 ];
 
@@ -66,6 +67,7 @@ export default function IntegrationsPage() {
   const [deleting, setDeleting] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const toast = useToast();
+  const isWide = useMediaQuery("(min-width: 1024px)");
   const refresh = () => setRefreshKey((key) => key + 1);
 
   const form = useForm<IntegrationFormValues>({
@@ -185,8 +187,8 @@ export default function IntegrationsPage() {
                     key={integration.provider}
                     className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 last:border-0 sm:[&:nth-last-child(-n+2)]:border-b-0 lg:[&:nth-last-child(-n+3)]:border-b-0"
                   >
-                    <span className="min-w-0 truncate text-[13px] text-fg">{integration.label}</span>
-                    <Badge>Not connected</Badge>
+                    <span className="min-w-0 text-[13px] leading-snug text-fg">{integration.label}</span>
+                    <Badge className="shrink-0 whitespace-nowrap">Not connected</Badge>
                   </li>
                 ))}
               </ul>
@@ -211,13 +213,15 @@ export default function IntegrationsPage() {
                   />
                 </div>
               ) : (
-                <div className="thin-scroll overflow-x-auto">
+                <>
+                {isWide ? (
+                <div className="scroll-x">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Provider</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Connected at</TableHead>
+                        <TableHead className="hidden lg:table-cell">Recorded at</TableHead>
                         <TableHead className="text-right">Manage</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -228,7 +232,7 @@ export default function IntegrationsPage() {
                           <TableRow key={integration.id}>
                             <TableCell className="font-medium text-fg">{label}</TableCell>
                             <TableCell><StatusBadge status={integration.status} /></TableCell>
-                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-fg-subtle">
+                            <TableCell className="hidden whitespace-nowrap text-[11px] text-fg-subtle lg:table-cell">
                               {integration.connectedAt ? formatTimestamp(integration.connectedAt) : "—"}
                             </TableCell>
                             <TableCell>
@@ -257,6 +261,43 @@ export default function IntegrationsPage() {
                     </TableBody>
                   </Table>
                 </div>
+                ) : (
+                <div className="space-y-3 p-4">
+                  {catalog.map((integration) => {
+                    const label = PROVIDER_LABELS[integration.provider] ?? integration.provider;
+                    return (
+                      <article key={integration.id} className="rounded-[var(--radius-card)] border border-line bg-bg-muted/30 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="text-[13px] font-semibold text-fg">{label}</p>
+                          <StatusBadge status={integration.status} className="shrink-0" />
+                        </div>
+                        <p className="mt-2 text-[10px] uppercase tracking-[0.1em] text-fg-subtle">
+                          {integration.connectedAt ? `Recorded ${formatTimestamp(integration.connectedAt)}` : "No timestamp recorded"}
+                        </p>
+                        <div className="mt-2 flex justify-end gap-0.5 border-t border-line pt-2">
+                          <button
+                            type="button"
+                            aria-label={`Edit ${label}`}
+                            onClick={() => openEdit(integration)}
+                            className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-muted hover:text-fg"
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${label}`}
+                            onClick={() => setConfirmDeleteId(integration.id)}
+                            className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-destructive-soft hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                )}
+                </>
               )}
             </Card>
           </section>

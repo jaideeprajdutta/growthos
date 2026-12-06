@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -22,11 +22,11 @@ import {
   ShieldCheck,
   Stethoscope,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { FeedbackDialog } from "@/components/feedback/feedback-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, growthosApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -80,45 +80,112 @@ function initials(value: string): string {
   return (parts[0][0] + (parts[1]?.[0] ?? "")).toUpperCase();
 }
 
+function BrandMark({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-logo-red font-display text-[1.1rem] leading-none text-cream">
+        G
+      </span>
+      {!compact ? (
+        <span className="truncate font-display text-[1.35rem] leading-none tracking-[0.01em] text-fg">
+          Growth<span className="text-accent-text">OS</span>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function CompanySelect({
   companies,
   value,
   busy,
   onChange,
-  tone = "paper",
   className,
 }: {
   companies: Company[] | null;
   value: string;
   busy: boolean;
   onChange: (id: string) => void;
-  tone?: "paper" | "ink";
   className?: string;
 }) {
   return (
-    <select
-      aria-label="Select company"
-      aria-busy={busy}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      disabled={busy}
-      className={cn(
-        "w-full cursor-pointer truncate rounded-md border px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-60",
-        tone === "ink"
-          ? "border-line-ink bg-bg-ink text-fg-on-ink"
-          : "border-line-strong bg-bg-raised text-fg",
-        className
-      )}
-    >
-      <option value="">
-        {companies === null ? "Loading…" : companies.length === 0 ? "No companies" : "Select a company"}
-      </option>
-      {companies?.map((company) => (
-        <option key={company.id} value={company.id}>
-          {company.name}
+    <span className="relative flex items-center">
+      <select
+        aria-label="Select company"
+        aria-busy={busy}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={busy}
+        className={cn(
+          "w-full cursor-pointer appearance-none truncate rounded-[0.35rem] border border-line-strong bg-bg-deep py-2 pl-2.5 pr-8 text-[12px] font-medium text-fg transition-colors hover:border-fg/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50",
+          className
+        )}
+      >
+        <option value="">
+          {companies === null ? "Loading…" : companies.length === 0 ? "No companies" : "Select a company"}
         </option>
+        {companies?.map((company) => (
+          <option key={company.id} value={company.id}>
+            {company.name}
+          </option>
+        ))}
+      </select>
+      <ChevronRight
+        className="pointer-events-none absolute right-2 h-3.5 w-3.5 rotate-90 text-fg-subtle"
+        aria-hidden="true"
+      />
+    </span>
+  );
+}
+
+function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boolean }) {
+  const pathname = usePathname();
+  const groups = [
+    { label: "Workspace", items: WORKSPACE_NAV },
+    { label: "Growth loop", items: GROWTH_NAV },
+    { label: "Configure", items: isAdmin ? [...CONFIG_NAV, ADMIN_NAV_ITEM] : CONFIG_NAV },
+  ];
+
+  return (
+    <nav className={cn("flex flex-col", collapsed ? "gap-4 px-2" : "gap-6 px-3")}>
+      {groups.map((group) => (
+        <div key={group.label}>
+          {!collapsed ? (
+                          <p className="mb-2 px-2.5 text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">
+              {group.label}
+            </p>
+          ) : (
+            <span className="mx-auto mb-2 block h-px w-5 bg-line" aria-hidden="true" />
+          )}
+          <div className="flex flex-col gap-0.5">
+            {group.items.map((item) => {
+              const active = isActiveRoute(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  title={collapsed ? item.label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "group relative flex items-center gap-2.5 rounded-[0.3rem] text-[11.5px] font-semibold uppercase tracking-[0.055em] transition-colors",
+                    collapsed ? "justify-center px-0 py-2.5" : "px-2.5 py-2.5",
+                    active
+                      ? "bg-fg text-bg"
+                      : "text-fg-muted hover:bg-bg-raised hover:text-fg"
+                  )}
+                >
+                  <item.icon
+                    className={cn("h-4 w-4 shrink-0", active ? "text-bg" : "text-fg-subtle group-hover:text-fg")}
+                    aria-hidden="true"
+                  />
+                  {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
       ))}
-    </select>
+    </nav>
   );
 }
 
@@ -192,22 +259,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const selectCompany = useCallback(
     async (id: string) => {
-      if (!id) return;
+      if (!id || id === activeCompany?.id) {
+        setMobileMenuOpen(false);
+        return;
+      }
       setCompanyBusy(true);
       try {
+        // Deactivate the previous company first so the workspace never shows two active rows.
+        if (activeCompany && activeCompany.id !== id) {
+          await growthosApi.updateCompany(activeCompany.id, { isActive: false });
+        }
         await growthosApi.updateCompany(id, { isActive: true });
         await refreshCompanies();
+        window.dispatchEvent(new Event("growthos:companies-changed"));
+        setMobileMenuOpen(false);
+        router.push(`/companies/${id}`);
       } catch (error) {
         const message = describeApiError(error);
         setBackendError(message);
         toast.error("Couldn't activate that company", message);
       } finally {
         setCompanyBusy(false);
-        setMobileMenuOpen(false);
-        router.push(`/companies/${id}`);
       }
     },
-    [refreshCompanies, router, toast]
+    [activeCompany, refreshCompanies, router, toast]
   );
 
   const handleLogout = useCallback(async () => {
@@ -217,71 +292,77 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [logout, router, toast]);
 
   return (
-    <div className="flex min-h-screen bg-bg text-fg">
-      <Suspense fallback={null}>
-        <MobileMenu
-          open={mobileMenuOpen}
-          onClose={() => setMobileMenuOpen(false)}
-          isAdmin={isAdmin}
-          companies={companies}
-          activeCompanyId={activeCompany?.id ?? ""}
-          companyBusy={companyBusy}
-          onSelectCompany={(id) => void selectCompany(id)}
-          onFeedback={() => setFeedbackOpen(true)}
-        />
-      </Suspense>
+    <div className="flex min-h-dvh bg-bg text-fg">
+      <MobileNav
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        isAdmin={isAdmin}
+        companies={companies}
+        activeCompanyId={activeCompany?.id ?? ""}
+        companyBusy={companyBusy}
+        onSelectCompany={(id) => void selectCompany(id)}
+        onFeedback={() => {
+          setFeedbackOpen(true);
+          setMobileMenuOpen(false);
+        }}
+        onLogout={() => void handleLogout()}
+        userName={user?.displayName ?? user?.email ?? "GrowthOS"}
+        userEmail={user?.email ?? ""}
+      />
 
+      {/* Desktop navigation: soot rail, red mark, cream reading type. */}
       <aside
         aria-label="Main navigation"
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line-ink bg-bg-ink text-fg-on-ink transition-[width] duration-200 md:flex",
-          collapsed ? "w-[4.5rem]" : "w-64"
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-bg-deep transition-[width] duration-200 lg:flex",
+          collapsed ? "w-[4.75rem]" : "w-[17rem]"
         )}
       >
-        <div className={cn("flex h-16 items-center border-b border-line-ink", collapsed ? "justify-center px-2" : "px-4")}>
-          <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="GrowthOS home">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-accent font-display text-base leading-none text-on-accent">
-              G
-            </span>
-            {!collapsed ? (
-              <span className="truncate font-display text-[1.15rem] tracking-tight text-fg-on-ink">GrowthOS</span>
-            ) : null}
+        <div
+          className={cn(
+            "flex h-16 shrink-0 items-center border-b border-line",
+            collapsed ? "justify-center px-2" : "px-5"
+          )}
+        >
+          <Link href="/" aria-label="GrowthOS home" className="min-w-0">
+            <BrandMark compact={collapsed} />
           </Link>
           {!collapsed ? (
             <button
               type="button"
               aria-label="Collapse sidebar"
               onClick={() => setCollapsed(true)}
-              className="ml-auto rounded-md p-1.5 text-fg-on-ink-muted transition-colors hover:bg-bg-ink-raised hover:text-fg-on-ink"
+              className="ml-auto flex h-8 w-8 items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-raised hover:text-fg"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
           ) : null}
         </div>
 
-        <div className="thin-scroll flex-1 overflow-y-auto py-4">
+        <div className="thin-scroll flex-1 overflow-y-auto py-5">
           <Suspense fallback={null}>
             <SidebarNav collapsed={collapsed} isAdmin={isAdmin} />
           </Suspense>
         </div>
 
-        <div className={cn("border-t border-line-ink p-3", collapsed && "flex flex-col items-center gap-3")}>
+        <div className={cn("shrink-0 border-t border-line", collapsed ? "px-2 py-3" : "px-3 py-4")}>
           {!collapsed ? (
-            <div className="rounded-md border border-line-ink bg-bg-ink-raised p-2.5">
-              <p className="eyebrow mb-1.5 text-fg-on-ink-muted">Active company</p>
+            <div className="mb-3">
+              <p className="mb-1.5 px-2.5 text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">
+                Active company
+              </p>
               <CompanySelect
                 companies={companies}
                 value={activeCompany?.id ?? ""}
                 busy={companyBusy}
                 onChange={(id) => void selectCompany(id)}
-                tone="ink"
               />
               {companies && companies.length === 0 && !backendError ? (
                 <Link
                   href="/companies/onboarding"
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-line-ink py-1.5 text-[11px] text-fg-on-ink-muted transition-colors hover:text-fg-on-ink"
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-[0.3rem] border border-dashed border-line-strong py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-fg-muted transition-colors hover:border-accent hover:text-fg"
                 >
-                  <Plus className="h-3 w-3" /> Add a company
+                  <Plus className="h-3 w-3" aria-hidden="true" /> Add a company
                 </Link>
               ) : null}
             </div>
@@ -290,107 +371,96 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               aria-label="Expand sidebar"
               onClick={() => setCollapsed(false)}
-              className="rounded-md p-2 text-fg-on-ink-muted transition-colors hover:bg-bg-ink-raised hover:text-fg-on-ink"
+              className="mb-3 flex h-9 w-full items-center justify-center rounded-[0.3rem] text-fg-subtle transition-colors hover:bg-bg-raised hover:text-fg"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           )}
-          {!collapsed ? (
-            <div className="mt-3 flex items-center gap-2.5 px-1">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-ink bg-bg-ink-raised font-mono text-[10px] text-fg-on-ink">
-                {initials(user?.displayName ?? user?.email ?? "GrowthOS")}
-              </span>
+
+          <div className={cn("flex items-center gap-2.5", collapsed && "justify-center")}>
+            <span
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line-strong bg-bg-raised text-[10px] font-semibold text-fg"
+              aria-hidden="true"
+            >
+              {initials(user?.displayName ?? user?.email ?? "GrowthOS")}
+            </span>
+            {!collapsed ? (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-medium text-fg-on-ink">{user?.displayName ?? user?.email}</p>
-                <p className="truncate text-[10px] text-fg-on-ink-muted">{user?.email}</p>
+                <p className="truncate text-[12px] font-semibold text-fg">{user?.displayName ?? user?.email}</p>
+                <p className="truncate text-[10.5px] text-fg-subtle">{user?.email}</p>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       </aside>
 
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-bg/85 px-4 backdrop-blur-md sm:px-6">
+      <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg px-4 sm:px-6 lg:px-10">
           <button
             type="button"
             aria-label="Open menu"
+            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen(true)}
-            className="-ml-1 rounded-md p-2 text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg md:hidden"
+            className="-ml-1.5 flex h-10 w-10 items-center justify-center rounded-[0.35rem] text-fg transition-colors hover:bg-bg-raised lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <Link href="/" className="flex items-center gap-2 md:hidden" aria-label="GrowthOS home">
-            <span className="flex h-6 w-6 items-center justify-center rounded-[4px] bg-accent font-display text-sm leading-none text-on-accent">
-              G
-            </span>
-            <span className="font-display text-base tracking-tight text-fg">GrowthOS</span>
+          <Link href="/" className="lg:hidden" aria-label="GrowthOS home">
+            <BrandMark compact />
           </Link>
 
-          <div className="hidden min-w-0 items-center gap-2.5 md:flex">
-            <span className="eyebrow">GrowthOS</span>
-            <span className="text-line-strong">/</span>
-            <span className="truncate text-sm font-medium text-fg">{sectionLabel}</span>
+          <div className="hidden min-w-0 items-center gap-2.5 lg:flex">
+            <span className="text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">Workspace</span>
+            <span className="text-line-strong" aria-hidden="true">
+              /
+            </span>
+            <span className="truncate text-[12px] font-semibold uppercase tracking-[0.06em] text-fg">
+              {sectionLabel}
+            </span>
             {activeCompany ? (
               <>
-                <span className="text-line-strong">/</span>
-                <span className="truncate text-sm text-fg-muted">{activeCompany.name}</span>
+                <span className="text-line-strong" aria-hidden="true">
+                  /
+                </span>
+                <span className="truncate text-[12px] text-fg-muted">{activeCompany.name}</span>
               </>
             ) : null}
           </div>
 
           <div className="ml-auto flex items-center gap-1.5">
-            <div className={cn("w-32 min-w-0 sm:w-44", collapsed ? "block" : "md:hidden")}>
-              <select
-                aria-label="Select company in header"
-                aria-busy={companyBusy}
+            <div className={cn("min-w-0 flex-1 sm:w-48 sm:flex-none lg:w-44", collapsed ? "block" : "block lg:hidden")}>
+              <CompanySelect
+                companies={companies}
                 value={activeCompany?.id ?? ""}
-                onChange={(event) => void selectCompany(event.target.value)}
-                disabled={companyBusy}
-                className="w-full cursor-pointer truncate rounded-md border border-line-strong bg-bg-raised px-2 py-1.5 text-xs text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:opacity-60"
-              >
-                <option value="">
-                  {companies === null ? "Loading…" : companies.length === 0 ? "No companies" : "Select company"}
-                </option>
-                {companies?.map((company) => (
-                  <option key={company.id} value={company.id}>
-                    {company.name}
-                  </option>
-                ))}
-              </select>
+                busy={companyBusy}
+                onChange={(id) => void selectCompany(id)}
+              />
             </div>
             <button
               type="button"
               aria-label="Send feedback"
               title="Send feedback"
               onClick={() => setFeedbackOpen(true)}
-              className="hidden rounded-md p-2 text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg sm:inline-flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-[0.35rem] text-fg-muted transition-colors hover:bg-bg-raised hover:text-fg sm:inline-flex"
             >
-              <MessageSquare className="h-[18px] w-[18px]" />
+              <MessageSquare className="h-[17px] w-[17px]" />
             </button>
             <Link
               href="/settings"
               aria-label="Settings"
-              className="hidden rounded-md p-2 text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg sm:inline-flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-[0.35rem] text-fg-muted transition-colors hover:bg-bg-raised hover:text-fg sm:inline-flex"
             >
-              <Settings className="h-[18px] w-[18px]" />
+              <Settings className="h-[17px] w-[17px]" />
             </Link>
-            <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
-            <div className="hidden xl:flex">
-              <span
-                title={user?.displayName ?? user?.email ?? undefined}
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-line bg-bg-raised font-mono text-[10px] text-fg-muted"
-              >
-                {initials(user?.displayName ?? user?.email ?? "GrowthOS")}
-              </span>
-            </div>
+            <span className="mx-0.5 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
             <button
               type="button"
               aria-label="Sign out"
               title="Sign out"
-              onClick={handleLogout}
-              className="rounded-md p-2 text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
+              onClick={() => void handleLogout()}
+              className="flex h-9 w-9 items-center justify-center rounded-[0.35rem] text-fg-muted transition-colors hover:bg-bg-raised hover:text-fg"
             >
-              <LogOut className="h-[18px] w-[18px]" />
+              <LogOut className="h-[17px] w-[17px]" />
             </button>
           </div>
         </header>
@@ -398,12 +468,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {backendError ? (
           <div
             role="alert"
-            className="mx-4 mt-4 flex flex-wrap items-start gap-3 rounded-md border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm text-fg sm:mx-6"
+            className="mx-4 mt-4 flex flex-wrap items-start gap-3 border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm sm:mx-6 lg:mx-10"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="font-medium">GrowthOS API unavailable</p>
-              <p className="mt-0.5 text-fg-muted">{backendError}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg">GrowthOS API unavailable</p>
+              <p className="mt-1 text-[13px] text-fg-muted">{backendError}</p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => void refreshCompanies()}>
               Retry
@@ -411,14 +481,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">{children}</main>
+        <main className="w-full flex-1 px-4 pb-16 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pt-10">
+          <div className="mx-auto w-full max-w-[1560px]">{children}</div>
+        </main>
+
+        <footer className="border-t border-line px-4 py-5 sm:px-6 lg:px-10">
+          <div className="mx-auto flex w-full max-w-[1560px] flex-wrap items-center justify-between gap-2">
+            <p className="text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">
+              GrowthOS · Evidence-led growth operations
+            </p>
+            <p className="meta">Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn</p>
+          </div>
+        </footer>
       </div>
+
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>
   );
 }
 
-function MobileMenu({
+function MobileNav({
   open,
   onClose,
   isAdmin,
@@ -427,6 +509,9 @@ function MobileMenu({
   companyBusy,
   onSelectCompany,
   onFeedback,
+  onLogout,
+  userName,
+  userEmail,
 }: {
   open: boolean;
   onClose: () => void;
@@ -436,113 +521,165 @@ function MobileMenu({
   companyBusy: boolean;
   onSelectCompany: (id: string) => void;
   onFeedback: () => void;
+  onLogout: () => void;
+  userName: string;
+  userEmail: string;
 }) {
   const pathname = usePathname();
-  const config = isAdmin ? [...CONFIG_NAV, ADMIN_NAV_ITEM] : CONFIG_NAV;
-  const groups = [
-    { label: "Workspace", items: WORKSPACE_NAV },
-    { label: "Growth loop", items: GROWTH_NAV },
-    { label: "Configure", items: config },
-  ];
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Navigation" className="max-w-sm">
-      <div className="rounded-md border border-line bg-bg-muted/50 p-2.5">
-        <p className="eyebrow mb-1.5">Active company</p>
-        <CompanySelect
-          companies={companies}
-          value={activeCompanyId}
-          busy={companyBusy}
-          onChange={onSelectCompany}
-        />
-      </div>
-      <nav className="mt-4 flex flex-col gap-4">
-        {groups.map((group) => (
-          <div key={group.label}>
-            <p className="eyebrow mb-1.5 px-2.5">{group.label}</p>
-            <div className="flex flex-col gap-0.5">
-              {group.items.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-2.5 py-2.5 text-sm font-medium transition-colors",
-                    isActiveRoute(pathname, item.href)
-                      ? "bg-accent-soft text-accent"
-                      : "text-fg-muted hover:bg-bg-muted hover:text-fg"
-                  )}
-                  onClick={onClose}
-                >
-                  <item.icon className="h-[18px] w-[18px]" />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        ))}
-        <div className="border-t border-line pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              onFeedback();
-              onClose();
-            }}
-            className="flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left text-sm font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
-          >
-            <MessageSquare className="h-[18px] w-[18px]" />
-            <span>Send feedback</span>
-          </button>
-        </div>
-      </nav>
-    </Dialog>
-  );
-}
-
-function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boolean }) {
-  const pathname = usePathname();
+  const closeRef = useRef<HTMLButtonElement>(null);
   const groups = [
     { label: "Workspace", items: WORKSPACE_NAV },
     { label: "Growth loop", items: GROWTH_NAV },
     { label: "Configure", items: isAdmin ? [...CONFIG_NAV, ADMIN_NAV_ITEM] : CONFIG_NAV },
   ];
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+
+    const panel = closeRef.current?.closest<HTMLElement>('[role="dialog"]');
+    const selector =
+      'a[href], button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? []);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocus?.focus();
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
   return (
-    <nav className={cn("flex flex-col", collapsed ? "gap-1 px-2" : "gap-5 px-3")}>
-      {groups.map((group) => (
-        <div key={group.label}>
-          {!collapsed ? <p className="eyebrow mb-2 px-2 text-fg-on-ink-muted/80">{group.label}</p> : null}
-          <div className="flex flex-col gap-0.5">
-            {group.items.map((item) => {
-              const active = isActiveRoute(pathname, item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  className={cn(
-                    "group relative flex items-center gap-2.5 rounded-md text-[13px] font-medium transition-colors",
-                    collapsed ? "justify-center px-0 py-2.5" : "px-2.5 py-2",
-                    active
-                      ? "bg-bg-ink-raised text-fg-on-ink"
-                      : "text-fg-on-ink-muted hover:bg-bg-ink-raised/60 hover:text-fg-on-ink"
-                  )}
-                >
-                  {active ? (
-                    <span className="absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-full bg-accent" aria-hidden="true" />
-                  ) : null}
-                  <item.icon
-                    className={cn(
-                      "h-4 w-4 shrink-0 transition-colors",
-                      active ? "text-accent" : "text-fg-on-ink-muted group-hover:text-fg-on-ink"
-                    )}
-                  />
-                  {!collapsed ? <span className="truncate">{item.label}</span> : null}
-                </Link>
-              );
-            })}
+    <div className="fixed inset-0 z-50 lg:hidden">
+      <div className="absolute inset-0 bg-black/80" onClick={onClose} aria-hidden="true" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Navigation"
+        className="animate-drawer absolute inset-y-0 left-0 flex w-[88vw] max-w-[21.5rem] flex-col border-r border-line-strong bg-bg-deep"
+      >
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-4">
+          <Link href="/" onClick={onClose} aria-label="GrowthOS home">
+            <BrandMark />
+          </Link>
+          <button
+            ref={closeRef}
+            type="button"
+            aria-label="Close navigation"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-[0.35rem] border border-line-strong text-fg transition-colors hover:bg-bg-raised"
+          >
+            <X className="h-4.5 w-4.5" />
+          </button>
+        </div>
+
+        <div className="thin-scroll flex-1 overflow-y-auto px-4 py-5">
+          <div className="mb-5">
+            <p className="mb-1.5 text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">
+              Active company
+            </p>
+            <CompanySelect
+              companies={companies}
+              value={activeCompanyId}
+              busy={companyBusy}
+              onChange={onSelectCompany}
+            />
+            {companies && companies.length === 0 ? (
+              <Link
+                href="/companies/onboarding"
+                onClick={onClose}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-[0.3rem] border border-dashed border-line-strong py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-fg-muted"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" /> Add a company
+              </Link>
+            ) : null}
+          </div>
+
+          <nav aria-label="Mobile navigation" className="flex flex-col gap-5">
+            {groups.map((group) => (
+              <div key={group.label}>
+                <p className="mb-1.5 px-2.5 text-[9.5px] font-semibold uppercase tracking-[0.19em] text-fg-subtle">
+                  {group.label}
+                </p>
+                <div className="flex flex-col gap-0.5">
+                  {group.items.map((item) => {
+                    const active = isActiveRoute(pathname, item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={active ? "page" : undefined}
+                        onClick={onClose}
+                        className={cn(
+                          "flex min-h-11 items-center gap-3 rounded-[0.3rem] px-2.5 text-[12px] font-semibold uppercase tracking-[0.055em] transition-colors",
+                          active ? "bg-fg text-bg" : "text-fg-muted hover:bg-bg-raised hover:text-fg"
+                        )}
+                      >
+                        <item.icon
+                          className={cn("h-4 w-4", active ? "text-bg" : "text-fg-subtle")}
+                          aria-hidden="true"
+                        />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </div>
+
+        <div className="shrink-0 border-t border-line px-4 py-4">
+          <button
+            type="button"
+            onClick={onFeedback}
+            className="flex min-h-11 w-full items-center gap-3 rounded-[0.3rem] px-2.5 text-left text-[12px] font-semibold uppercase tracking-[0.055em] text-fg-muted transition-colors hover:bg-bg-raised hover:text-fg"
+          >
+            <MessageSquare className="h-4 w-4 text-fg-subtle" aria-hidden="true" />
+            Send feedback
+          </button>
+          <div className="mt-3 flex items-center gap-2.5 border-t border-line pt-3">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line-strong text-[10px] font-semibold text-fg">
+              {initials(userName)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] font-semibold text-fg">{userName}</p>
+              <p className="truncate text-[10.5px] text-fg-subtle">{userEmail}</p>
+            </div>
+            <button
+              type="button"
+              aria-label="Sign out"
+              onClick={onLogout}
+              className="flex h-9 w-9 items-center justify-center rounded-[0.3rem] text-fg-muted transition-colors hover:bg-bg-raised hover:text-fg"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
-      ))}
-    </nav>
+      </div>
+    </div>
   );
 }

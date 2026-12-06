@@ -138,68 +138,102 @@ export default function DiagnosisPage() {
         />
       ) : (
         <div className="space-y-6">
-          <Card className="bg-bg-muted/30">
-            <CardContent className="p-5">
-              <h2 className="font-display text-lg leading-tight text-fg">How this workspace works</h2>
-              <p className="mt-2 max-w-4xl text-sm leading-relaxed text-fg-muted">
-                The diagnosis is built from real evidence: growth objectives recorded on the company profile (see Companies → company profile), experiments and their outcomes (see Experiments), and findings recorded as opportunities (see Opportunities). This page maps each of the seven growth phases — discovery, acquisition, activation, conversion, retention, expansion, referral — to the evidence linked to it, plus any diagnostic findings for the phase. Findings are distinguished between confirmed issues, potential bottlenecks, unknown areas, and recommendations that need more evidence — nothing here is invented or assumed.
-              </p>
-            </CardContent>
-          </Card>
+          <section className="rounded-[var(--radius-card)] border border-line bg-bg-muted/40 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-display text-[1.4rem] leading-none text-fg">How this is built</h2>
+              <p className="meta">Evidence only · nothing assumed</p>
+            </div>
+            <div className="mt-5 grid gap-5 sm:grid-cols-3">
+              <div className="border-t border-line pt-3">
+                <p className="eyebrow">Evidence</p>
+                <p className="mt-2 text-[12px] leading-relaxed text-fg-muted">
+                  Research pages, extracted statements and growth objectives recorded on the company.
+                </p>
+              </div>
+              <div className="border-t border-line pt-3">
+                <p className="eyebrow">Findings</p>
+                <p className="mt-2 text-[12px] leading-relaxed text-fg-muted">
+                  Confirmed issues, potential bottlenecks and recommendations, each with severity and confidence.
+                </p>
+              </div>
+              <div className="border-t border-line pt-3">
+                <p className="eyebrow">Unknowns</p>
+                <p className="mt-2 text-[12px] leading-relaxed text-fg-muted">
+                  Phases without evidence stay explicitly unknown until research or experiments add proof.
+                </p>
+              </div>
+            </div>
+          </section>
 
           <div>
-            <div className="mb-3 flex items-end justify-between gap-3">
-              <h2 className="font-display text-xl leading-tight text-fg">Phases</h2>
-              <p className="meta">{PHASES.length} phases</p>
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div>
+                <h2 className="font-display text-[1.6rem] leading-none text-fg">Phase index</h2>
+                <p className="mt-2 max-w-xl text-[12px] leading-relaxed text-fg-muted">
+                  Seven growth phases. A phase turns from unknown into diagnosed only when recorded findings support it.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {DIAGNOSIS_LABELS.map((entry) => (
+                  <span
+                    key={entry.label}
+                    className="rounded-[3px] border border-line bg-bg-raised px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.1em] text-fg-subtle"
+                  >
+                    {entry.label}
+                  </span>
+                ))}
+              </div>
             </div>
-            <Card className="overflow-hidden">
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {PHASES.map((phase, phaseIndex) => {
                 const phaseFindings = findings.data?.filter((finding) => finding.dimension === phase.key) ?? [];
                 const count = counts[phase.key] ?? 0;
                 return (
-                  <section
+                  <article
                     key={phase.key}
                     className={cn(
-                      "grid gap-4 border-b border-line px-5 py-5 last:border-0 sm:px-6 lg:grid-cols-[2.75rem_minmax(0,1fr)]",
-                      phaseIndex === 0 ? "bg-bg-raised" : "bg-bg-raised"
+                      "flex flex-col rounded-[var(--radius-card)] border p-4",
+                      phaseFindings.length > 0 ? "border-accent/45 bg-accent-soft/30" : "border-line bg-bg-raised"
                     )}
                   >
-                    <div className="flex items-start gap-3 lg:flex-col lg:gap-1">
-                      <span className="font-mono text-[11px] tabular-nums text-fg-subtle">{String(phaseIndex + 1).padStart(2, "0")}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold tabular-nums tracking-[0.12em] text-fg-subtle">
+                        {String(phaseIndex + 1).padStart(2, "0")}
+                      </span>
                       <span
                         className={cn(
-                          "hidden h-1.5 w-1.5 rounded-full lg:block",
+                          "h-1.5 w-1.5 rounded-full",
                           phaseFindings.length > 0 ? "bg-accent" : "bg-line-strong"
                         )}
                         aria-hidden="true"
                       />
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <h3 className="font-display text-lg leading-tight text-fg">{phase.title}</h3>
-                        <p className="meta">{count} related objective{count === 1 ? "" : "s"} · {phaseFindings.length} finding{phaseFindings.length === 1 ? "" : "s"}</p>
-                      </div>
-                      <p className="mt-1 text-sm leading-relaxed text-fg-muted">{phase.description}</p>
-
-                      <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-                        {DIAGNOSIS_LABELS.map((entry, index) => (
-                          <div key={entry.label} className="border-l border-line pl-3">
-                            <h4 className="font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">{entry.label}</h4>
-                            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                              {index === 3 && count > 0
-                                ? `${count} growth objective${count === 1 ? "" : "s"} recorded for this phase.`
-                                : entry.message}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-
-                      <PhaseFindings findings={phaseFindings} />
+                    <h3 className="mt-3 font-display text-[1.4rem] leading-none text-fg">{phase.title}</h3>
+                    <p className="mt-2 flex-1 text-[11.5px] leading-relaxed text-fg-muted">{phase.description}</p>
+                    <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                      <span className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-fg-subtle">
+                        {count} objective{count === 1 ? "" : "s"}
+                      </span>
+                      <span
+                        className={cn(
+                          "text-[9.5px] font-semibold uppercase tracking-[0.1em]",
+                          phaseFindings.length > 0 ? "text-accent-text" : "text-fg-subtle"
+                        )}
+                      >
+                        {phaseFindings.length} finding{phaseFindings.length === 1 ? "" : "s"}
+                      </span>
                     </div>
-                  </section>
+                    <PhaseFindings findings={phaseFindings} />
+                  </article>
                 );
               })}
-            </Card>
+            </div>
+
+            <p className="mt-4 max-w-3xl text-[11px] leading-relaxed text-fg-subtle">
+              Unknown areas require research — connect data sources in Integrations or run experiments to record
+              evidence. Nothing is inferred without a recorded finding.
+            </p>
           </div>
 
           <DiagnosticsSection companyId={companyId} findings={findings} refreshKey={refreshKey} />

@@ -287,11 +287,11 @@ export default function CompanyProfilePage() {
               <Textarea label="Product description" rows={2} {...form.register("productDescription")} />
             </FormSection>
 
-            <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-lg border border-line-strong bg-bg-raised/95 px-4 py-3 shadow-lg backdrop-blur">
-              <p className="text-xs text-fg-muted">
+            <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
                 Changes apply to research, diagnosis and opportunities for this company.
               </p>
-              <Button type="submit" variant="primary" disabled={saving}>
+              <Button type="submit" variant="primary" disabled={saving} className="shrink-0">
                 {saving ? "Saving…" : "Save changes"}
               </Button>
             </div>
@@ -304,7 +304,7 @@ export default function CompanyProfilePage() {
               </CardHeader>
               <CardContent className="space-y-4 p-5">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-bg-muted font-display text-xl leading-none text-fg">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-logo-red font-display text-xl leading-none text-cream">
                     {company.data.name.trim().charAt(0).toUpperCase() || "C"}
                   </span>
                   <div className="min-w-0">
