@@ -2,10 +2,10 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
- * The GrowthOS graphic mark, as supplied (1536×1024, black on transparency).
+ * The GrowthOS graphic mark, exactly as supplied (1536×1024, RGBA).
  *
- * The product is soot-black, so the mark is inverted to cream on dark
- * surfaces. The asset itself is never modified, stretched or cropped.
+ * The mark is already cream-on-red-on-transparent, so it is shown as-is on the
+ * soot surfaces: no recolouring, no stretching, no cropping.
  */
 export function BrandLogo({
   className,
@@ -23,7 +23,7 @@ export function BrandLogo({
       height={1024}
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : "auto"}
-      className={cn("h-8 w-auto shrink-0 invert", className)}
+      className={cn("h-8 w-auto shrink-0", className)}
     />
   );
 }
