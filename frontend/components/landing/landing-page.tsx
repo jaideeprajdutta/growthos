@@ -198,13 +198,13 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
               box there; from sm up there is room to extend below the word. */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute -inset-x-[max(3.5%,10px)] -top-[0.13em] bottom-[0.03em] sm:bottom-[-0.06em]"
+            className="pointer-events-none absolute -inset-x-[max(15%,100px)] -top-[0.18em] -bottom-[0.22em]"
             aria-hidden="true"
           >
             {growthSettled ? <MarkerCircle color="#ffffff" className="opacity-90" drawOnMount /> : null}
           </span>
           {/* Underline sits well below the word, clear of the loop. */}
-          <span className="absolute -bottom-[0.2em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
+          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
             <MarkerUnderline />
           </span>
         </span>
