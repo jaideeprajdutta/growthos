@@ -5,6 +5,8 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.client import AIError
+from app.ai.grounding import find_unsupported_claims
 from app.ai.structured import generate_structured
 from app.diagnostics.schemas import DiagnosticsPayload
 from app.models import (
@@ -130,6 +132,28 @@ def generate_diagnostics(db: Session, company_id: str) -> DiagnosticRun:
     )
     payload = result.result
     usage = result.usage
+
+    unsupported_claims: list[str] = []
+    for finding in payload.findings:
+        cited_statements = [evidence.extracted_statement or "" for evidence in evidence_rows if evidence.id in (finding.evidence_ids or [])]
+        for text in (
+            finding.problem_statement,
+            finding.description,
+            finding.root_cause_hypothesis,
+            finding.validation_method,
+            finding.suggested_next_step,
+        ):
+            if not text:
+                continue
+            if find_unsupported_claims(text, cited_statements):
+                unsupported_claims.append(text)
+    if unsupported_claims:
+        # Deterministic grounding gate: never persist diagnostics containing
+        # unsupported absolute or numeric claims.
+        raise AIError(
+            "Diagnostics generation rejected: unsupported claims detected. "
+            + "; ".join(unsupported_claims[:5])
+        )
 
     run = DiagnosticRun(
         company_id=company_id,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies import get_current_user, get_workspace
 from app.core.constants import LOCAL_ACTOR
-from app.core.exceptions import DuplicateError, NotFoundError
+from app.core.exceptions import DomainValidationError, DuplicateError, NotFoundError
 from app.db.session import get_db
 from app.models import Experiment, Evidence, Opportunity, OpportunityEvidence
 from app.models.base import utc_now
@@ -182,6 +182,12 @@ def create_experiment_for_opportunity(
     opportunity = opportunity_repository.get_opportunity(db, opportunity_id, company_id)
     if opportunity is None:
         raise NotFoundError(f"Opportunity {opportunity_id} not found.")
+    if opportunity.status == "invalid":
+        # Invalid (unsupported/fabricated) opportunities must not enter an
+        # execution workflow without an explicit product review.
+        raise DomainValidationError(
+            "This opportunity is marked invalid and cannot be used for an experiment until it is reviewed and corrected."
+        )
     existing_experiment = db.execute(
         select(Experiment.id).where(Experiment.opportunity_id == opportunity.id).limit(1)
     ).scalar_one_or_none()

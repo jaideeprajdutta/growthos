@@ -247,7 +247,7 @@ export interface CompanyStats {
   experimentSummaries: ExperimentAnalyticsSummary[];
 }
 
-export type OpportunityStatus = "proposed" | "prioritized" | "selected" | "in_progress" | "completed" | "rejected" | "discovered" | "reviewing" | "approved" | "experimenting" | "implemented" | "archived" | "deferred";
+export type OpportunityStatus = "proposed" | "prioritized" | "selected" | "in_progress" | "completed" | "rejected" | "discovered" | "reviewing" | "approved" | "experimenting" | "implemented" | "archived" | "deferred" | "invalid";
 
 export interface ResearchRun {
   id: string;

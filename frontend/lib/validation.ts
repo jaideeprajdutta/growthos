@@ -71,7 +71,7 @@ export const growthObjectiveSchema = z
 
 export const growthObjectivesSchema = z.array(growthObjectiveSchema).min(1, "Add at least one growth objective.");
 
-export const OPPORTUNITY_STATUSES = ["proposed", "prioritized", "selected", "in_progress", "completed", "rejected", "discovered", "reviewing", "approved", "experimenting", "implemented", "archived", "deferred"] as const;
+export const OPPORTUNITY_STATUSES = ["proposed", "prioritized", "selected", "in_progress", "completed", "rejected", "discovered", "reviewing", "approved", "experimenting", "implemented", "archived", "deferred", "invalid"] as const;
 export const EXPERIMENT_STATUSES = ["proposed", "approved", "running", "completed", "paused", "cancelled"] as const;
 export const EXPERIMENT_TASK_STATUSES = ["pending", "in_progress", "completed", "blocked"] as const;
 export const TASK_APPROVAL_STATUSES = ["not_required", "pending", "approved", "rejected"] as const;

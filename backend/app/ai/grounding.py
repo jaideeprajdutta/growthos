@@ -1,0 +1,169 @@
+"""Deterministic evidence-grounding validation for AI-generated content.
+
+AI providers can emit absolute or unsupported numeric claims (funding amounts,
+percentages, pricing, performance figures) that are not traceable to the
+supporting evidence statements. Prompts alone are not sufficient enforcement, so
+this module adds deterministic checks:
+
+- Every numeric token in an AI claim must also appear in a supporting evidence
+  statement (same numeric value + unit), otherwise the claim is unsupported.
+- Absolute / superlative / negative claims ("the first …", "no … exists") are
+  unsupported unless explicitly qualified (reported, estimated, hypothesised, ...).
+
+Generation flows raise ``AIError`` when unsupported claims are detected so bad
+output is never silently persisted as a successful generation.
+"""
+
+import logging
+import re
+from typing import Sequence
+
+logger = logging.getLogger("growthos.ai.grounding")
+
+_UNCERTAINTY_MARKERS: tuple[str, ...] = (
+    "reported",
+    "according",
+    "per source",
+    "based on",
+    "cited",
+    "hypothes",
+    "assumption",
+    "assumptions",
+    "would",
+    "could",
+    "might",
+    "may",
+    "estimated",
+    "approximately",
+    "roughly",
+    "about",
+    "around",
+    "projected",
+    "expected",
+    "predicted",
+    "forecast",
+    "potential",
+    "possibly",
+    "suggest",
+    "suggested",
+    "should",
+    "likely",
+    "claimed",
+    "alleged",
+    "unverified",
+    "unknown",
+    "cannot",
+    "plan",
+    "plans",
+    "planned",
+    "claims",
+)
+
+_ABSOLUTE_RE = re.compile(r"\bthe\s+(first|only|sole|largest|biggest|best|cheapest|fastest|most[a-z]*)\b", re.IGNORECASE)
+_NEGATED_EXISTENCE_RE = re.compile(
+    r"\bno\b[^.;]{0,90}\b(exists|programme|program|feature|integration|option|tool|alternative|support|capability|product|service|market)\b",
+    re.IGNORECASE,
+)
+
+_NUMBER_RE = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)*")
+_UNIT_WORDS: tuple[tuple[str, str], ...] = (
+    ("million", "m"),
+    ("billions", "b"),
+    ("billion", "b"),
+    ("mn", "m"),
+    ("bn", "b"),
+    ("mil", "m"),
+    ("mm", "m"),
+    ("thousand", "k"),
+    ("months", "mo"),
+    ("month", "mo"),
+    ("years", "yr"),
+    ("year", "yr"),
+    ("m", "m"),
+    ("b", "b"),
+)
+
+
+def numeric_tokens(text: str) -> set[str]:
+    """Return canonical ``value|unit`` tokens for every number in ``text``.
+
+    Units are normalised (percent, million/billion, month/year, ...) so that a
+    claim like ``$5,000/month`` and an evidence statement like ``$5,000 a month``
+    resolve to the same token.
+    """
+    raw = text or ""
+    tokens: set[str] = set()
+    for match in _NUMBER_RE.finditer(raw):
+        value_str = match.group(0).replace(",", "")
+        try:
+            value = float(value_str)
+        except ValueError:
+            continue
+        unit = ""
+        window = raw[match.end() : match.end() + 32]
+        if "%" in window[:4]:
+            unit = "pct"
+        else:
+            lowered = window.lower()
+            for word, code in _UNIT_WORDS:
+                if re.search(rf"\b{re.escape(word)}\b", lowered):
+                    unit = code
+                    break
+        tokens.add(f"{value:g}|{unit}")
+    return tokens
+
+
+def supporting_tokens(statements: Sequence[str]) -> set[str]:
+    """Union of numeric tokens across the supporting evidence statements."""
+    tokens: set[str] = set()
+    for statement in statements or []:
+        tokens |= numeric_tokens(statement)
+    return tokens
+
+
+def _sentences(text: str) -> list[str]:
+    cleaned = re.sub(r"\s+", " ", text or "")
+    parts = re.split(r"(?<=[.!?])\s+", cleaned)
+    return [part.strip() for part in parts if len(part.strip()) > 0]
+
+
+def _is_qualified(sentence: str) -> bool:
+    lowered = sentence.lower()
+    return any(marker in lowered for marker in _UNCERTAINTY_MARKERS)
+
+
+def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> list[str]:
+    """Return sentences containing unsupported numeric or absolute claims.
+
+    A claim is unsupported when its numeric tokens are absent from the
+    supporting evidence, or when it asserts an absolute/superlative/negated
+    existence without an uncertainty qualifier.
+    """
+    unsupported: list[str] = []
+    seen: set[str] = set()
+
+    def _flag(sentence: str) -> None:
+        cleaned = sentence.strip()
+        if not cleaned or cleaned in seen:
+            return
+        seen.add(cleaned)
+        unsupported.append(cleaned)
+
+    supported = supporting_tokens(supporting_statements)
+    for sentence in _sentences(text):
+        if numeric_tokens(sentence) - supported:
+            _flag(sentence)
+
+    for sentence in _sentences(text):
+        lowered = sentence.lower()
+        if _ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
+            _flag(sentence)
+        if _NEGATED_EXISTENCE_RE.search(lowered) and not _is_qualified(lowered):
+            _flag(sentence)
+
+    return unsupported
+
+
+def validate_claims_grounded(text: str, supporting_statements: Sequence[str]) -> list[str]:
+    """Public wrapper: return unsupported claims for ``text`` (empty when grounded)."""
+    return find_unsupported_claims(text, supporting_statements)

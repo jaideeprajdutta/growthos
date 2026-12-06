@@ -10,6 +10,8 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.client import AIError
+from app.ai.grounding import find_unsupported_claims
 from app.ai.structured import generate_structured
 from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
 from app.models import Company, CompanyIntelligenceProfile, Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
@@ -29,6 +31,35 @@ def _flagged_invalid_references(payload: IntelligenceReportPayload, valid_ids: s
             if evidence_id not in valid_ids:
                 invalid.append(f"{finding.title}: {evidence_id}")
     return invalid
+
+
+def _unsupported_claims(payload: IntelligenceReportPayload, evidence_rows: list) -> list[str]:
+    """Determistically detect absolute/unsupported claims in AI output.
+
+    Numeric claims must be traceable to the cited evidence statements; absolute
+    or superlative claims need an uncertainty qualifier. Returns the offending
+    sentences (empty when the payload is fully grounded).
+    """
+    statements = [evidence.extracted_statement or "" for evidence in evidence_rows]
+
+    unsupported: list[str] = []
+    if payload.executive_summary:
+        unsupported.extend(find_unsupported_claims(payload.executive_summary, statements))
+    for field_name in (
+        "market_context",
+        "competitive_landscape",
+        "growth_diagnosis",
+        "strategic_recommendations",
+        "risks_and_assumptions",
+    ):
+        unsupported.extend(find_unsupported_claims(getattr(payload.sections, field_name, "") or "", statements))
+    for finding in payload.findings:
+        cited = [evidence for evidence in evidence_rows if evidence.id in (finding.evidence_ids or [])]
+        cited_statements = [evidence.extracted_statement or "" for evidence in cited]
+        for field_name in (finding.problem_statement, finding.description, finding.root_cause_hypothesis, finding.validation_method, finding.suggested_next_step):
+            if getattr(finding, field_name, None):
+                unsupported.extend(find_unsupported_claims(getattr(finding, field_name), cited_statements))
+    return unsupported
 
 
 def _update_profile_fields(profile: CompanyIntelligenceProfile, update: CompanyIntelligenceUpdatePayload) -> None:
@@ -156,6 +187,16 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     )
     payload = result.result
     usage = result.usage
+
+    unsupported_claims = _unsupported_claims(payload, evidence_rows)
+    if unsupported_claims:
+        # Deterministic grounding gate: never persist an AI report that contains
+        # unsupported absolute or numeric claims. Fail honestly instead of
+        # presenting unverified output as a successful generation.
+        raise AIError(
+            "Intelligence generation rejected: unsupported claims detected. "
+            + "; ".join(unsupported_claims[:5])
+        )
 
     valid_ids = _valid_evidence_ids(db, company_id)
     invalid = _flagged_invalid_references(payload, valid_ids)

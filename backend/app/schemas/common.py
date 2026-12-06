@@ -20,6 +20,7 @@ OpportunityStatus = Literal[
     "implemented",
     "archived",
     "deferred",
+    "invalid",
 ]
 ExperimentStatus = Literal["proposed", "approved", "running", "completed", "paused", "cancelled"]
 ExecutionActionStatus = Literal["pending", "approved", "scheduled", "in_progress", "executed", "failed", "paused", "cancelled"]

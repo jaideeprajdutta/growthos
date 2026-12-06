@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.grounding import find_unsupported_claims
 from app.ai.structured import generate_structured
 from app.models import (
     Company,
@@ -161,6 +162,25 @@ def generate_opportunities(db: Session, company_id: str) -> list[Opportunity]:
         normalized_title = _normalize_title(title)
         if normalized_title in existing_titles:
             logger.info("Skipping duplicate opportunity: %s", title)
+            continue
+        gen_evidence_rows = [evidence for evidence in evidence_rows if evidence.id in set(gen.evidence_ids or [])]
+        gen_statements = [evidence.extracted_statement or "" for evidence in gen_evidence_rows]
+        gen_texts = [
+            gen.description,
+            gen.target_outcome,
+            gen.intervention,
+            gen.expected_impact,
+            gen.validation_requirements,
+            gen.suggested_measurement,
+            gen.risk,
+        ]
+        unsupported = [text for text in gen_texts if text and find_unsupported_claims(text, gen_statements)]
+        if unsupported:
+            logger.warning(
+                "Skipping generated opportunity with unsupported claims: %s (%s)",
+                title,
+                "; ".join(unsupported[:3]),
+            )
             continue
         diagnostic_finding_id = (
             gen.related_diagnostic_finding_id if gen.related_diagnostic_finding_id in diagnostic_by_id else None

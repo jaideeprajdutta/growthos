@@ -38,6 +38,7 @@ const OPPORTUNITY_STATUS_LABELS: Record<string, string> = {
   implemented: "Implemented",
   archived: "Archived",
   deferred: "Deferred",
+  invalid: "Invalid — needs review",
 };
 
 const OPPORTUNITY_STATUS_FILTERS = [

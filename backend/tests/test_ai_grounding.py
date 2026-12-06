@@ -1,0 +1,185 @@
+"""Regression tests: deterministic AI evidence-grounding validation.
+
+Covers the final-hardening mission items:
+
+- Numeric claims must be traceable to supporting evidence statements.
+- Absolute / superlative / negated-existence claims need an uncertainty qualifier.
+- Intelligence generation rejects payloads with unsupported claims.
+- Opportunity generation skips opportunities with unsupported claims.
+- Diagnostics generation rejects findings with unsupported claims.
+"""
+
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import select
+
+from app.ai.client import AIError, StructuredResult, Usage
+from app.ai.grounding import find_unsupported_claims, numeric_tokens
+from app.diagnostics import generate_diagnostics
+from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
+from app.intelligence.report import generate_intelligence_report
+from app.intelligence.schemas import IntelligenceReportPayload, IntelligenceSections
+from app.models import Evidence, IntelligenceFinding, ResearchRun
+from app.opportunities import generate_opportunities
+from app.opportunities.engine import OpportunitiesPayload, OpportunityGenPayload
+from app.models.base import utc_now
+from tests.helpers import make_company
+
+
+def _evidence(db, company, source_url, statement):
+    run = ResearchRun(company_id=company.id, source_url="https://example.com/")
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    evidence = Evidence(
+        run_id=run.id,
+        company_id=company.id,
+        source_url=source_url,
+        source_type="website",
+        dimension="website",
+        extracted_statement=statement,
+        classification="observed",
+        verification_status="unverified",
+        collected_at=utc_now(),
+    )
+    db.add(evidence)
+    db.commit()
+    db.refresh(evidence)
+    return evidence
+
+
+def _intelligence_payload(summary: str, findings=None) -> IntelligenceReportPayload:
+    return IntelligenceReportPayload(
+        executive_summary=summary,
+        sections=IntelligenceSections(
+            market_context="",
+            competitive_landscape="",
+            growth_diagnosis="",
+            strategic_recommendations="",
+            risks_and_assumptions="",
+        ),
+        findings=findings or [],
+    )
+
+
+def test_numeric_tokens_are_canonicalized():
+    assert numeric_tokens("Agentcard raised $8M in seed funding.") == numeric_tokens("The company raised $8M.") == {"8|m"}
+    assert numeric_tokens("$5,000/month") == numeric_tokens("$5,000 a month") == {"5000|mo"}
+    assert numeric_tokens("92% of consumers") == {"92|pct"}
+    assert numeric_tokens("under 20 seconds") == {"20|"}
+
+
+def test_supported_numeric_claim_has_no_unsupported_flags():
+    assert find_unsupported_claims("Agentcard raised $8M in seed funding.", ["The company raised $8M in seed funding from Peak XV."]) == []
+
+
+def test_unsupported_numeric_claim_is_flagged():
+    unsupported = find_unsupported_claims("The platform raised $8M in seed funding.", ["Some unrelated statement."])
+    assert unsupported
+    assert any("$8M" in text for text in unsupported)
+
+
+def test_absolute_superlative_claim_is_flagged_without_qualifier():
+    assert find_unsupported_claims("The first native billing integration is now live.", []) != []
+    assert find_unsupported_claims("The first native billing integration was reportedly live.", ["The first native billing integration was reportedly live."]) == []
+
+
+def test_negated_existence_claim_is_flagged():
+    assert find_unsupported_claims("No product in the market provides this today.", []) != []
+
+
+def test_intelligence_generation_rejects_unsupported_claims(db):
+    company = make_company(db)
+    payload = _intelligence_payload("The platform raised $8M in seed funding.")
+    result = StructuredResult(payload, Usage(10, 5, "test-model"), "test-model")
+    with patch("app.intelligence.report.generate_structured", return_value=result):
+        with pytest.raises(AIError):
+            generate_intelligence_report(db, company.id)
+
+
+def test_intelligence_generation_accepts_supported_claims(db):
+    company = make_company(db)
+    evidence = _evidence(db, company, "https://agentcard.com/blog/seed", "Agentcard raised $8M in seed funding from Peak XV.")
+
+    payload = _intelligence_payload("Agentcard raised $8M in seed funding.")
+    result = StructuredResult(payload, Usage(10, 5, "test-model"), "test-model")
+    with patch("app.intelligence.report.generate_structured", return_value=result):
+        report = generate_intelligence_report(db, company.id)
+
+    assert report.findings_count == 0
+    findings = db.execute(select(IntelligenceFinding).where(IntelligenceFinding.company_id == company.id)).scalars().all()
+    assert findings == []
+
+
+def test_opportunity_generation_skips_unsupported_opportunities(db):
+    company = make_company(db)
+    evidence = _evidence(db, company, "https://agentcard.com/opencommerce", "Opencommerce processes purchases in under 20 seconds.")
+
+    payload = OpportunitiesPayload(
+        opportunities=[
+            OpportunityGenPayload(
+                title="Cut checkout latency",
+                description="Reduce checkout time.",
+                growth_category="conversion",
+                target_outcome="Faster checkout",
+                intervention="Streamline checkout.",
+                expected_impact="Reduce checkout to under 5 minutes.",
+                confidence=0.7,
+                effort=4,
+                evidence_ids=[evidence.id],
+            )
+        ]
+    )
+    result = StructuredResult(payload, Usage(5, 4, "test-model"), "test-model")
+    with patch("app.opportunities.engine.generate_structured", return_value=result):
+        created = generate_opportunities(db, company.id)
+
+    assert created == []
+
+
+def test_opportunity_generation_creates_supported_opportunities(db):
+    company = make_company(db)
+    evidence = _evidence(db, company, "https://agentcard.com/opencommerce", "Opencommerce processes purchases in under 20 seconds.")
+
+    payload = OpportunitiesPayload(
+        opportunities=[
+            OpportunityGenPayload(
+                title="Publish latency benchmarks",
+                description="Surface latency benchmarks.",
+                growth_category="conversion",
+                target_outcome="Faster checkout",
+                intervention="Publish benchmarks.",
+                expected_impact="Opencommerce completes purchases under 20 seconds.",
+                confidence=0.7,
+                effort=4,
+                evidence_ids=[evidence.id],
+            )
+        ]
+    )
+    result = StructuredResult(payload, Usage(5, 4, "test-model"), "test-model")
+    with patch("app.opportunities.engine.generate_structured", return_value=result):
+        created = generate_opportunities(db, company.id)
+
+    assert len(created) == 1
+
+
+def test_diagnostics_generation_rejects_unsupported_claims(db):
+    company = make_company(db)
+    payload = DiagnosticsPayload(
+        summary="Activation friction found.",
+        findings=[
+            DiagnosticFindingPayload(
+                dimension="activation",
+                problem_statement="Mandatory calls slow onboarding.",
+                description="The setup process takes under 5 minutes to complete.",
+                category="confirmed_issue",
+                severity=3,
+                confidence=0.9,
+            )
+        ],
+    )
+    result = StructuredResult(payload, Usage(2, 3, "test-model"), "test-model")
+    with patch("app.diagnostics.run.generate_structured", return_value=result):
+        with pytest.raises(AIError):
+            generate_diagnostics(db, company.id)
