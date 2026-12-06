@@ -98,7 +98,10 @@ export function MarkerCircle({
         setDash({ length, offset: 0 });
         return;
       }
-      setDash({ length, offset: length });
+      // Begin with a short visible lead instead of a zero-length dash: the
+      // stroke flows out of the starting point like a pencil touching down,
+      // rather than sitting as a stationary dot before it moves.
+      setDash({ length, offset: length - 10 });
       frame = requestAnimationFrame(() => setDash({ length, offset: 0 }));
     });
 
