@@ -198,7 +198,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
               box there; from sm up there is room to extend below the word. */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute -inset-x-[max(15%,100px)] -top-[0.18em] -bottom-[0.22em]"
+            className="pointer-events-none absolute -inset-x-[max(15%,10px)] -top-[0.18em] bottom-[0.03em] sm:-inset-x-[max(15%,100px)] sm:-bottom-[0.22em]"
             aria-hidden="true"
           >
             {growthSettled ? <MarkerCircle color="#ffffff" className="opacity-90" drawOnMount /> : null}
@@ -354,12 +354,12 @@ export function LandingPage() {
               {WORKFLOW.map((item, index) => (
                 <li key={item.step}>
                   <Reveal delay={index < 4 ? index * 40 : 0}>
-                    <div className="grid grid-cols-[3.2rem_1fr] gap-x-4 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-baseline sm:gap-x-8">
-                      <span className="font-display text-[13px] uppercase tracking-[0.08em] text-ink/55">{item.step}</span>
+                    <div className="grid grid-cols-[2.6rem_1fr] gap-x-3 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-baseline sm:gap-x-8">
+                      <span className="pt-0.5 font-display text-[13px] uppercase tracking-[0.08em] text-ink/55 sm:pt-0">{item.step}</span>
                       <h3 className="font-display text-[clamp(1.25rem,2.4vw,1.75rem)] uppercase leading-none">
                         {item.name}
                       </h3>
-                      <p className="col-span-2 mt-1 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0">
+                      <p className="col-start-2 mt-1.5 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0">
                         {item.copy}
                       </p>
                     </div>
