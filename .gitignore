@@ -31,3 +31,8 @@ frontend/visual-review/
 *.db
 *.db.bak-*
 frontend/frontend-dev.log
+
+# local source mirrors of assets already tracked in frontend/public and personal design notes
+/Adrenaline Vid GrowthOS 1 (1).mp4
+/G Growth Logo.webp
+/Design_file_BMW.md
