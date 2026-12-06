@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -17,46 +18,14 @@ const NAV_LINKS = [
 ] as const;
 
 const WORKFLOW = [
-  {
-    step: "01",
-    name: "Research",
-    copy: "Crawls your site within robots.txt, keeping every page it scanned.",
-  },
-  {
-    step: "02",
-    name: "Evidence",
-    copy: "Every claim becomes a record: source URL, excerpt and date.",
-  },
-  {
-    step: "03",
-    name: "Diagnosis",
-    copy: "Findings carry severity, confidence, a root cause and a validation path.",
-  },
-  {
-    step: "04",
-    name: "Opportunities",
-    copy: "Scored from confidence and effort, so the ranking is explainable.",
-  },
-  {
-    step: "05",
-    name: "Experiments",
-    copy: "One opportunity becomes a hypothesis, baseline, target and guardrails.",
-  },
-  {
-    step: "06",
-    name: "Execution",
-    copy: "The experiment becomes owned tasks; approval-gated work waits.",
-  },
-  {
-    step: "07",
-    name: "Measurement",
-    copy: "Actual numbers by hand or CSV. Empty is never treated as zero.",
-  },
-  {
-    step: "08",
-    name: "Outcome review",
-    copy: "Compare the result with the target, then record what was learned.",
-  },
+  { step: "01", name: "Research", copy: "Crawls your site within robots.txt, keeping every page it scanned." },
+  { step: "02", name: "Evidence", copy: "Every claim becomes a record: source URL, excerpt and date." },
+  { step: "03", name: "Diagnosis", copy: "Findings carry severity, confidence, a root cause and a validation path." },
+  { step: "04", name: "Opportunities", copy: "Scored from confidence and effort, so the ranking is explainable." },
+  { step: "05", name: "Experiments", copy: "One opportunity becomes a hypothesis, baseline, target and guardrails." },
+  { step: "06", name: "Execution", copy: "The experiment becomes owned tasks; approval-gated work waits." },
+  { step: "07", name: "Measurement", copy: "Actual numbers by hand or CSV. Empty is never treated as zero." },
+  { step: "08", name: "Outcome review", copy: "Compare the result with the target, then record what was learned." },
 ] as const;
 
 const CAPABILITIES = [
@@ -70,22 +39,11 @@ const CAPABILITIES = [
   { name: "Workspaces & access", copy: "Every record is scoped to your workspace. Admin views are server-enforced." },
 ] as const;
 
-/** The rotating inputs: each one is a different thing a business turns into growth. */
 const PHRASES = ["INSIGHTS", "IDEAS", "ACTION", "PLANS", "AMBITION"] as const;
 const HOLD_MS = 2600;
-/** The word on stage while the headline enters; rotation continues from here. */
 const INITIAL_PHRASE = "AMBITION";
-/** Hero entrance order: TURN → word → INTO → GROWTH. */
 const ENTRANCE = { turn: 0, word: 120, into: 240, growth: 400 } as const;
 
-/**
- * Guards the brand intro against replaying during client-side navigation.
- *
- * A module-level flag (not storage) is deliberate: it survives route changes
- * inside this page load, but a full reload starts a fresh visit and shows the
- * intro again. `sessionStorage` would hide it for the whole tab session, which
- * made it look like the intro did not exist.
- */
 let introShownInThisPageLoad = false;
 
 function subscribeToReducedMotion(callback: () => void) {
@@ -102,55 +60,67 @@ function useReducedMotion(): boolean {
   );
 }
 
-/**
- * Kinetic headline: the middle word rolls vertically while GROWTH stays put.
- *
- * The slot is sized by the widest phrase (every phrase stacked in one grid
- * cell), so the fixed word never shifts and no letter is clipped. Each part
- * enters in sequence once `revealed` is true. Screen readers get one static
- * label, not every phrase.
- */
 function RollingHeadline({ revealed }: { revealed: boolean }) {
   const reducedMotion = useReducedMotion();
   const [index, setIndex] = useState(() => PHRASES.indexOf(INITIAL_PHRASE));
-  // Flipped by GROWTH's own entrance animation ending, so the marker drawing
-  // is triggered by real animation completion rather than a guessed timeout.
   const [growthSettled, setGrowthSettled] = useState(false);
 
   useEffect(() => {
     if (reducedMotion || !revealed) return;
-    const timer = window.setInterval(() => setIndex((current) => (current + 1) % PHRASES.length), HOLD_MS);
+    const timer = window.setInterval(
+      () => setIndex((current) => (current + 1) % PHRASES.length),
+      HOLD_MS
+    );
     return () => window.clearInterval(timer);
   }, [reducedMotion, revealed]);
 
   const count = PHRASES.length;
   const half = Math.floor(count / 2);
+
   const entranceClass = (delay: number) => ({
     className: cn(revealed ? "gs-hero-enter" : "opacity-0"),
     style: { animationDelay: `${delay}ms` },
   });
 
   return (
-    <h1 aria-label="Turn insights into growth." className="text-center font-display uppercase text-cream">
-      <span aria-hidden="true" className="block text-[clamp(1.6rem,5vw,4.4rem)] leading-[0.95]">
-        <span className={cn("inline-block", entranceClass(ENTRANCE.turn).className)} style={entranceClass(ENTRANCE.turn).style}>
+    <h1
+      aria-label="Turn insights into growth."
+      className="text-center font-display uppercase text-cream"
+    >
+      {/* TURN / ROTATING WORD / INTO */}
+      <span
+        aria-hidden="true"
+        className="block text-[clamp(2.1rem,7.5vw,5rem)] leading-[0.95] sm:text-[clamp(1.9rem,6vw,5rem)]"
+      >
+        <span
+          className={cn("inline-block", entranceClass(ENTRANCE.turn).className)}
+          style={entranceClass(ENTRANCE.turn).style}
+        >
           Turn
         </span>{" "}
-        {/* Every phrase is stacked in one grid cell: the widest word sets the
-            slot, so the fixed word never shifts and nothing is clipped. */}
+
         <span
-          className={cn("relative inline-grid overflow-y-hidden align-bottom", entranceClass(ENTRANCE.word).className)}
+          className={cn(
+            "relative inline-grid overflow-y-hidden align-bottom",
+            entranceClass(ENTRANCE.word).className
+          )}
           style={entranceClass(ENTRANCE.word).style}
         >
           {PHRASES.map((phrase) => (
-            <span key={`size-${phrase}`} className="invisible col-start-1 row-start-1" aria-hidden="true">
+            <span
+              key={`size-${phrase}`}
+              className="invisible col-start-1 row-start-1"
+              aria-hidden="true"
+            >
               {phrase}
             </span>
           ))}
+
           {PHRASES.map((phrase, position) => {
             let offset = position - index;
             if (offset < -half) offset += count;
             if (offset > half) offset -= count;
+
             return (
               <span
                 key={phrase}
@@ -167,44 +137,52 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
             );
           })}
         </span>{" "}
-        <span className={cn("inline-block", entranceClass(ENTRANCE.into).className)} style={entranceClass(ENTRANCE.into).style}>
+
+        <span
+          className={cn("inline-block", entranceClass(ENTRANCE.into).className)}
+          style={entranceClass(ENTRANCE.into).style}
+        >
           Into
         </span>
       </span>
+
+      {/* GROWTH */}
       <span
         aria-hidden="true"
         className={cn(
-          // Compact but real separation: enough for the loop's top arc, without
-          // a band of empty space between the two headline lines.
-          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
+          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(5.2rem,21vw,15rem)] leading-[0.95] text-hero-red glow-red-soft sm:text-[clamp(4.3rem,18vw,15rem)] sm:leading-[0.82]",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
         onAnimationEnd={(event) => {
-          if (event.target === event.currentTarget && event.animationName === "gs-hero-rise") {
+          if (
+            event.target === event.currentTarget &&
+            event.animationName === "gs-hero-rise"
+          ) {
             setGrowthSettled(true);
           }
         }}
       >
+        {/* This wrapper is NOT scaled. Circle and underline stay independent. */}
         <span className="relative inline-block">
-          Growth.
-          {/* The loop is positioned against the GROWTH word itself. Its wrapper
-              edges are the visible ellipse bounds (MarkerCircle's viewBox is
-              the path's measured bbox): sides are a share of the word width
-              with a 10px floor; top and bottom are independent offsets.
-              The glyphs overshoot the line box by ~0.035em above and end at the
-              baseline ~0.01em below it. On phones the approved underline sits
-              only ~2px under the baseline, so the bottom stays just inside the
-              box there; from sm up there is room to extend below the word. */}
+          {/* Only the actual letters are stretched on mobile. */}
+          <span className="inline-block origin-center scale-x-[1.04] scale-y-[1.3] sm:scale-x-100 sm:scale-y-100">
+            Growth.
+          </span>
+
+          {/* Independent circle */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute -inset-x-[max(15%,10px)] -top-[0.18em] bottom-[0.03em] sm:-inset-x-[max(15%,100px)] sm:-bottom-[0.22em]"
+            className="pointer-events-none absolute left-[-17%] right-[-17%] top-[-0.26em] bottom-[-0.35em] sm:left-[-15%] sm:right-[-15%] sm:top-[-0.18em] sm:bottom-[-0.22em]"
             aria-hidden="true"
           >
-            {growthSettled ? <MarkerCircle color="#ffffff" className="opacity-90" drawOnMount /> : null}
+            {growthSettled ? (
+              <MarkerCircle color="#ffffff" className="opacity-90" drawOnMount />
+            ) : null}
           </span>
-          {/* Underline sits well below the word, clear of the loop. */}
-          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
+
+          {/* Independent underline */}
+          <span className="absolute bottom-[-0.30em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full sm:bottom-[-0.16em]">
             <MarkerUnderline />
           </span>
         </span>
@@ -216,6 +194,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
 export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
+
   const [intro, setIntro] = useState<"logo" | "fade" | "done">(() => {
     if (typeof window === "undefined") return "done";
     if (introShownInThisPageLoad) return "done";
@@ -225,7 +204,6 @@ export function LandingPage() {
 
   useEffect(() => {
     if (intro !== "logo") return;
-    // Set immediately so an internal route change never replays it.
     introShownInThisPageLoad = true;
     const timer = window.setTimeout(() => setIntro("fade"), 2000);
     return () => window.clearTimeout(timer);
@@ -237,13 +215,12 @@ export function LandingPage() {
     return () => window.clearTimeout(timer);
   }, [intro]);
 
-  // The headline starts as the splash begins to fade, so the two motions meet.
   const revealed = intro !== "logo";
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
       {intro !== "done" ? <IntroSplash fading={intro === "fade"} /> : null}
-      {/* No-JS fallback: reveal wrappers stay visible without the observer. */}
+
       <noscript>
         <style>{".gs-reveal{opacity:1 !important;transform:none !important}"}</style>
       </noscript>
@@ -255,12 +232,10 @@ export function LandingPage() {
         Skip to content
       </a>
 
+      {/* Header */}
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="flex h-16 items-center gap-4 px-5 sm:px-8 lg:px-[2.34375rem]">
           <Link href="/" aria-label="GrowthOS home" className="min-w-0">
-            {/* The asset is 1536×1024 with the illustration in only the middle
-                ~35%×44%; h-12 plus the negative side margins sizes and seats the
-                visible mark, not its transparent padding. */}
             <Wordmark priority markClassName="h-12 -mx-[23px]" />
           </Link>
 
@@ -312,12 +287,8 @@ export function LandingPage() {
       </header>
 
       <main id="main">
-        {/* ---------------------------------------------------------------- */}
-        {/* 01 / Hero                                                        */}
-        {/* ---------------------------------------------------------------- */}
+        {/* 01 / Hero */}
         <section className="relative isolate flex min-h-[calc(100svh-4rem)] items-center justify-center overflow-hidden bg-ink">
-          {/* The supplied film plays as a full-bleed background, cover-cropped
-              (never stretched), muted and inline. Its source file is untouched. */}
           <video
             className="absolute inset-0 h-full w-full object-cover"
             src="/media/growthos-hero.mp4"
@@ -330,7 +301,7 @@ export function LandingPage() {
             aria-hidden="true"
             tabIndex={-1}
           />
-          {/* One flat translucent layer keeps the film visible under the type. */}
+
           <div aria-hidden="true" className="absolute inset-0 bg-ink/65" />
 
           <div className="relative w-full px-5 py-16 sm:px-8 lg:px-[2.34375rem]">
@@ -338,9 +309,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* 02 / The loop                                                    */}
-        {/* ---------------------------------------------------------------- */}
+        {/* 02 / The loop */}
         <section id="loop" className="scroll-mt-16 px-3 pt-[1.875rem] sm:px-6">
           <div className="bg-khaki px-5 pb-16 pt-12 text-ink sm:px-10 sm:pb-20 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
@@ -355,7 +324,9 @@ export function LandingPage() {
                 <li key={item.step}>
                   <Reveal delay={index < 4 ? index * 40 : 0}>
                     <div className="grid grid-cols-[2.6rem_1fr] gap-x-3 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-baseline sm:gap-x-8">
-                      <span className="pt-0.5 font-display text-[13px] uppercase tracking-[0.08em] text-ink/55 sm:pt-0">{item.step}</span>
+                      <span className="pt-0.5 font-display text-[13px] uppercase tracking-[0.08em] text-ink/55 sm:pt-0">
+                        {item.step}
+                      </span>
                       <h3 className="font-display text-[clamp(1.25rem,2.4vw,1.75rem)] uppercase leading-none">
                         {item.name}
                       </h3>
@@ -370,9 +341,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* 03 / Capabilities                                                */}
-        {/* ---------------------------------------------------------------- */}
+        {/* 03 / Capabilities */}
         <section id="capabilities" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-bg pb-16 pt-16 sm:pb-20 sm:pt-20">
             <Reveal>
@@ -402,7 +371,9 @@ export function LandingPage() {
                         aria-hidden="true"
                       />
                     </div>
-                    <p className="text-[13.5px] leading-relaxed text-fg-muted">{capability.copy}</p>
+                    <p className="text-[13.5px] leading-relaxed text-fg-muted">
+                      {capability.copy}
+                    </p>
                   </div>
                 </Reveal>
               ))}
@@ -410,9 +381,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* 04 / Begin                                                       */}
-        {/* ---------------------------------------------------------------- */}
+        {/* 04 / Begin */}
         <section id="begin" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-hero-red px-5 pb-14 pt-12 text-cream sm:px-10 sm:pb-16 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
@@ -423,6 +392,7 @@ export function LandingPage() {
                 the loop.
               </h2>
             </Reveal>
+
             <Reveal delay={80}>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
@@ -448,15 +418,14 @@ export function LandingPage() {
         </section>
       </main>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Footer                                                             */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Footer */}
       <footer className="px-5 py-10 sm:px-8 lg:px-[2.34375rem]">
         <div className="flex flex-col gap-8 border-t border-line pt-8 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-3">
             <Wordmark />
             <p className="meta">Evidence-led growth operations</p>
           </div>
+
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-12 gap-y-2 sm:grid-cols-1">
             {NAV_LINKS.map((link) => (
               <a
@@ -481,8 +450,11 @@ export function LandingPage() {
             </Link>
           </nav>
         </div>
+
         <div className="mt-8 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10.5px] uppercase tracking-[0.16em] text-fg-subtle">GrowthOS · Digital-first businesses</p>
+          <p className="text-[10.5px] uppercase tracking-[0.16em] text-fg-subtle">
+            GrowthOS · Digital-first businesses
+          </p>
           <p className="text-[10.5px] uppercase tracking-[0.16em] text-fg-subtle">
             Research → Diagnose → Prioritise → Experiment → Execute → Measure → Learn
           </p>
