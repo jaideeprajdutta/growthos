@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
 import { Reveal } from "@/components/landing/reveal";
 import { buttonClasses } from "@/components/ui/button";
-import { MarkerUnderline } from "@/components/ui/marker";
+import { MarkerCircle, MarkerUnderline } from "@/components/ui/marker";
 import { Wordmark } from "@/components/shared/wordmark";
 
 const NAV_LINKS = [
@@ -70,7 +70,6 @@ const CAPABILITIES = [
 
 /** The rotating inputs: each one is a different thing a business turns into growth. */
 const PHRASES = ["INSIGHTS", "IDEAS", "ACTION", "PLANS", "AMBITION"] as const;
-const LONGEST_PHRASE = PHRASES.reduce((longest, phrase) => (phrase.length > longest.length ? phrase : longest), "");
 const HOLD_MS = 2600;
 
 function subscribeToReducedMotion(callback: () => void) {
@@ -112,10 +111,16 @@ function RollingHeadline() {
       className="gs-hero-enter text-center font-display uppercase text-cream"
       style={{ animationDelay: "120ms" }}
     >
-      <span aria-hidden="true" className="block text-[clamp(1.9rem,6vw,5.4rem)] leading-[0.95]">
+      <span aria-hidden="true" className="block text-[clamp(1.6rem,5vw,4.4rem)] leading-[0.95]">
         Turn{" "}
-        <span className="relative inline-block overflow-hidden align-bottom" style={{ height: "1.02em" }}>
-          <span className="invisible">{LONGEST_PHRASE}</span>
+        {/* Every phrase is stacked in one grid cell: the widest word sets the
+            slot, so the fixed word never shifts and nothing is clipped. */}
+        <span className="relative inline-grid overflow-y-hidden align-bottom">
+          {PHRASES.map((phrase) => (
+            <span key={`size-${phrase}`} className="invisible col-start-1 row-start-1" aria-hidden="true">
+              {phrase}
+            </span>
+          ))}
           {PHRASES.map((phrase, position) => {
             let offset = position - index;
             if (offset < -half) offset += count;
@@ -125,7 +130,7 @@ function RollingHeadline() {
                 key={phrase}
                 data-rolling-word={phrase}
                 data-active={offset === 0 ? "true" : "false"}
-                className="absolute inset-0 transition-[transform,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                className="col-start-1 row-start-1 transition-[transform,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
                 style={{
                   transform: `translateY(${offset * 100}%)`,
                   opacity: offset === 0 ? 1 : 0,
@@ -136,14 +141,25 @@ function RollingHeadline() {
             );
           })}
         </span>{" "}
-        into
+        <span className="whitespace-nowrap">
+          In To
+        </span>
       </span>
       <span
         aria-hidden="true"
-        className="relative mt-1 block text-[clamp(3.6rem,13.5vw,12rem)] leading-[0.85] text-hero-red glow-red-soft sm:mt-2"
+        className="mt-1 block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft sm:mt-2"
       >
-        Growth.
-        <MarkerUnderline className="absolute -bottom-2 left-1/2 h-3 w-[92%] -translate-x-1/2 sm:-bottom-4 sm:h-5" />
+        <span className="relative inline-block">
+          Growth.
+          {/* Hand-drawn white pencil loop, deliberately wider than the word. */}
+          <span className="pointer-events-none absolute -inset-x-[0.07em] -top-[0.16em] -bottom-[0.04em]" aria-hidden="true">
+            <MarkerCircle color="#ffffff" className="opacity-90" />
+          </span>
+          {/* Underline sits a full gap below the word, not on its baseline. */}
+          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(8px,0.04em,16px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
+            <MarkerUnderline />
+          </span>
+        </span>
       </span>
     </h1>
   );
@@ -263,12 +279,12 @@ export function LandingPage() {
               {WORKFLOW.map((item, index) => (
                 <li key={item.step}>
                   <Reveal delay={index < 4 ? index * 40 : 0}>
-                    <div className="grid grid-cols-[3.2rem_1fr] gap-x-4 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-baseline sm:gap-x-8">
+                    <div className="grid grid-cols-[3.2rem_1fr] gap-x-4 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-start sm:gap-x-8">
                       <span className="font-display text-[13px] uppercase tracking-[0.08em] text-ink/55">{item.step}</span>
                       <h3 className="font-display text-[clamp(1.25rem,2.4vw,1.75rem)] uppercase leading-none">
                         {item.name}
                       </h3>
-                      <p className="col-span-2 mt-2 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0">
+                      <p className="col-span-2 mt-1 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0 sm:pt-0.5">
                         {item.copy}
                       </p>
                     </div>
@@ -303,7 +319,7 @@ export function LandingPage() {
                 <Reveal key={capability.name} delay={index < 4 ? index * 50 : 0}>
                   <div className="group flex h-full flex-col gap-2 border-b border-line px-2 py-6 transition-colors hover:bg-bg-raised sm:px-4">
                     <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="text-[13px] font-semibold uppercase tracking-[0.1em] text-fg">
+                      <h3 className="text-[14px] font-semibold uppercase tracking-[0.1em] text-fg">
                         {capability.name}
                       </h3>
                       <ArrowRight
@@ -311,7 +327,7 @@ export function LandingPage() {
                         aria-hidden="true"
                       />
                     </div>
-                    <p className="text-[13px] leading-relaxed text-fg-muted">{capability.copy}</p>
+                    <p className="text-[13.5px] leading-relaxed text-fg-muted">{capability.copy}</p>
                   </div>
                 </Reveal>
               ))}
@@ -325,7 +341,7 @@ export function LandingPage() {
         <section id="begin" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-hero-red px-5 pb-14 pt-12 text-cream sm:px-10 sm:pb-16 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
-              <p className="meta text-cream/70">04 / Begin</p>
+              <p className="meta text-white">04 / Begin</p>
               <h2 className="mt-5 font-display text-[clamp(2.6rem,8vw,7rem)] leading-[0.86] text-cream">
                 Start
                 <br />
