@@ -113,6 +113,9 @@ function useReducedMotion(): boolean {
 function RollingHeadline({ revealed }: { revealed: boolean }) {
   const reducedMotion = useReducedMotion();
   const [index, setIndex] = useState(() => PHRASES.indexOf(INITIAL_PHRASE));
+  // Flipped by GROWTH's own entrance animation ending, so the marker drawing
+  // is triggered by real animation completion rather than a guessed timeout.
+  const [growthSettled, setGrowthSettled] = useState(false);
 
   useEffect(() => {
     if (reducedMotion || !revealed) return;
@@ -177,6 +180,11 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.animationName === "gs-hero-rise") {
+            setGrowthSettled(true);
+          }
+        }}
       >
         <span className="relative inline-block">
           Growth.
@@ -193,7 +201,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
             className="pointer-events-none absolute -inset-x-[max(3.5%,10px)] -top-[0.13em] bottom-[0.03em] sm:bottom-[-0.06em]"
             aria-hidden="true"
           >
-            <MarkerCircle color="#ffffff" className="opacity-90" />
+            {growthSettled ? <MarkerCircle color="#ffffff" className="opacity-90" drawOnMount /> : null}
           </span>
           {/* Underline sits well below the word, clear of the loop. */}
           <span className="absolute -bottom-[0.2em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">

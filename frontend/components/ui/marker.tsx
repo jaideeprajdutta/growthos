@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -38,7 +41,51 @@ export function MarkerUnderline({
   );
 }
 
-export function MarkerCircle({ className, color = "var(--cream)" }: { className?: string; color?: string }) {
+export function MarkerCircle({
+  className,
+  color = "var(--cream)",
+  drawOnMount = false,
+}: {
+  className?: string;
+  color?: string;
+  /** Animate the existing path once, as if it were being drawn by hand. */
+  drawOnMount?: boolean;
+}) {
+  const pathRef = useRef<SVGPathElement>(null);
+  const [dash, setDash] = useState<{ length: number; offset: number } | null>(null);
+
+  useEffect(() => {
+    if (!drawOnMount) return;
+    const path = pathRef.current;
+    if (!path) return;
+    // Real path length, measured from the rendered geometry.
+    const length = path.getTotalLength();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setDash({ length, offset: 0 });
+      return;
+    }
+    // Hide the stroke first, then let the browser paint that state before
+    // transitioning the offset to zero. Two frames guarantees the transition
+    // starts from the hidden state instead of flashing the full oval.
+    setDash({ length, offset: length });
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setDash({ length, offset: 0 }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drawOnMount]);
+
+  const drawStyle = drawOnMount
+    ? dash
+      ? {
+          strokeDasharray: `${dash.length} ${dash.length}`,
+          strokeDashoffset: dash.offset,
+          // Duration and curve live with the rest of the motion vocabulary.
+          transition:
+            dash.offset === 0 ? "stroke-dashoffset var(--motion-draw) var(--motion-ease-draw)" : undefined,
+        }
+      : { visibility: "hidden" as const }
+    : undefined;
+
   return (
     <svg
       aria-hidden="true"
@@ -54,11 +101,13 @@ export function MarkerCircle({ className, color = "var(--cream)" }: { className?
       fill="none"
     >
       <path
+        ref={pathRef}
         d="M148 9C79 6 19 28 10 60c-9 33 46 51 126 52 79 2 147-16 154-47 6-29-49-52-124-55-15 0-29 1-42 3"
         stroke={color}
         strokeWidth="2.5"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
+        style={drawStyle}
       />
     </svg>
   );

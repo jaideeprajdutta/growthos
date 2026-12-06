@@ -92,6 +92,9 @@
   --motion-hero: 850ms;
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-distance: 6px;
+  /* One-shot pencil draw for the hero marker loop. */
+  --motion-draw: 2000ms;
+  --motion-ease-draw: cubic-bezier(0.4, 0, 0.25, 1);
 }
 
 @theme inline {
