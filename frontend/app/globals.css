@@ -267,11 +267,18 @@ body {
   background: var(--line-ink);
 }
 
-/* Red glow only behind a single shouting display word — never on cards. */
+/* Red glow only behind a single shouting display word — never on cards.
+   The softer variant is for type set over imagery, where a hard neon edge
+   would fight the film underneath. */
 .glow-red {
   text-shadow:
     0 0 28px rgb(245 28 32 / 0.55),
     0 0 70px rgb(245 28 32 / 0.28);
+}
+.glow-red-soft {
+  text-shadow:
+    0 0 22px rgb(245 28 32 / 0.32),
+    0 0 60px rgb(245 28 32 / 0.14);
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,41 +419,6 @@ body {
   opacity: 1;
   transform: translateY(0);
   will-change: auto;
-}
-
-/* Ambient light drift. Deliberately slow: 48s–80s loops, tiny distances. */
-@keyframes gs-drift-a {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(5%, 4%, 0) scale(1.09);
-  }
-}
-@keyframes gs-drift-b {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1.04);
-  }
-  50% {
-    transform: translate3d(-6%, 5%, 0) scale(0.96);
-  }
-}
-.gs-drift-a {
-  animation: gs-drift-a 48s ease-in-out infinite;
-}
-.gs-drift-b {
-  animation: gs-drift-b 64s ease-in-out infinite;
-}
-.gs-drift-c {
-  animation: gs-drift-a 80s ease-in-out infinite reverse;
-}
-
-/* Static film grain over the hero: one tiled SVG noise, no animation. */
-.grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
-  mix-blend-mode: overlay;
 }
 
 /* Reveal content must never be hidden for reduced-motion users. */

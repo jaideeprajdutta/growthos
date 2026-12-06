@@ -1,23 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
-import { AnimatedBackdrop } from "@/components/landing/animated-backdrop";
 import { Reveal } from "@/components/landing/reveal";
 import { buttonClasses } from "@/components/ui/button";
 import { MarkerUnderline } from "@/components/ui/marker";
 import { Wordmark } from "@/components/shared/wordmark";
-import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "#product", label: "Product" },
-  { href: "#workflow", label: "Workflow" },
+  { href: "#loop", label: "The loop" },
   { href: "#capabilities", label: "Capabilities" },
+  { href: "#begin", label: "Begin" },
 ] as const;
-
-const LOOP = ["Research", "Diagnose", "Prioritise", "Experiment", "Execute", "Measure", "Learn"] as const;
 
 const WORKFLOW = [
   {
@@ -73,35 +68,90 @@ const CAPABILITIES = [
   { name: "Workspaces & access", copy: "Every record is scoped to your workspace. Admin views are server-enforced." },
 ] as const;
 
-const SHOWCASE = [
-  {
-    src: "/showcase/overview.png",
-    alt: "The GrowthOS overview screen: next recommended action, running experiments and recent activity",
-    label: "Overview",
-    caption: "One next action, computed from what is actually recorded.",
-  },
-  {
-    src: "/showcase/opportunities.png",
-    alt: "The GrowthOS opportunities screen listing prioritised opportunities with status and scores",
-    label: "Opportunities",
-    caption: "Ranked by a deterministic score, each with its supporting evidence.",
-  },
-  {
-    src: "/showcase/experiment.png",
-    alt: "An experiment detail screen with hypothesis, lifecycle status and execution tasks",
-    label: "Experiment",
-    caption: "Hypothesis, lifecycle and tasks on a single record.",
-  },
-  {
-    src: "/showcase/intelligence.png",
-    alt: "The GrowthOS business intelligence screen with research panel and generated findings",
-    label: "Intelligence",
-    caption: "Company understanding built from sourced research.",
-  },
-] as const;
+/** The rotating inputs: each one is a different thing a business turns into growth. */
+const PHRASES = ["INSIGHTS", "IDEAS", "ACTION", "PLANS", "AMBITION"] as const;
+const LONGEST_PHRASE = PHRASES.reduce((longest, phrase) => (phrase.length > longest.length ? phrase : longest), "");
+const HOLD_MS = 2600;
+
+function subscribeToReducedMotion(callback: () => void) {
+  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
+function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    subscribeToReducedMotion,
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => false
+  );
+}
+
+/**
+ * Kinetic headline: the middle word rolls vertically while GROWTH stays put.
+ *
+ * The slot is sized by the longest phrase (an invisible sizer), so the fixed
+ * word never shifts. Screen readers get one static label, not every phrase.
+ */
+function RollingHeadline() {
+  const reducedMotion = useReducedMotion();
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const timer = window.setInterval(() => setIndex((current) => (current + 1) % PHRASES.length), HOLD_MS);
+    return () => window.clearInterval(timer);
+  }, [reducedMotion]);
+
+  const count = PHRASES.length;
+  const half = Math.floor(count / 2);
+
+  return (
+    <h1
+      aria-label="Turn insights into growth."
+      className="gs-hero-enter text-center font-display uppercase text-cream"
+      style={{ animationDelay: "120ms" }}
+    >
+      <span aria-hidden="true" className="block text-[clamp(1.9rem,6vw,5.4rem)] leading-[0.95]">
+        Turn{" "}
+        <span className="relative inline-block overflow-hidden align-bottom" style={{ height: "1.02em" }}>
+          <span className="invisible">{LONGEST_PHRASE}</span>
+          {PHRASES.map((phrase, position) => {
+            let offset = position - index;
+            if (offset < -half) offset += count;
+            if (offset > half) offset -= count;
+            return (
+              <span
+                key={phrase}
+                data-rolling-word={phrase}
+                data-active={offset === 0 ? "true" : "false"}
+                className="absolute inset-0 transition-[transform,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                style={{
+                  transform: `translateY(${offset * 100}%)`,
+                  opacity: offset === 0 ? 1 : 0,
+                }}
+              >
+                {phrase}
+              </span>
+            );
+          })}
+        </span>{" "}
+        into
+      </span>
+      <span
+        aria-hidden="true"
+        className="relative mt-1 block text-[clamp(3.6rem,13.5vw,12rem)] leading-[0.85] text-hero-red glow-red-soft sm:mt-2"
+      >
+        Growth.
+        <MarkerUnderline className="absolute -bottom-2 left-1/2 h-3 w-[92%] -translate-x-1/2 sm:-bottom-4 sm:h-5" />
+      </span>
+    </h1>
+  );
+}
 
 export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
@@ -172,151 +222,38 @@ export function LandingPage() {
 
       <main id="main">
         {/* ---------------------------------------------------------------- */}
-        {/* Hero                                                             */}
+        {/* 01 / Hero                                                        */}
         {/* ---------------------------------------------------------------- */}
-        <section className="relative overflow-hidden border-b border-line">
-          <AnimatedBackdrop />
-          <div className="relative flex min-h-[calc(100svh-4rem)] flex-col px-5 pb-8 pt-14 sm:px-8 sm:pt-20 lg:px-[2.34375rem]">
-            <p className="gs-hero-enter eyebrow text-fg-muted" style={{ animationDelay: "60ms" }}>
-              Growth operating system
-            </p>
+        <section className="relative isolate flex min-h-[calc(100svh-4rem)] items-center justify-center overflow-hidden bg-ink">
+          {/* The supplied film plays as a full-bleed background, cover-cropped
+              (never stretched), muted and inline. Its source file is untouched. */}
+          <video
+            className="absolute inset-0 h-full w-full object-cover"
+            src="/media/growthos-hero.mp4"
+            poster="/media/growthos-hero-poster.jpg"
+            autoPlay={!reducedMotion}
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          {/* One flat translucent layer keeps the film visible under the type. */}
+          <div aria-hidden="true" className="absolute inset-0 bg-ink/65" />
 
-            <h1 className="gs-hero-enter mt-6 font-display text-[clamp(2.9rem,9.5vw,8.75rem)] leading-[0.85] text-fg sm:mt-8">
-              <span className="block">Turn insights</span>
-              <span className="block">
-                into{" "}
-                <span className="relative inline-block text-hero-red glow-red">
-                  growth.
-                  <MarkerUnderline className="absolute -bottom-2 left-0 h-3 w-full sm:-bottom-3" />
-                </span>
-              </span>
-            </h1>
-
-            <div className="mt-8 flex flex-col gap-6 sm:mt-10 sm:flex-row sm:items-end sm:justify-between">
-              <p
-                className="gs-hero-enter max-w-[46ch] text-[15px] leading-relaxed text-fg-muted sm:text-base"
-                style={{ animationDelay: "160ms" }}
-              >
-                Research, diagnose, prioritise, experiment, execute and measure in one loop. Every decision stays
-                traceable to the evidence behind it.
-              </p>
-              <div className="gs-hero-enter flex flex-wrap items-center gap-3" style={{ animationDelay: "240ms" }}>
-                <Link href="/register" className={buttonClasses({ variant: "primary", size: "lg" })}>
-                  Start with GrowthOS
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-                <Link href="/login" className={buttonClasses({ variant: "ink", size: "lg" })}>
-                  Sign in
-                </Link>
-              </div>
-            </div>
-
-            <div className="mt-auto pt-14" aria-hidden="true">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-4">
-                {LOOP.map((stage, index) => (
-                  <span key={stage} className="flex items-center gap-3">
-                    <span className="meta">{stage}</span>
-                    {index < LOOP.length - 1 ? <span className="text-fg-subtle">→</span> : null}
-                  </span>
-                ))}
-              </div>
-            </div>
+          <div className="relative w-full px-5 py-16 sm:px-8 lg:px-[2.34375rem]">
+            <RollingHeadline />
           </div>
         </section>
 
         {/* ---------------------------------------------------------------- */}
-        {/* Product introduction                                             */}
+        {/* 02 / The loop                                                    */}
         {/* ---------------------------------------------------------------- */}
-        <section id="product" className="scroll-mt-16 px-3 pt-[1.875rem] sm:px-6">
-          <div className="sheet px-5 pb-16 pt-12 sm:px-10 sm:pb-20 sm:pt-16 lg:px-[2.34375rem]">
-            <Reveal>
-              <p className="meta text-fg-on-sheet-muted">01 / Why GrowthOS</p>
-              <h2 className="mt-5 max-w-[18ch] font-display text-[clamp(2.1rem,5.2vw,4.4rem)] leading-[0.9] text-fg-on-sheet">
-                Most tools report. GrowthOS runs the loop.
-              </h2>
-            </Reveal>
-            <div className="mt-10 grid gap-8 sm:grid-cols-2 sm:gap-12">
-              <Reveal delay={60}>
-                <p className="max-w-[58ch] text-[15px] leading-relaxed text-fg-on-sheet-muted">
-                  Dashboards tell you what happened. GrowthOS connects the whole operating cycle: it researches your
-                  market, diagnoses bottlenecks, ranks opportunities, runs experiments and records what actually
-                  changed.
-                </p>
-              </Reveal>
-              <Reveal delay={120}>
-                <p className="max-w-[58ch] text-[15px] leading-relaxed text-fg-on-sheet-muted">
-                  Every finding cites the evidence it came from. You decide with the record in front of you, not a
-                  confident guess, and the history stays there when the next decision comes around.
-                </p>
-              </Reveal>
-            </div>
-          </div>
-        </section>
-
-        {/* ---------------------------------------------------------------- */}
-        {/* Product showcase                                                 */}
-        {/* ---------------------------------------------------------------- */}
-        <section className="px-3 sm:px-6">
-          <div className="bg-bg pt-16 pb-4 sm:pt-20">
-            <Reveal>
-              <div className="flex flex-wrap items-end justify-between gap-4 px-2 pb-8 sm:px-4">
-                <div>
-                  <p className="meta">02 / The workspace</p>
-                  <h2 className="mt-3 font-display text-[clamp(1.9rem,4.6vw,3.6rem)] leading-[0.92] text-fg">
-                    The actual product
-                  </h2>
-                </div>
-                <p className="max-w-[46ch] text-[13px] leading-relaxed text-fg-muted">
-                  Real screens from the working application, not concept art. Each one is reachable after you sign in.
-                </p>
-              </div>
-            </Reveal>
-
-            <div className="grid gap-10 sm:gap-14">
-              {SHOWCASE.map((shot, index) => (
-                <Reveal key={shot.src} delay={40}>
-                  <figure
-                    className={cn(
-                      "flex flex-col gap-4",
-                      index % 2 === 1 ? "sm:pl-[8%]" : "sm:pr-[8%]"
-                    )}
-                  >
-                    <div className="overflow-hidden border border-line-strong bg-bg-raised">
-                      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2.5" aria-hidden="true">
-                        <span className="h-2 w-2 rounded-full bg-hero-red/70" />
-                        <span className="h-2 w-2 rounded-full bg-khaki/50" />
-                        <span className="h-2 w-2 rounded-full bg-cream/25" />
-                        <span className="ml-3 truncate text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
-                          GrowthOS / {shot.label}
-                        </span>
-                      </div>
-                      <Image
-                        src={shot.src}
-                        alt={shot.alt}
-                        width={1440}
-                        height={900}
-                        sizes="(min-width: 1024px) 900px, 100vw"
-                        className="h-auto w-full"
-                      />
-                    </div>
-                    <figcaption className="flex items-baseline gap-3">
-                      <span className="font-display text-[13px] uppercase tracking-[0.06em] text-fg">{shot.label}</span>
-                      <span className="text-[12.5px] text-fg-muted">{shot.caption}</span>
-                    </figcaption>
-                  </figure>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ---------------------------------------------------------------- */}
-        {/* Workflow                                                         */}
-        {/* ---------------------------------------------------------------- */}
-        <section id="workflow" className="scroll-mt-16 px-3 pt-[1.875rem] sm:px-6">
+        <section id="loop" className="scroll-mt-16 px-3 pt-[1.875rem] sm:px-6">
           <div className="bg-khaki px-5 pb-16 pt-12 text-ink sm:px-10 sm:pb-20 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
-              <p className="meta text-ink/60">03 / The loop</p>
+              <p className="meta text-ink/60">02 / The loop</p>
               <h2 className="mt-5 max-w-[16ch] font-display text-[clamp(2.1rem,5.2vw,4.4rem)] leading-[0.9]">
                 Eight steps, one system
               </h2>
@@ -343,14 +280,14 @@ export function LandingPage() {
         </section>
 
         {/* ---------------------------------------------------------------- */}
-        {/* Capabilities                                                     */}
+        {/* 03 / Capabilities                                                */}
         {/* ---------------------------------------------------------------- */}
         <section id="capabilities" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-bg pb-16 pt-16 sm:pb-20 sm:pt-20">
             <Reveal>
               <div className="flex flex-wrap items-end justify-between gap-4 px-2 pb-10 sm:px-4">
                 <div>
-                  <p className="meta">04 / Capabilities</p>
+                  <p className="meta">03 / Capabilities</p>
                   <h2 className="mt-3 max-w-[16ch] font-display text-[clamp(1.9rem,4.6vw,3.6rem)] leading-[0.92] text-fg">
                     What is in the box
                   </h2>
@@ -383,12 +320,12 @@ export function LandingPage() {
         </section>
 
         {/* ---------------------------------------------------------------- */}
-        {/* Closing                                                          */}
+        {/* 04 / Begin                                                       */}
         {/* ---------------------------------------------------------------- */}
-        <section className="px-3 sm:px-6">
+        <section id="begin" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-hero-red px-5 pb-14 pt-12 text-cream sm:px-10 sm:pb-16 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
-              <p className="meta text-cream/70">05 / Begin</p>
+              <p className="meta text-cream/70">04 / Begin</p>
               <h2 className="mt-5 font-display text-[clamp(2.6rem,8vw,7rem)] leading-[0.86] text-cream">
                 Start
                 <br />
