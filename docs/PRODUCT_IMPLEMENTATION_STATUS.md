@@ -10,7 +10,7 @@ GrowthOS is publicly deployed at **₹0/month** and is ready for pilot onboardin
 | Backend | `https://growthos-api-l2v8.onrender.com` | Render Free web service |
 | Database | Supabase project `growthos` (`uwpdxeirbccffervydhp`) | Supabase Free PostgreSQL |
 
-The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and `/api/v1/health/ready` → `{"status":"ready"}`. Product routes require a bearer session. API docs are disabled in production. No paid plan, card verification, custom domain, AI credit, or paid add-on is used. See [DEPLOYMENT.md](DEPLOYMENT.md) for setup details.
+The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commit":"<git commit>"}` and `/api/v1/health/ready` → `{"status":"ready","migration":"<applied alembic revision>","commit":"<git commit>"}`. Product routes require a bearer session. API docs are disabled in production. No paid plan, card verification, custom domain, AI credit, or paid add-on is used. See [DEPLOYMENT.md](DEPLOYMENT.md) for setup details.
 
 ## Product shell and workflow
 
@@ -42,7 +42,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **148 passed**. Coverage includes CRUD/validation, research/crawler/robots, intelligence, diagnostics, opportunity scoring/dedup, AI-503 behaviour, deletion cascades, URL safety, Phase 5 analytics/feedback/admin/isolation/validation tests, plus regressions for report-scoped findings, persisted report sections, unique report versions, and opportunity-prompt duplicate/fabrication guardrails.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **159 passed** (includes the final functional-regression suite: opportunity delete/detach, learning-requires-measurement, deterministic scoring, validated experiment start, finite numbers, mixed datetime awareness, invalid-port safety, crawler host equivalence, execution `executed_at`, and duplicate-company handling).
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with 19 generated routes.
 
@@ -52,7 +52,16 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## AI status
 
-🟥 **Not active** — no AI provider or API key is configured. AI-dependent endpoints return a clear `503` and the UI surfaces the same message. Research, evidence, deterministic scoring, diagnostics tooling, experiments, execution, measurement, learning, analytics, and feedback remain fully functional without AI. No invented AI output is presented as real. Adding `AI_PROVIDER`/`AI_API_KEY` is the only step needed to enable generated intelligence, diagnoses, and opportunities.
+✅ **Active** — Google Gemini is configured in production: `AI_PROVIDER=gemini`, model `gemini-3.6-flash` (source: environment). AI-dependent endpoints now generate real reports instead of returning `503`.
+
+✅ Real authenticated production AI generations were performed and verified end-to-end (2026-12-06):
+
+- Intelligence: `POST /api/v1/companies/{id}/intelligence/generate?force_refresh=true` → **200**, new report `b6636426-2fc0-4d1a-94db-c58251a1e29c`, version 4, generated `2026-12-06T09:35:58Z`, 4 findings, invalid evidence references cleared, AI usage 6,986 input / 2,254 output tokens.
+- Diagnostics: `POST /api/v1/companies/{id}/diagnostics/generate` → **200**, new run `d3672e22-9116-409b-838e-c59341c891dd`, generated `2026-12-06T09:36:35Z`, AI usage 3,032 input / 1,498 output tokens.
+
+✅ Opportunity generation created new discovered opportunities (HTTP `201` → created) from the latest intelligence v4 + diagnostics run, with deterministic priority scores and duplicate-title handling.
+
+AI output quality is grounded in the evidence store and deterministic validation/fixing paths were applied (invalid evidence references cleared, report/findings scoping, unique report versions, prompt-level duplicate/fabrication guards). Residual unsupported-claim risk is documented under Known limitations — no fabricated output is presented as real, and failed AI requests are never surfaced as successes.
 
 ## Database
 
@@ -60,7 +69,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok"}` and 
 
 ## Known limitations
 
-- **AI features inactive** — see "AI status" above.
+- **AI quality** — intelligence summaries and diagnoses may still contain absolute financial/research claims not fully supported by cited evidence (e.g. `$8M` seed funding, `92%`, `$5,000/mo`, `1%`, "first native billing integration" overclaims); these are flagged for review rather than silently presented as verified fact. Older AI-generated opportunities with invented figures (`ebd61319…`, `fa6d7ff0…`) remain persisted in `discovered` status — preserved per product rules, not deleted.
 - **Render cold starts** — the free backend sleeps after inactivity; the first request can take about a minute.
 - **Research queue** — jobs run in-process, not through a durable queue. Interrupted runs are marked failed so the UI can offer a retry.
 - **Integrations** — the provider list is an honest manual catalog for this deployment; OAuth connection flows are not implemented.
