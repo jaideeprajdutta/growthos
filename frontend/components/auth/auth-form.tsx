@@ -5,11 +5,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { BrandLoader } from "@/components/shared/brand";
+import { Wordmark } from "@/components/shared/wordmark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkerUnderline } from "@/components/ui/marker";
 import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import { motion } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 
 /** A fixed origin is enough to validate that `next` is a relative, same-origin path. */
 const REDIRECT_BASE = "https://growthos.local";
@@ -43,14 +47,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 function BrandLockup({ className }: { className?: string }) {
   return (
     <Link href="/" className={className} aria-label="GrowthOS home">
-      <span className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center bg-logo-red font-display text-[1.1rem] leading-none text-cream">
-          G
-        </span>
-        <span className="font-display text-[1.35rem] leading-none text-fg">
-          Growth<span className="text-accent-text">OS</span>
-        </span>
-      </span>
+      <Wordmark priority size="auth" />
     </Link>
   );
 }
@@ -154,7 +151,7 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
           <BrandLockup />
         </div>
 
-        <div className="m-auto w-full max-w-[27rem] py-10">
+        <div className={cn("m-auto w-full max-w-[27rem] py-10", motion.page)}>
           <p className="eyebrow text-accent-text">{isRegister ? "Create workspace" : "Welcome back"}</p>
           <h1 className="mt-3 font-display display-md text-fg">
             {isRegister ? "Create your account" : "Sign in"}
@@ -275,10 +272,7 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
 function AuthFormFallback() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
-      <div className="flex flex-col items-center gap-4">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-        <p className="meta">Loading sign-in…</p>
-      </div>
+      <BrandLoader label="Loading sign-in…" />
     </div>
   );
 }

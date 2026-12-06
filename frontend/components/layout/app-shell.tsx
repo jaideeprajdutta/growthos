@@ -26,10 +26,13 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { FeedbackDialog } from "@/components/feedback/feedback-dialog";
+import { PageTransition } from "@/components/layout/page-transition";
 import { Wordmark } from "@/components/shared/wordmark";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, growthosApi } from "@/lib/api";
+import { motion } from "@/lib/motion";
+import { usePresence } from "@/lib/use-presence";
 import { cn } from "@/lib/utils";
 import type { Company } from "@/types";
 
@@ -82,7 +85,7 @@ function initials(value: string): string {
 }
 
 function BrandMark({ compact = false }: { compact?: boolean }) {
-  return <Wordmark compact={compact} />;
+  return <Wordmark compact={compact} size={compact ? "compact" : "rail"} />;
 }
 
 function CompanySelect({
@@ -157,7 +160,7 @@ function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boole
                   title={collapsed ? item.label : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "group relative flex items-center gap-2.5 rounded-[0.3rem] text-[11.5px] font-semibold uppercase tracking-[0.055em] transition-colors",
+                    "group relative flex items-center gap-2.5 rounded-[0.3rem] text-[11.5px] font-semibold uppercase tracking-[0.055em] motion-colors",
                     collapsed ? "justify-center px-0 py-2.5" : "px-2.5 py-2.5",
                     active
                       ? "bg-fg text-bg"
@@ -304,7 +307,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         aria-label="Main navigation"
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-bg-deep transition-[width] duration-200 lg:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-bg-deep transition-[width] duration-[var(--motion-base)] ease-[var(--motion-ease)] lg:flex",
           collapsed ? "w-[4.75rem]" : "w-[17rem]"
         )}
       >
@@ -472,7 +475,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
 
         <main className="w-full flex-1 px-4 pb-16 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pt-10">
-          <div className="mx-auto w-full max-w-[1560px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1560px]">
+            <PageTransition>{children}</PageTransition>
+          </div>
         </main>
 
         <footer className="border-t border-line px-4 py-5 sm:px-6 lg:px-10">
@@ -517,6 +522,7 @@ function MobileNav({
 }) {
   const pathname = usePathname();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const { present, exiting } = usePresence(open);
   const groups = [
     { label: "Workspace", items: WORKSPACE_NAV },
     { label: "Growth loop", items: GROWTH_NAV },
@@ -560,16 +566,24 @@ function MobileNav({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!present) return null;
 
   return (
     <div className="fixed inset-0 z-50 lg:hidden">
-      <div className="absolute inset-0 bg-black/80" onClick={onClose} aria-hidden="true" />
+      <div
+        className={cn("absolute inset-0 bg-black/80", exiting ? motion.backdropExit : motion.backdrop)}
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Navigation"
-        className="animate-drawer absolute inset-y-0 left-0 flex w-[88vw] max-w-[21.5rem] flex-col border-r border-line-strong bg-bg-deep"
+        aria-hidden={exiting || undefined}
+        className={cn(
+          "absolute inset-y-0 left-0 flex w-[88vw] max-w-[21.5rem] flex-col border-r border-line-strong bg-bg-deep",
+          exiting ? cn(motion.drawerExit, "pointer-events-none") : motion.drawer
+        )}
       >
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-4">
           <Link href="/" onClick={onClose} aria-label="GrowthOS home">
@@ -624,7 +638,7 @@ function MobileNav({
                         aria-current={active ? "page" : undefined}
                         onClick={onClose}
                         className={cn(
-                          "flex min-h-11 items-center gap-3 rounded-[0.3rem] px-2.5 text-[12px] font-semibold uppercase tracking-[0.055em] transition-colors",
+                          "flex min-h-11 items-center gap-3 rounded-[0.3rem] px-2.5 text-[12px] font-semibold uppercase tracking-[0.055em] motion-colors",
                           active ? "bg-fg text-bg" : "text-fg-muted hover:bg-bg-raised hover:text-fg"
                         )}
                       >

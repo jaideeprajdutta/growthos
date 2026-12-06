@@ -79,6 +79,19 @@
   --radius-sheet: 2.34375rem;
   --radius-card: 1rem;
   --radius-btn: 0.5rem;
+
+  /* Motion vocabulary: three speeds, one curve, one small distance.
+     Components reference these through lib/motion.ts recipes. */
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --motion-slow: 400ms;
+  --motion-sheet: 450ms;
+  --motion-drawer: 240ms;
+  --motion-reveal: 650ms;
+  --motion-intro: 900ms;
+  --motion-hero: 850ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-distance: 6px;
 }
 
 @theme inline {
@@ -347,7 +360,7 @@ body {
 }
 
 .animate-rise {
-  animation: gs-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gs-rise var(--motion-slow) var(--motion-ease) both;
 }
 
 @keyframes gs-sheet {
@@ -362,7 +375,7 @@ body {
 }
 
 .animate-sheet {
-  animation: gs-sheet 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gs-sheet var(--motion-sheet) var(--motion-ease) both;
 }
 
 @keyframes gs-drawer {
@@ -375,7 +388,161 @@ body {
 }
 
 .animate-drawer {
-  animation: gs-drawer 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gs-drawer var(--motion-drawer) var(--motion-ease) both;
+}
+
+@keyframes gs-drawer-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-drawer-out {
+  animation: gs-drawer-out var(--motion-drawer) var(--motion-ease) both;
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion system                                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Shared recipes used across the product. Values come from the
+ * --motion-* tokens above; components pick them through lib/motion.ts.
+ * Short distances, no bounce, no looping except the loading mark.
+ */
+
+@keyframes gs-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gs-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gs-panel-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.998);
+  }
+}
+
+@keyframes gs-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gs-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes gs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gs-brand-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.gs-page-enter {
+  animation: gs-page-in var(--motion-base) var(--motion-ease) both;
+}
+.gs-panel-enter {
+  animation: gs-panel-in var(--motion-base) var(--motion-ease) both;
+}
+.gs-panel-exit {
+  animation: gs-panel-out var(--motion-fast) var(--motion-ease) both;
+}
+.gs-backdrop-enter {
+  animation: gs-fade-in var(--motion-fast) linear both;
+}
+.gs-backdrop-exit {
+  animation: gs-fade-out var(--motion-fast) linear both;
+}
+.gs-toast-enter {
+  animation: gs-toast-in var(--motion-base) var(--motion-ease) both;
+}
+.gs-fade-enter {
+  animation: gs-fade-in var(--motion-base) var(--motion-ease) both;
+}
+.gs-brand-breathe {
+  animation: gs-brand-breathe 1.8s ease-in-out infinite;
+}
+
+/* Colour-only feedback for links and navigation items. */
+.motion-colors {
+  transition:
+    color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
+
+/* Button-style feedback: colour plus the existing 1px press. */
+.motion-control {
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+/* Restrained hover lift for genuinely interactive cards. */
+.motion-lift {
+  transition:
+    transform var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    background-color var(--motion-base) var(--motion-ease);
+}
+
+@media (hover: hover) {
+  .motion-lift:hover {
+    transform: translateY(-1px);
+  }
 }
 
 /* Marquee-free ticker rule used on the auth screen. */
@@ -422,11 +589,11 @@ body {
 }
 
 .gs-intro-mark {
-  animation: gs-intro-mark 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+  animation: gs-intro-mark var(--motion-intro) var(--motion-ease) 0.12s both;
 }
 
 .gs-hero-enter {
-  animation: gs-hero-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gs-hero-rise var(--motion-hero) var(--motion-ease) both;
 }
 
 /* Scroll reveal: set once by IntersectionObserver, never replayed. */
@@ -434,8 +601,8 @@ body {
   opacity: 0;
   transform: translateY(16px);
   transition:
-    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity var(--motion-reveal) var(--motion-ease),
+    transform var(--motion-reveal) var(--motion-ease);
   will-change: opacity, transform;
 }
 .gs-reveal.is-visible {

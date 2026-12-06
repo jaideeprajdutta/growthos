@@ -1,11 +1,11 @@
-import Image from "next/image";
-import { cn } from "@/lib/utils";
+import { BrandMark } from "@/components/shared/brand";
 
 /**
- * The GrowthOS graphic mark, exactly as supplied (1536×1024, RGBA).
+ * Backwards-compatible atom for the brand mark.
  *
- * The mark is already cream-on-red-on-transparent, so it is shown as-is on the
- * soot surfaces: no recolouring, no stretching, no cropping.
+ * Delegates to `BrandMark` so there is exactly one asset reference in the
+ * codebase. Kept for the landing intro splash, which needs its own art
+ * direction on top of the shared mark.
  */
 export function BrandLogo({
   className,
@@ -14,16 +14,5 @@ export function BrandLogo({
   className?: string;
   priority?: boolean;
 }) {
-  return (
-    <Image
-      src="/brand/growthos-mark.png"
-      alt=""
-      aria-hidden="true"
-      width={1536}
-      height={1024}
-      loading={priority ? "eager" : "lazy"}
-      fetchPriority={priority ? "high" : "auto"}
-      className={cn("h-8 w-auto shrink-0", className)}
-    />
-  );
+  return <BrandMark priority={priority} className={className} />;
 }

@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { Anton, Archivo } from "next/font/google";
 import { AppGate } from "@/components/auth/app-gate";
 import { AuthProvider } from "@/components/auth/auth-provider";
+import { BrandLoader } from "@/components/shared/brand";
 import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 
@@ -45,7 +46,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Suspense
               fallback={
                 <div className="flex min-h-screen items-center justify-center bg-bg px-6">
-                  <p className="meta">Loading GrowthOS…</p>
+                  <BrandLoader />
                 </div>
               }
             >

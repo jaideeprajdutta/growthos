@@ -6,6 +6,7 @@ import { sanitizeNext } from "@/components/auth/auth-form";
 import { useAuth } from "@/components/auth/auth-provider";
 import { LandingPage } from "@/components/landing/landing-page";
 import { AppShell } from "@/components/layout/app-shell";
+import { BrandLoader } from "@/components/shared/brand";
 import { Button } from "@/components/ui/button";
 
 const AUTH_ROUTES = new Set(["/login", "/register"]);
@@ -50,10 +51,7 @@ export function AppGate({ children }: { children: ReactNode }) {
 function AuthScreen() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-        <p className="meta">Loading GrowthOS…</p>
-      </div>
+      <BrandLoader />
     </div>
   );
 }

@@ -186,7 +186,7 @@ function CompanyCard({
   const initial = company.name.trim().charAt(0).toUpperCase() || "C";
   return (
     <Card
-      className={`group flex flex-col gap-4 p-4 transition-colors ${
+      className={`group flex flex-col gap-4 p-4 motion-lift ${
         isSelected ? "border-accent/40 bg-accent-soft/25" : "hover:border-line-strong"
       }`}
     >

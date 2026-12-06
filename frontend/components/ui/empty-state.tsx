@@ -1,3 +1,4 @@
+import { motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
@@ -14,6 +15,7 @@ export function EmptyState({ title, description, icon, action, className }: Empt
     <div
       className={cn(
         "flex flex-col items-start justify-center gap-5 rounded-[var(--radius-card)] border border-dashed border-line-strong bg-bg-muted/40 px-6 py-12 sm:px-10",
+        motion.fade,
         className
       )}
     >

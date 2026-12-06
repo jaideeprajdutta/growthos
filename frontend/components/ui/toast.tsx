@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { motion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
@@ -105,6 +106,7 @@ function ToastView({ item, onClose }: { item: ToastItem; onClose: () => void }) 
     <div
       className={cn(
         "pointer-events-auto w-full border border-line border-l-2 bg-bg-raised px-4 py-3",
+        motion.toast,
         KIND_CLASSES[item.kind]
       )}
     >

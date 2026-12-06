@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { motion } from "@/lib/motion";
 import type { ButtonHTMLAttributes } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "ink";
@@ -24,8 +25,7 @@ const SIZES: Record<ButtonSize, string> = {
   lg: "h-12 rounded-[0.6rem] px-6 text-[12.5px] tracking-[0.08em]",
 };
 
-const BASE =
-  "inline-flex cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap font-semibold uppercase transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45";
+const BASE = `inline-flex cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap font-semibold uppercase ${motion.control} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45`;
 
 /** Shared recipe so links can look like buttons without nesting a <button>. */
 export function buttonClasses({

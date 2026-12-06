@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { motion } from "@/lib/motion";
+import { usePresence } from "@/lib/use-presence";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
@@ -19,6 +21,7 @@ export function Dialog({ open, onClose, title, description, children, className,
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const { present, exiting } = usePresence(open);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -61,19 +64,30 @@ export function Dialog({ open, onClose, title, description, children, className,
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!present) return null;
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={ariaLabel ?? title ?? "Dialog"}>
-      <div className="absolute inset-0 bg-black/75" onClick={onClose} aria-hidden="true" />
+    <div
+      className={cn("fixed inset-0 z-50", exiting && "pointer-events-none")}
+      role="dialog"
+      aria-modal="true"
+      aria-hidden={exiting || undefined}
+      aria-label={ariaLabel ?? title ?? "Dialog"}
+    >
+      <div
+        className={cn("absolute inset-0 bg-black/75", exiting ? motion.backdropExit : motion.backdrop)}
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <div className="thin-scroll absolute inset-0 overflow-y-auto">
         <div className="flex min-h-full items-end justify-center sm:items-center sm:p-6">
           <div
             ref={panelRef}
             tabIndex={-1}
             className={cn(
-              "animate-sheet relative w-full max-w-md rounded-t-[1.75rem] border border-line-strong bg-bg-raised outline-none sm:rounded-[1rem] sm:shadow-[0_0_0_1px_rgba(0,0,0,0.6)]",
+              "relative w-full max-w-md rounded-t-[1.75rem] border border-line-strong bg-bg-raised outline-none sm:rounded-[1rem] sm:shadow-[0_0_0_1px_rgba(0,0,0,0.6)]",
               "max-h-[92dvh] overflow-y-auto thin-scroll",
+              exiting ? motion.panelExit : motion.panel,
               className
             )}
           >
