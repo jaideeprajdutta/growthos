@@ -374,8 +374,8 @@ export default function ExecutionPage() {
                     onClick={() => setActionFilter(filter.key)}
                     className={
                       active
-                        ? "inline-flex items-center gap-1.5 rounded-sm border border-fg bg-fg px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-bg transition-colors"
-                        : "inline-flex items-center gap-1.5 rounded-sm border border-line bg-bg-raised px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
+                        ? "inline-flex items-center gap-1.5 rounded-sm border border-fg bg-fg px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-bg transition-colors"
+                        : "inline-flex items-center gap-1.5 rounded-sm border border-line bg-bg-raised px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
                     }
                   >
                     {filter.label}

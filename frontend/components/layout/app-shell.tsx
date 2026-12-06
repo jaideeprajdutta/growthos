@@ -398,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <Link href="/" className="lg:hidden" aria-label="GrowthOS home">
+          <Link href="/" className="-m-2 p-2 lg:hidden" aria-label="GrowthOS home">
             <BrandMark compact />
           </Link>
 

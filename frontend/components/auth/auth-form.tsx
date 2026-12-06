@@ -114,12 +114,13 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
           <p className="eyebrow text-accent-text">Growth operating system</p>
           <h2 className="mt-5 font-display display-xl text-fg">
             Evidence in.
-            <br />
-            <span className="relative inline-block text-accent glow-red">
-              Growth
-              <MarkerUnderline className="absolute -bottom-1 left-0 h-4 w-full" color="var(--cream)" />
-            </span>{" "}
-            out.
+            <span className="mt-[0.07em] block">
+              <span className="relative inline-block text-accent glow-red">
+                Growth
+                <MarkerUnderline className="absolute -bottom-[0.16em] left-0 h-4 w-full" color="var(--cream)" />
+              </span>{" "}
+              out.
+            </span>
           </h2>
           <p className="mt-7 max-w-md text-sm leading-relaxed text-fg-muted">
             Research, diagnosis, opportunities, experiments and execution in one private workspace. Every
