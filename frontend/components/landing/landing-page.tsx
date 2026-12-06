@@ -3,10 +3,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
+import { IntroSplash } from "@/components/landing/intro-splash";
 import { Reveal } from "@/components/landing/reveal";
 import { buttonClasses } from "@/components/ui/button";
 import { MarkerCircle, MarkerUnderline } from "@/components/ui/marker";
 import { Wordmark } from "@/components/shared/wordmark";
+import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { href: "#loop", label: "The loop" },
@@ -71,6 +73,13 @@ const CAPABILITIES = [
 /** The rotating inputs: each one is a different thing a business turns into growth. */
 const PHRASES = ["INSIGHTS", "IDEAS", "ACTION", "PLANS", "AMBITION"] as const;
 const HOLD_MS = 2600;
+/** The word on stage while the headline enters; rotation continues from here. */
+const INITIAL_PHRASE = "AMBITION";
+/** Hero entrance order: TURN → word → INTO → GROWTH. */
+const ENTRANCE = { turn: 0, word: 120, into: 240, growth: 400 } as const;
+
+/** Shows the splash at most once per browser session. */
+const SPLASH_KEY = "growthos:splash-seen";
 
 function subscribeToReducedMotion(callback: () => void) {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -89,33 +98,40 @@ function useReducedMotion(): boolean {
 /**
  * Kinetic headline: the middle word rolls vertically while GROWTH stays put.
  *
- * The slot is sized by the longest phrase (an invisible sizer), so the fixed
- * word never shifts. Screen readers get one static label, not every phrase.
+ * The slot is sized by the widest phrase (every phrase stacked in one grid
+ * cell), so the fixed word never shifts and no letter is clipped. Each part
+ * enters in sequence once `revealed` is true. Screen readers get one static
+ * label, not every phrase.
  */
-function RollingHeadline() {
+function RollingHeadline({ revealed }: { revealed: boolean }) {
   const reducedMotion = useReducedMotion();
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => PHRASES.indexOf(INITIAL_PHRASE));
 
   useEffect(() => {
-    if (reducedMotion) return;
+    if (reducedMotion || !revealed) return;
     const timer = window.setInterval(() => setIndex((current) => (current + 1) % PHRASES.length), HOLD_MS);
     return () => window.clearInterval(timer);
-  }, [reducedMotion]);
+  }, [reducedMotion, revealed]);
 
   const count = PHRASES.length;
   const half = Math.floor(count / 2);
+  const entranceClass = (delay: number) => ({
+    className: cn(revealed ? "gs-hero-enter" : "opacity-0"),
+    style: { animationDelay: `${delay}ms` },
+  });
 
   return (
-    <h1
-      aria-label="Turn insights into growth."
-      className="gs-hero-enter text-center font-display uppercase text-cream"
-      style={{ animationDelay: "120ms" }}
-    >
+    <h1 aria-label="Turn insights into growth." className="text-center font-display uppercase text-cream">
       <span aria-hidden="true" className="block text-[clamp(1.6rem,5vw,4.4rem)] leading-[0.95]">
-        Turn{" "}
+        <span className={cn("inline-block", entranceClass(ENTRANCE.turn).className)} style={entranceClass(ENTRANCE.turn).style}>
+          Turn
+        </span>{" "}
         {/* Every phrase is stacked in one grid cell: the widest word sets the
             slot, so the fixed word never shifts and nothing is clipped. */}
-        <span className="relative inline-grid overflow-y-hidden align-bottom">
+        <span
+          className={cn("relative inline-grid overflow-y-hidden align-bottom", entranceClass(ENTRANCE.word).className)}
+          style={entranceClass(ENTRANCE.word).style}
+        >
           {PHRASES.map((phrase) => (
             <span key={`size-${phrase}`} className="invisible col-start-1 row-start-1" aria-hidden="true">
               {phrase}
@@ -141,22 +157,29 @@ function RollingHeadline() {
             );
           })}
         </span>{" "}
-        <span className="whitespace-nowrap">
-          In To
+        <span className={cn("inline-block", entranceClass(ENTRANCE.into).className)} style={entranceClass(ENTRANCE.into).style}>
+          Into
         </span>
       </span>
       <span
         aria-hidden="true"
-        className="mt-1 block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft sm:mt-2"
+        className={cn(
+          "mt-1 block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft sm:mt-2",
+          entranceClass(ENTRANCE.growth).className
+        )}
+        style={entranceClass(ENTRANCE.growth).style}
       >
         <span className="relative inline-block">
           Growth.
-          {/* Hand-drawn white pencil loop, deliberately wider than the word. */}
-          <span className="pointer-events-none absolute -inset-x-[0.07em] -top-[0.16em] -bottom-[0.04em]" aria-hidden="true">
+          {/* White pencil loop, framing the whole word with clear air around it. */}
+          <span
+            className="pointer-events-none absolute -inset-x-[0.09em] -top-[0.24em] -bottom-[0.12em]"
+            aria-hidden="true"
+          >
             <MarkerCircle color="#ffffff" className="opacity-90" />
           </span>
-          {/* Underline sits a full gap below the word, not on its baseline. */}
-          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(8px,0.04em,16px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
+          {/* Underline sits well below the word, clear of the loop. */}
+          <span className="absolute -bottom-[0.2em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
             <MarkerUnderline />
           </span>
         </span>
@@ -168,9 +191,33 @@ function RollingHeadline() {
 export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
+  const [intro, setIntro] = useState<"logo" | "fade" | "done">(() => {
+    if (typeof window === "undefined") return "done";
+    if (window.sessionStorage.getItem(SPLASH_KEY) === "1") return "done";
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "done";
+    return "logo";
+  });
+
+  useEffect(() => {
+    if (intro !== "logo") return;
+    // Marked immediately so a refresh or internal navigation never replays it.
+    window.sessionStorage.setItem(SPLASH_KEY, "1");
+    const timer = window.setTimeout(() => setIntro("fade"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [intro]);
+
+  useEffect(() => {
+    if (intro !== "fade") return;
+    const timer = window.setTimeout(() => setIntro("done"), 550);
+    return () => window.clearTimeout(timer);
+  }, [intro]);
+
+  // The headline starts as the splash begins to fade, so the two motions meet.
+  const revealed = intro !== "logo";
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
+      {intro !== "done" ? <IntroSplash fading={intro === "fade"} /> : null}
       {/* No-JS fallback: reveal wrappers stay visible without the observer. */}
       <noscript>
         <style>{".gs-reveal{opacity:1 !important;transform:none !important}"}</style>
@@ -186,7 +233,7 @@ export function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="flex h-16 items-center gap-4 px-5 sm:px-8 lg:px-[2.34375rem]">
           <Link href="/" aria-label="GrowthOS home" className="min-w-0">
-            <Wordmark />
+            <Wordmark priority />
           </Link>
 
           <nav aria-label="Landing" className="ml-6 hidden items-center gap-1 lg:flex">
@@ -259,7 +306,7 @@ export function LandingPage() {
           <div aria-hidden="true" className="absolute inset-0 bg-ink/65" />
 
           <div className="relative w-full px-5 py-16 sm:px-8 lg:px-[2.34375rem]">
-            <RollingHeadline />
+            <RollingHeadline revealed={revealed} />
           </div>
         </section>
 
@@ -341,7 +388,7 @@ export function LandingPage() {
         <section id="begin" className="scroll-mt-16 px-3 sm:px-6">
           <div className="bg-hero-red px-5 pb-14 pt-12 text-cream sm:px-10 sm:pb-16 sm:pt-16 lg:px-[2.34375rem]">
             <Reveal>
-              <p className="meta text-white">04 / Begin</p>
+              <p className="meta meta-on-red">04 / Begin</p>
               <h2 className="mt-5 font-display text-[clamp(2.6rem,8vw,7rem)] leading-[0.86] text-cream">
                 Start
                 <br />

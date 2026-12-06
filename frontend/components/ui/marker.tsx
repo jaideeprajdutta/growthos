@@ -14,7 +14,7 @@ export function MarkerUnderline({
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 240 14"
+      viewBox="0 0 240 18"
       preserveAspectRatio="none"
       className={cn("pointer-events-none h-3 w-full", className)}
       fill="none"
@@ -22,14 +22,14 @@ export function MarkerUnderline({
       <path
         d="M3 10.2C38 5.1 78 3.1 118 4.2c36 1 73 3.6 119 1.1"
         stroke={color}
-        strokeWidth="4"
+        strokeWidth="3.5"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
       <path
-        d="M18 12.2c42-2.3 88-2.6 132-1"
+        d="M18 15.4c42-2.3 88-2.6 132-1"
         stroke={color}
-        strokeWidth="2"
+        strokeWidth="1.5"
         strokeLinecap="round"
         opacity="0.55"
         vectorEffect="non-scaling-stroke"
