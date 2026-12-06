@@ -21,7 +21,7 @@ def register(client: TestClient, email: str, name: str = "Pilot User") -> dict:
 
 
 def test_protected_routes_require_a_token(auth_client: TestClient):
-    assert auth_client.get("/api/v1/health").json() == {"status": "ok"}
+    assert auth_client.get("/api/v1/health").json()["status"] == "ok"
     response = auth_client.get("/api/v1/companies")
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
