@@ -172,7 +172,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
         aria-hidden="true"
         className={cn(
           // The big gap reserves room for the pencil loop that overhangs GROWTH.
-          "mt-[clamp(1.5rem,0.35em,5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
+          "mt-[clamp(2rem,0.4em,5.5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
@@ -180,10 +180,11 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
         <span className="relative inline-block">
           Growth.
           {/* White pencil loop, drawn around the word itself (not the headline).
-              Horizontal insets are a share of the word width so the loop keeps
-              the same margin at every breakpoint. */}
+              Horizontal insets are a share of the word width (never under 10px)
+              so the loop keeps clear of the letters at every breakpoint; the
+              bottom stays above the fixed red underline. */}
           <span
-            className="pointer-events-none absolute -inset-x-[4%] -top-[0.22em] -bottom-[0.1em]"
+            className="pointer-events-none absolute -inset-x-[max(4%,10px)] -top-[0.24em] -bottom-[0.04em]"
             aria-hidden="true"
           >
             <MarkerCircle color="#ffffff" className="opacity-90" />
