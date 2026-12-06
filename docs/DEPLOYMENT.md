@@ -34,9 +34,9 @@ These identifiers are public metadata; no credentials are recorded here.
 | Layer | Live value |
 | --- | --- |
 | Frontend | Vercel Hobby project `jaideeprajduttas-projects/growthos`, production URL <https://growthos-woad.vercel.app> |
-| Frontend deployment | `dpl_2FVoFE52wtbaZQKUAurut7pmXuh5` (`Ready`, production alias, deployed from the latest `master` push, source `96bd084`) |
+| Frontend deployment | `dpl_2FVoFE52wtbaZQKUAurut7pmXuh5` (`Ready`, production alias, deployed from the latest `master` push, source `7bb96a4`) |
 | Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
-| Backend environment deploy | Deployed from commit `96bd08444612b47e0d103fea1ab422df88344426` (auto-deployed from `master`); live health check green |
+| Backend environment deploy | Deployed from commit `7bb96a4f797b0d62c38c3e99f9e93564f4a662a3` (auto-deployed from `master`); live health check green |
 | Admin allowlist | `ADMIN_EMAILS` is configured in Render for the product-owner account. The address is not committed to the repository. |
 | Database | Supabase project `growthos`, ref `uwpdxeirbccffervydhp`, region `us-west-2`, observed pooler port `5432` |
 
@@ -188,7 +188,7 @@ Use a real browser, not only `curl`:
 
 ### Local checks before deployment
 
-- Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `159 passed`.
+- Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `169 passed` (includes the deterministic AI evidence-grounding regression suite: `tests/test_ai_grounding.py` plus the previous intelligence, diagnostics and opportunity suites).
 - Alembic: head is `20261204_fix_report_links`; a fresh SQLite migration to head succeeded, and the local development database was migrated with data preserved.
 - Frontend: `npm run typecheck` passed; ESLint reported `0 errors` and 9 non-blocking React Compiler/Hook warnings; `npm run build` succeeded with 19 generated routes; `npm run e2e` passed `39` Playwright tests against isolated `backend/e2e.db` on ports 8301/3101.
 - Redesign: the temporary capture run produced 45 before/after screenshots across 13 routes at 1440, 768 and 375 px, plus auth and admin views. The layout audit reported no document-level horizontal overflow, uncontained tables or clipped text.

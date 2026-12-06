@@ -42,7 +42,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **159 passed** (includes the final functional-regression suite: opportunity delete/detach, learning-requires-measurement, deterministic scoring, validated experiment start, finite numbers, mixed datetime awareness, invalid-port safety, crawler host equivalence, execution `executed_at`, and duplicate-company handling).
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **169 passed** (includes the final functional-regression suite: opportunity delete/detach, learning-requires-measurement, deterministic scoring, validated experiment start, finite numbers, mixed datetime awareness, invalid-port safety, crawler host equivalence, execution `executed_at`, and duplicate-company handling; plus the new AI evidence-grounding regression suite `tests/test_ai_grounding.py`).
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with 19 generated routes.
 
@@ -61,7 +61,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ✅ Opportunity generation created new discovered opportunities (HTTP `201` → created) from the latest intelligence v4 + diagnostics run, with deterministic priority scores and duplicate-title handling.
 
-AI output quality is grounded in the evidence store and deterministic validation/fixing paths were applied (invalid evidence references cleared, report/findings scoping, unique report versions, prompt-level duplicate/fabrication guards). Residual unsupported-claim risk is documented under Known limitations — no fabricated output is presented as real, and failed AI requests are never surfaced as successes.
+AI output quality is grounded in the evidence store and deterministic validation/fixing paths were applied (invalid evidence references cleared, report/findings scoping, unique report versions, prompt-level duplicate/fabrication guards). As of the final hardening pass, a deterministic evidence-grounding gate (`backend/app/ai/grounding.py`) now rejects intelligence, diagnostics and opportunity outputs containing unsupported numeric or absolute claims before anything is persisted. Opportunities failing the gate are skipped at generation time; previously persisted misleading opportunities were marked `invalid` (e.g. `ebd61319…`, `fa6d7ff0…`) and are blocked from entering experiments until reviewed. Residual unsupported-claim risk is documented under Known limitations — no fabricated output is presented as real, and rejected AI generations are never surfaced as successes.
 
 ## Database
 
@@ -69,7 +69,7 @@ AI output quality is grounded in the evidence store and deterministic validation
 
 ## Known limitations
 
-- **AI quality** — intelligence summaries and diagnoses may still contain absolute financial/research claims not fully supported by cited evidence (e.g. `$8M` seed funding, `92%`, `$5,000/mo`, `1%`, "first native billing integration" overclaims); these are flagged for review rather than silently presented as verified fact. Older AI-generated opportunities with invented figures (`ebd61319…`, `fa6d7ff0…`) remain persisted in `discovered` status — preserved per product rules, not deleted.
+- **AI quality** — intelligence summaries and diagnoses may still contain absolute financial/research claims not fully supported by cited evidence (e.g. `$8M` seed funding, `92%`, `$5,000/mo`, `1%`, "first native billing integration" overclaims); since the final hardening pass these are caught by the deterministic grounding gate, persisted outputs with unsupported claims are rejected, and misleading opportunities are marked `invalid` pending review. Older AI-generated opportunities with invented figures (`ebd61319…`, `fa6d7ff0…`) were marked `invalid` and are blocked from execution workflows until reviewed; their history is preserved.
 - **Render cold starts** — the free backend sleeps after inactivity; the first request can take about a minute.
 - **Research queue** — jobs run in-process, not through a durable queue. Interrupted runs are marked failed so the UI can offer a retry.
 - **Integrations** — the provider list is an honest manual catalog for this deployment; OAuth connection flows are not implemented.
