@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { FeedbackDialog } from "@/components/feedback/feedback-dialog";
+import { Wordmark } from "@/components/shared/wordmark";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, growthosApi } from "@/lib/api";
@@ -81,18 +82,7 @@ function initials(value: string): string {
 }
 
 function BrandMark({ compact = false }: { compact?: boolean }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2.5">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-logo-red font-display text-[1.1rem] leading-none text-cream">
-        G
-      </span>
-      {!compact ? (
-        <span className="truncate font-display text-[1.35rem] leading-none tracking-[0.01em] text-fg">
-          Growth<span className="text-accent-text">OS</span>
-        </span>
-      ) : null}
-    </span>
-  );
+  return <Wordmark compact={compact} />;
 }
 
 function CompanySelect({
