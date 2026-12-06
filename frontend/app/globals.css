@@ -374,7 +374,92 @@ body {
   background-size: 3.28125rem 3.28125rem;
 }
 
+/* ------------------------------------------------------------------ */
+/* Landing motion system                                               */
+/* ------------------------------------------------------------------ */
+
+/*
+ * One shared vocabulary: short distances, one easing curve, long durations
+ * only for ambient background drift. Everything collapses under
+ * prefers-reduced-motion at the bottom of this file.
+ */
+
+@keyframes gs-hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gs-hero-enter {
+  animation: gs-hero-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Scroll reveal: set once by IntersectionObserver, never replayed. */
+.gs-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.gs-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  will-change: auto;
+}
+
+/* Ambient light drift. Deliberately slow: 48s–80s loops, tiny distances. */
+@keyframes gs-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.09);
+  }
+}
+@keyframes gs-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-6%, 5%, 0) scale(0.96);
+  }
+}
+.gs-drift-a {
+  animation: gs-drift-a 48s ease-in-out infinite;
+}
+.gs-drift-b {
+  animation: gs-drift-b 64s ease-in-out infinite;
+}
+.gs-drift-c {
+  animation: gs-drift-a 80s ease-in-out infinite reverse;
+}
+
+/* Static film grain over the hero: one tiled SVG noise, no animation. */
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Reveal content must never be hidden for reduced-motion users. */
 @media (prefers-reduced-motion: reduce) {
+  .gs-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

@@ -4,30 +4,42 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { sanitizeNext } from "@/components/auth/auth-form";
 import { useAuth } from "@/components/auth/auth-provider";
+import { LandingPage } from "@/components/landing/landing-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 
-const PUBLIC_ROUTES = new Set(["/login", "/register"]);
+const AUTH_ROUTES = new Set(["/login", "/register"]);
 
 export function AppGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { status, user } = useAuth();
-  const isPublic = PUBLIC_ROUTES.has(pathname);
+  const isAuthRoute = AUTH_ROUTES.has(pathname);
+  // The root is the public landing page for visitors and the Overview for
+  // signed-in users; every other route stays protected.
+  const isRoot = pathname === "/";
 
   useEffect(() => {
-    if (isPublic && status === "authenticated") {
+    if (isAuthRoute && status === "authenticated") {
       // Read the query string in the effect so this gate stays compatible with prerendering.
       const next = sanitizeNext(new URLSearchParams(window.location.search).get("next"));
       router.replace(next);
       return;
     }
-    if (!isPublic && status === "unauthenticated") {
+    if (!isAuthRoute && !isRoot && status === "unauthenticated") {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     }
-  }, [isPublic, pathname, router, status]);
+  }, [isAuthRoute, isRoot, pathname, router, status]);
 
-  if (isPublic) return <>{children}</>;
+  if (isAuthRoute) return <>{children}</>;
+
+  if (isRoot) {
+    if (status === "authenticated" && user) return <AppShell>{children}</AppShell>;
+    if (status === "error") return <BackendUnavailableScreen />;
+    if (status === "loading") return <AuthScreen />;
+    return <LandingPage />;
+  }
+
   // Never expose protected pages when the auth check itself failed.
   if (status === "error") return <BackendUnavailableScreen />;
   if (status !== "authenticated" || !user) return <AuthScreen />;
