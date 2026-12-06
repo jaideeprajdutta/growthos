@@ -61,7 +61,8 @@ function initialForm(result: ExperimentResult | null | undefined): FormState {
     direction: result.direction,
     measurementStart: toDateInputValue(result.measurementStart),
     measurementEnd: toDateInputValue(result.measurementEnd),
-    dataSource: result.dataSource === "imported" || result.dataSource === "connected_source" ? "user_entered" : result.dataSource,
+    // Preserve how the record was captured; editing values must not silently relabel an import.
+    dataSource: result.dataSource,
     sourceName: result.sourceName,
     notes: result.notes,
     interpretation: result.interpretation,
@@ -149,7 +150,23 @@ export function MeasurementFormDialog({ open, onClose, companyId, experimentId, 
           <p className="eyebrow">Method</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Select id="measurement-direction" label="Improvement direction" value={form.direction} onChange={(value) => update("direction", value as MeasurementDirection)} options={[{ value: "increase", label: "Higher is better" }, { value: "decrease", label: "Lower is better" }]} />
-            <Select id="measurement-source" label="Data source" value={form.dataSource} onChange={(value) => update("dataSource", value as MeasurementDataSource)} options={[{ value: "user_entered", label: "User entered" }, { value: "estimate", label: "Estimate" }]} hint="Imported and connected sources are labelled by the system, not chosen here." />
+            <Select
+              id="measurement-source"
+              label="Data source"
+              value={form.dataSource}
+              onChange={(value) => update("dataSource", value as MeasurementDataSource)}
+              options={[
+                { value: "user_entered", label: "User entered" },
+                { value: "estimate", label: "Estimate" },
+                ...(form.dataSource === "imported" || form.dataSource === "connected_source"
+                  ? [{
+                      value: form.dataSource,
+                      label: form.dataSource === "imported" ? "Imported (system)" : "Connected source (system)",
+                    }]
+                  : []),
+              ]}
+              hint="Imported and connected sources are labelled by the system, not chosen here."
+            />
             <Input id="measurement-start" label="Measurement start" type="date" value={form.measurementStart} onChange={(event) => update("measurementStart", event.target.value)} error={errors.measurementStart} />
             <Input id="measurement-end" label="Measurement end" type="date" value={form.measurementEnd} onChange={(event) => update("measurementEnd", event.target.value)} error={errors.measurementEnd} />
           </div>

@@ -163,6 +163,7 @@ export default function SettingsPage() {
       setConfirmDeleteId(null);
       setActiveCompanyId((current) => (current === companyId ? null : current));
       setRefreshKey((key) => key + 1);
+      window.dispatchEvent(new Event("growthos:companies-changed"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete the company.");
     } finally {

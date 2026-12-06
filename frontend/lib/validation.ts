@@ -18,7 +18,8 @@ const shortText = (max: number) => z.string().trim().max(max, `Keep it under ${m
 
 export const companyBasicsSchema = z.object({
   name: z.string().min(1, "Company name is required.").max(120, "Company names can be at most 120 characters."),
-  website: z.string().url("Enter a valid website URL, e.g. https://example.com").optional(),
+  // The backend stores an empty string when no website is set, so "" must be valid.
+  website: z.union([z.literal(""), z.string().trim().url("Enter a valid website URL, e.g. https://example.com")]).optional(),
   businessModel: z.enum(BUSINESS_MODELS),
   industry: shortText(200),
 });

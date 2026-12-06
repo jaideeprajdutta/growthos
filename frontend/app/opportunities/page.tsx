@@ -109,6 +109,7 @@ export default function OpportunitiesPage() {
       toast.success(`Status updated to ${statusDraft}.`);
       const reloaded = await growthosApi.getOpportunityDetail(companyId, detail.opportunity.id);
       setDetail(reloaded);
+      setListKey((key) => key + 1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update the status.");
     } finally {
@@ -160,7 +161,10 @@ export default function OpportunitiesPage() {
     setSubmitting(true);
     try {
       if (editing) {
-        await growthosApi.updateOpportunity(companyId, editing.id, values as unknown as OpportunityUpdate);
+        const payload = { ...values } as Record<string, unknown>;
+        // An unchanged priority is derived by the server from confidence, effort and status.
+        if (payload.priorityScore === editing.priorityScore) delete payload.priorityScore;
+        await growthosApi.updateOpportunity(companyId, editing.id, payload as unknown as OpportunityUpdate);
         toast.success("Opportunity updated");
       } else {
         await growthosApi.createOpportunity(companyId, values as unknown as OpportunityCreate);

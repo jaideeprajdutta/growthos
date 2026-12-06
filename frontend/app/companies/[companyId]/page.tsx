@@ -140,7 +140,8 @@ export default function CompanyProfilePage() {
     try {
       await growthosApi.updateCompany(companyId, {
         name: values.name,
-        website: values.website || undefined,
+        // Send "" so clearing the field actually removes the stored website.
+        website: values.website ?? "",
         businessModel: values.businessModel,
         industry: values.industry,
         businessStage: values.businessStage,

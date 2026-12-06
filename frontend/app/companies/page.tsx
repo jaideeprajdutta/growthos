@@ -33,7 +33,8 @@ const BUSINESS_MODEL_COLORS: Record<CompanyBusinessModel, BadgeColor> = {
 };
 
 export default function CompaniesPage() {
-  const { data: companies, loading, error } = useApi<Company[]>(() => growthosApi.listCompanies(), "companies");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { data: companies, loading, error } = useApi<Company[]>(() => growthosApi.listCompanies(), `companies-${refreshKey}`);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -55,6 +56,8 @@ export default function CompaniesPage() {
         await growthosApi.updateCompany(previous, { isActive: false });
       }
       toast.success("Active company", `${company.name} is now the active company.`);
+      setRefreshKey((key) => key + 1);
+      window.dispatchEvent(new Event("growthos:companies-changed"));
     } catch (err) {
       setSelectedId(null);
       toast.error(err instanceof Error ? err.message : "Failed to select the active company.");
@@ -67,7 +70,10 @@ export default function CompaniesPage() {
     try {
       await growthosApi.deleteCompany(deleteTargetId);
       toast.success("Company deleted", "Removed from the workspace.");
+      setSelectedId((current) => (current === deleteTargetId ? null : current));
       setDeleteTargetId(null);
+      setRefreshKey((key) => key + 1);
+      window.dispatchEvent(new Event("growthos:companies-changed"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete the company.");
     } finally {
