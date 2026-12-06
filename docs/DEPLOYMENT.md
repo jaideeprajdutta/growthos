@@ -34,9 +34,9 @@ These identifiers are public metadata; no credentials are recorded here.
 | Layer | Live value |
 | --- | --- |
 | Frontend | Vercel Hobby project `jaideeprajduttas-projects/growthos`, production URL <https://growthos-woad.vercel.app> |
-| Frontend deployment | `dpl_s1eqwB3RWf2tDa7XgfkWFK9ZicCn` (`READY`, source `51f65b7`, aliased to the production URL) |
+| Frontend deployment | `dpl_2FVoFE52wtbaZQKUAurut7pmXuh5` (`Ready`, production alias, deployed from the latest `master` push, source `96bd084`) |
 | Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
-| Backend environment deploy | `dep-dc6plketlv9c73fs9110` (`Deploy succeeded`, source `17d4990`, live health check green) |
+| Backend environment deploy | Deployed from commit `96bd08444612b47e0d103fea1ab422df88344426` (auto-deployed from `master`); live health check green |
 | Admin allowlist | `ADMIN_EMAILS` is configured in Render for the product-owner account. The address is not committed to the repository. |
 | Database | Supabase project `growthos`, ref `uwpdxeirbccffervydhp`, region `us-west-2`, observed pooler port `5432` |
 
@@ -188,9 +188,9 @@ Use a real browser, not only `curl`:
 
 ### Local checks before deployment
 
-- Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `129 passed`.
-- Alembic: head is `20261202_phase5_product_feedback`; a fresh SQLite migration to head succeeded, and the local development database was migrated with data preserved.
-- Frontend: `npm run typecheck` passed; ESLint reported `0 errors` and 9 non-blocking React Compiler/Hook warnings; `npm run build` succeeded with 19 generated routes; `npm run e2e` passed `40` Playwright tests against isolated `backend/e2e.db` on ports 8301/3101.
+- Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` → `159 passed`.
+- Alembic: head is `20261204_fix_report_links`; a fresh SQLite migration to head succeeded, and the local development database was migrated with data preserved.
+- Frontend: `npm run typecheck` passed; ESLint reported `0 errors` and 9 non-blocking React Compiler/Hook warnings; `npm run build` succeeded with 19 generated routes; `npm run e2e` passed `39` Playwright tests against isolated `backend/e2e.db` on ports 8301/3101.
 - Redesign: the temporary capture run produced 45 before/after screenshots across 13 routes at 1440, 768 and 375 px, plus auth and admin views. The layout audit reported no document-level horizontal overflow, uncontained tables or clipped text.
 - The mobile E2E check seeds a real experiment and asserts that `/analytics` and `/` have no document-level horizontal overflow at a 375 px viewport; the navigation dialog opens correctly.
 
@@ -204,6 +204,7 @@ Use a real browser, not only `curl`:
 - Signed-in product-owner verification: `/admin` rendered real recorded event totals (one registered user in the selected 30-day window; unstarted steps showed `0`) and an empty feedback queue. `GET /api/v1/admin/analytics?days=30` and `GET /api/v1/admin/feedback` returned `200`. Admin authorization is enforced server-side by `ADMIN_EMAILS`; the non-admin `403` path is covered by the committed E2E admin test.
 - Network inspection during the signed-in admin session showed only the Vercel and Render origins, no localhost or `127.0.0.1` requests, no failed requests, no 4xx responses, no console errors, and no database/AI secret values in browser-visible data.
 - The live admin view had no document-level horizontal overflow at the desktop viewport. Mobile overflow and navigation behavior are covered by the passing 375 px E2E suite.
+- The backend now reports the deployed commit (`RENDER_GIT_COMMIT`) and the applied Alembic revision (`GET /api/v1/health`, `GET /api/v1/health/ready`) so deployment and migration state can be verified from the public API without dashboard access.
 - No live feedback row was created during deployment verification, to keep production data clean; feedback submission, confirmation, workspace isolation, and admin status updates are covered by the passing E2E suite.
 - Final report also records `git rev-parse HEAD`, `git rev-parse origin/master`, and `git status --porcelain` after all commits are pushed.
 - Monthly cost calculation: Vercel $0 + Supabase $0 + Render $0 = ₹0, with no payment method added.
