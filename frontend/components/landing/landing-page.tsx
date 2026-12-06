@@ -173,7 +173,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
         className={cn(
           // Compact but real separation: enough for the loop's top arc, without
           // a band of empty space between the two headline lines.
-          "mt-[clamp(1.75rem,0.25em,3.5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
+          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
@@ -182,13 +182,15 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
           Growth.
           {/* The loop is positioned against the GROWTH word itself. Its wrapper
               edges are the visible ellipse bounds (MarkerCircle's viewBox is
-              the path's exact bbox): sides are a share of the word width with
-              a 10px floor, the top clears the capitals, and the bottom stops
-              just above the baseline so it never touches the fixed underline
-              (which sits ~2px under the baseline at 320px). */}
+              the path's measured bbox): sides are a share of the word width
+              with a 10px floor; top and bottom are independent offsets.
+              The glyphs overshoot the line box by ~0.035em above and end at the
+              baseline ~0.01em below it. On phones the approved underline sits
+              only ~2px under the baseline, so the bottom stays just inside the
+              box there; from sm up there is room to extend below the word. */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute -inset-x-[max(3.5%,10px)] -top-[0.14em] bottom-[0.03em]"
+            className="pointer-events-none absolute -inset-x-[max(3.5%,10px)] -top-[0.13em] bottom-[0.03em] sm:bottom-[-0.06em]"
             aria-hidden="true"
           >
             <MarkerCircle color="#ffffff" className="opacity-90" />

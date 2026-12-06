@@ -42,12 +42,15 @@ export function MarkerCircle({ className, color = "var(--cream)" }: { className?
   return (
     <svg
       aria-hidden="true"
-      // Exact bounds of the path below. The stroke therefore fills its wrapper
-      // edge to edge, so the wrapper's width/height/offsets map 1:1 to the
-      // visible loop instead of being diluted by empty viewBox margin.
+      // Measured bounds of the path below (getBBox in the browser:
+      // 9.037 8.727 281.411 103.424). Keeping them exact means the wrapper's
+      // width/height/offsets map 1:1 to the visible loop instead of being
+      // diluted by empty viewBox margin. The non-scaling 2.5px stroke paints
+      // half its width outside these bounds, so the svg must not clip: hence
+      // overflow-visible rather than an arbitrarily inflated viewBox.
       viewBox="9.04 8.73 281.41 103.42"
       preserveAspectRatio="none"
-      className={cn("pointer-events-none absolute inset-0 h-full w-full", className)}
+      className={cn("pointer-events-none absolute inset-0 h-full w-full overflow-visible", className)}
       fill="none"
     >
       <path
