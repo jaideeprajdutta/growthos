@@ -20,6 +20,22 @@ from typing import Sequence
 
 logger = logging.getLogger("growthos.ai.grounding")
 
+# Evidence references are appended to AI finding text as ``[uuid]`` markers.
+# They are identifiers, not numeric claims, and must not be tokenised as numbers.
+_EVIDENCE_REF_RE = re.compile(r"\[[^\]]*\]")
+_EVIDENCE_ID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+    re.IGNORECASE,
+)
+
+
+def _clean(text: str) -> str:
+    cleaned = text or ""
+    cleaned = _EVIDENCE_REF_RE.sub(" ", cleaned)
+    cleaned = _EVIDENCE_ID_RE.sub(" ", cleaned)
+    return cleaned
+
+
 _UNCERTAINTY_MARKERS: tuple[str, ...] = (
     "reported",
     "according",
@@ -89,9 +105,11 @@ def numeric_tokens(text: str) -> set[str]:
 
     Units are normalised (percent, million/billion, month/year, ...) so that a
     claim like ``$5,000/month`` and an evidence statement like ``$5,000 a month``
-    resolve to the same token.
+    resolve to the same token. Bracketed evidence references (``[...]``) and
+    UUID-shaped identifiers are stripped first so identifiers are never read as
+    numeric claims.
     """
-    raw = text or ""
+    raw = _clean(text)
     tokens: set[str] = set()
     for match in _NUMBER_RE.finditer(raw):
         value_str = match.group(0).replace(",", "")
@@ -150,11 +168,11 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
         unsupported.append(cleaned)
 
     supported = supporting_tokens(supporting_statements)
-    for sentence in _sentences(text):
+    for sentence in _sentences(_clean(text)):
         if numeric_tokens(sentence) - supported:
             _flag(sentence)
 
-    for sentence in _sentences(text):
+    for sentence in _sentences(_clean(text)):
         lowered = sentence.lower()
         if _ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)

@@ -89,6 +89,12 @@ def test_negated_existence_claim_is_flagged():
     assert find_unsupported_claims("No product in the market provides this today.", []) != []
 
 
+def test_evidence_reference_markers_are_not_treated_as_numeric_claims():
+    """Regression: bracketed evidence IDs like ``[uuid]`` must not be read as numbers."""
+    text = "Agentcard is a fintech startup backed by $8M in seed funding. [2998c439-e7b8-4245-ad05-197330e21f02]"
+    assert find_unsupported_claims(text, ["Agentcard raised $8M in seed funding from Peak XV."]) == []
+
+
 def test_intelligence_generation_rejects_unsupported_claims(db):
     company = make_company(db)
     payload = _intelligence_payload("The platform raised $8M in seed funding.")
