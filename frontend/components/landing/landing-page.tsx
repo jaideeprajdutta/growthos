@@ -20,42 +20,42 @@ const WORKFLOW = [
   {
     step: "01",
     name: "Research",
-    copy: "GrowthOS crawls the site you point it at, respects robots.txt, and keeps every page it scanned.",
+    copy: "Crawls your site within robots.txt, keeping every page it scanned.",
   },
   {
     step: "02",
     name: "Evidence",
-    copy: "Statements become evidence records with a source URL, an excerpt and a collection date.",
+    copy: "Every claim becomes a record: source URL, excerpt and date.",
   },
   {
     step: "03",
     name: "Diagnosis",
-    copy: "Findings carry a severity, a confidence score, a root-cause hypothesis and a way to validate it.",
+    copy: "Findings carry severity, confidence, a root cause and a validation path.",
   },
   {
     step: "04",
     name: "Opportunities",
-    copy: "Each opportunity is scored deterministically from confidence and effort, so ranking is explainable.",
+    copy: "Scored from confidence and effort, so the ranking is explainable.",
   },
   {
     step: "05",
     name: "Experiments",
-    copy: "Turn one opportunity into a hypothesis with a baseline, a target and guardrail metrics.",
+    copy: "One opportunity becomes a hypothesis, baseline, target and guardrails.",
   },
   {
     step: "06",
     name: "Execution",
-    copy: "Break the experiment into owned tasks. Work that needs approval waits for it.",
+    copy: "The experiment becomes owned tasks; approval-gated work waits.",
   },
   {
     step: "07",
     name: "Measurement",
-    copy: "Record the actual numbers, entered by hand or imported from a CSV. Empty is never treated as zero.",
+    copy: "Actual numbers by hand or CSV. Empty is never treated as zero.",
   },
   {
     step: "08",
     name: "Outcome review",
-    copy: "Compare the result with the target and write down what was learned before moving on.",
+    copy: "Compare the result with the target, then record what was learned.",
   },
 ] as const;
 
@@ -171,20 +171,24 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          // The big gap reserves room for the pencil loop that overhangs GROWTH.
-          "mt-[clamp(2rem,0.4em,5.5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
+          // Compact but real separation: enough for the loop's top arc, without
+          // a band of empty space between the two headline lines.
+          "mt-[clamp(1.75rem,0.25em,3.5rem)] block text-[clamp(3.9rem,16.5vw,14rem)] leading-[0.82] text-hero-red glow-red-soft",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
       >
         <span className="relative inline-block">
           Growth.
-          {/* White pencil loop, drawn around the word itself (not the headline).
-              Horizontal insets are a share of the word width (never under 10px)
-              so the loop keeps clear of the letters at every breakpoint; the
-              bottom stays above the fixed red underline. */}
+          {/* The loop is positioned against the GROWTH word itself. Its wrapper
+              edges are the visible ellipse bounds (MarkerCircle's viewBox is
+              the path's exact bbox): sides are a share of the word width with
+              a 10px floor, the top clears the capitals, and the bottom stops
+              just above the baseline so it never touches the fixed underline
+              (which sits ~2px under the baseline at 320px). */}
           <span
-            className="pointer-events-none absolute -inset-x-[max(4%,10px)] -top-[0.24em] -bottom-[0.04em]"
+            data-hero-loop=""
+            className="pointer-events-none absolute -inset-x-[max(3.5%,10px)] -top-[0.14em] bottom-[0.03em]"
             aria-hidden="true"
           >
             <MarkerCircle color="#ffffff" className="opacity-90" />
@@ -244,7 +248,10 @@ export function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="flex h-16 items-center gap-4 px-5 sm:px-8 lg:px-[2.34375rem]">
           <Link href="/" aria-label="GrowthOS home" className="min-w-0">
-            <Wordmark priority />
+            {/* The asset is 1536×1024 with the illustration in only the middle
+                ~35%×44%; h-12 plus the negative side margins sizes and seats the
+                visible mark, not its transparent padding. */}
+            <Wordmark priority markClassName="h-12 -mx-[23px]" />
           </Link>
 
           <nav aria-label="Landing" className="ml-6 hidden items-center gap-1 lg:flex">
@@ -337,12 +344,12 @@ export function LandingPage() {
               {WORKFLOW.map((item, index) => (
                 <li key={item.step}>
                   <Reveal delay={index < 4 ? index * 40 : 0}>
-                    <div className="grid grid-cols-[3.2rem_1fr] gap-x-4 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-start sm:gap-x-8">
+                    <div className="grid grid-cols-[3.2rem_1fr] gap-x-4 border-b border-ink/20 py-5 sm:grid-cols-[4.5rem_14rem_1fr] sm:items-baseline sm:gap-x-8">
                       <span className="font-display text-[13px] uppercase tracking-[0.08em] text-ink/55">{item.step}</span>
                       <h3 className="font-display text-[clamp(1.25rem,2.4vw,1.75rem)] uppercase leading-none">
                         {item.name}
                       </h3>
-                      <p className="col-span-2 mt-1 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0 sm:pt-0.5">
+                      <p className="col-span-2 mt-1 text-[13.5px] leading-relaxed text-ink/75 sm:col-span-1 sm:mt-0">
                         {item.copy}
                       </p>
                     </div>

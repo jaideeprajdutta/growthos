@@ -20,7 +20,7 @@ export function IntroSplash({ fading }: { fading: boolean }) {
         fading ? "pointer-events-none scale-95 opacity-0" : "scale-100 opacity-100"
       )}
     >
-      <BrandLogo priority className="h-24 w-auto sm:h-28" />
+      <BrandLogo priority className="gs-intro-mark h-24 w-auto sm:h-28" />
     </div>
   );
 }

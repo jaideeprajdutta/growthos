@@ -42,7 +42,10 @@ export function MarkerCircle({ className, color = "var(--cream)" }: { className?
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 300 120"
+      // Exact bounds of the path below. The stroke therefore fills its wrapper
+      // edge to edge, so the wrapper's width/height/offsets map 1:1 to the
+      // visible loop instead of being diluted by empty viewBox margin.
+      viewBox="9.04 8.73 281.41 103.42"
       preserveAspectRatio="none"
       className={cn("pointer-events-none absolute inset-0 h-full w-full", className)}
       fill="none"

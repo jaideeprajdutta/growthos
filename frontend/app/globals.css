@@ -407,6 +407,24 @@ body {
   }
 }
 
+/* Brand intro: the mark resolves out of the black rather than popping in. */
+@keyframes gs-intro-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+.gs-intro-mark {
+  animation: gs-intro-mark 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
 .gs-hero-enter {
   animation: gs-hero-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -432,6 +450,12 @@ body {
     opacity: 1;
     transform: none;
     transition: none;
+  }
+
+  /* No staggered delays either: the complete headline is there at once. */
+  .gs-hero-enter,
+  .gs-intro-mark {
+    animation-delay: 0ms !important;
   }
 }
 
