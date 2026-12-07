@@ -173,7 +173,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
           {/* Independent circle */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute left-[-12%] right-[-12%] top-[-0.18em] bottom-0 sm:left-[-15%] sm:right-[-15%] sm:top-[-0.18em] sm:bottom-[-0.22em]"
+            className="pointer-events-none absolute left-[-17%] right-[-17%] top-[-0.26em] bottom-[-0.35em] sm:left-[-15%] sm:right-[-15%] sm:top-[-0.18em] sm:bottom-[-0.22em]"
             aria-hidden="true"
           >
             {growthSettled ? (
@@ -182,7 +182,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
           </span>
 
           {/* Independent underline */}
-          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
+          <span className="absolute bottom-[-0.30em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full sm:bottom-[-0.16em]">
             <MarkerUnderline />
           </span>
         </span>
