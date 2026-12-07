@@ -87,6 +87,7 @@ export default function BusinessIntelligencePage() {
 
   useEffect(() => {
     if (!company) return;
+    const current = form.getValues();
     form.reset({
       name: company.name,
       website: company.website,
@@ -98,12 +99,14 @@ export default function BusinessIntelligencePage() {
       companyDescription: company.companyDescription,
       targetAudience: company.targetAudience,
       mainProductOrService: company.mainProductOrService,
-      positioningStatement: profile.data?.positioningStatement ?? "",
-      competitiveLandscape: profile.data?.competitiveLandscape ?? "",
-      marketContext: profile.data?.marketContext ?? "",
-      productDescription: profile.data?.productDescription ?? "",
+      // A failed profile read must not empty these fields: saving would then
+      // overwrite the stored profile with blanks.
+      positioningStatement: profile.error ? current.positioningStatement : profile.data?.positioningStatement ?? "",
+      competitiveLandscape: profile.error ? current.competitiveLandscape : profile.data?.competitiveLandscape ?? "",
+      marketContext: profile.error ? current.marketContext : profile.data?.marketContext ?? "",
+      productDescription: profile.error ? current.productDescription : profile.data?.productDescription ?? "",
     });
-  }, [company, profile.data, form]);
+  }, [company, profile.data, profile.error, form]);
 
   async function onSave(values: CompanyProfileFormValues) {
     setSaving(true);
@@ -207,10 +210,17 @@ export default function BusinessIntelligencePage() {
           </Card>
 
           <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-[11px] leading-relaxed text-fg-subtle">
-              Changes apply to research, diagnosis and opportunities for this company.
-            </p>
-            <Button type="submit" variant="primary" disabled={saving} className="shrink-0">
+            <div className="min-w-0">
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
+                Changes apply to research, diagnosis and opportunities for this company.
+              </p>
+              {profile.error ? (
+                <p role="alert" className="mt-1 text-xs text-destructive">
+                  Could not load the saved intelligence profile ({profile.error}). Saving is disabled so the existing text is not overwritten.
+                </p>
+              ) : null}
+            </div>
+            <Button type="submit" variant="primary" disabled={saving || Boolean(profile.error)} className="shrink-0">
               {saving ? "Saving…" : "Save changes"}
             </Button>
           </div>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { FileText, Image as ImageIcon, Play, RefreshCw, RotateCcw } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
-import { growthosApi as api } from "@/lib/api";
+import { ApiError, clearApiCache, growthosApi as api } from "@/lib/api";
 import { trackProductEvent } from "@/lib/analytics";
-import type { Company, Evidence, ResearchPage, ResearchRun } from "@/types";
+import { formatDate } from "@/lib/utils";
+import type { Company, Evidence, IntelligenceReport, ResearchAgent, ResearchPage, ResearchRun } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -19,6 +20,94 @@ const TERMINAL_STATUSES = new Set<ResearchRun["status"]>(["completed", "partiall
 const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS = 5 * 60_000;
 const URL_ERROR = "Enter a valid http(s) website URL, e.g. https://example.com";
+
+const SECTION_ORDER = [
+  "company_overview",
+  "products_and_services",
+  "business_model",
+  "target_customers",
+  "value_proposition",
+  "market_context",
+  "competitive_landscape",
+  "recent_developments",
+  "customer_voice",
+  "strengths_and_weaknesses",
+  "risks_and_unknowns",
+  "information_gaps",
+] as const;
+
+const SECTION_LABELS: Record<string, string> = {
+  company_overview: "Company overview",
+  products_and_services: "Products and services",
+  business_model: "Business model",
+  target_customers: "Target customers",
+  value_proposition: "Value proposition",
+  market_context: "Market context",
+  competitive_landscape: "Competitive landscape",
+  recent_developments: "Recent developments",
+  customer_voice: "Customer voice",
+  strengths_and_weaknesses: "Strengths and weaknesses",
+  risks_and_unknowns: "Risks and unknowns",
+  information_gaps: "Information gaps",
+};
+
+const FINDING_GROUPS = [
+  { kind: "fact", label: "Facts" },
+  { kind: "hypothesis", label: "Hypotheses" },
+  { kind: "opportunity", label: "Opportunities" },
+  { kind: "risk", label: "Risks" },
+  { kind: "unknown", label: "Unknowns" },
+] as const;
+
+interface ImageAnalysisRecord {
+  page?: number | null;
+  imageIndex?: number | null;
+  provider?: string;
+  model?: string;
+  confidence?: number;
+  limitations?: string;
+  description?: string;
+  signals?: string[];
+  basis?: string;
+  verified?: boolean;
+}
+
+/** Read attributed image readings from evidence reliability metadata. */
+function imageAnalyses(item: Evidence): ImageAnalysisRecord[] {
+  const reliability = item.reliability as { imageAnalysis?: unknown } | null;
+  return Array.isArray(reliability?.imageAnalysis) ? (reliability.imageAnalysis as ImageAnalysisRecord[]) : [];
+}
+
+function isImageDerived(item: Evidence): boolean {
+  return imageAnalyses(item).length > 0;
+}
+
+function reportLimitations(report: IntelligenceReport): string[] {
+  const usage = report.aiUsageJson as { evidence_limitations?: unknown } | null;
+  const raw = usage?.evidence_limitations;
+  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string" && Boolean(item.trim())) : [];
+}
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0 || error.status === 408) {
+      return "Couldn't reach GrowthOS. Check your connection and try again.";
+    }
+    // Drop the transport status prefix; the detail is already user-facing.
+    return error.message.replace(/^\d{3}:\s*/, "");
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+function resumeErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) return "This run is already running or was resumed elsewhere. Refreshing its state.";
+    if (error.status === 422) return "This run has no resumable progress.";
+    if (error.status === 429) return error.message.replace(/^429:\s*/, "");
+    if (error.status === 0) return "Couldn't reach GrowthOS. Check your connection and try again.";
+  }
+  return error instanceof Error ? error.message : "Failed to resume research.";
+}
 
 /** Accept a bare hostname for convenience, but only ever send an http(s) URL to the API. */
 function normaliseWebsite(raw: string): { url: string } | { error: string } {
@@ -42,6 +131,216 @@ function normaliseWebsite(raw: string): { url: string } | { error: string } {
   }
 }
 
+function AgentCards({ run }: { run: ResearchRun }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5" aria-label="Research agents">
+      {run.agents.map((agent: ResearchAgent) => (
+        <div key={agent.key} className="rounded-md border border-line bg-bg-raised p-3">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-medium leading-snug text-fg">{agent.label}</p>
+            <StatusBadge status={agent.status} />
+          </div>
+          <p className="meta mt-2">
+            {agent.pages} page{agent.pages === 1 ? "" : "s"}
+            {agent.external ? ` · ${agent.external} external` : ""}
+          </p>
+          {agent.images ? (
+            <p className="meta mt-0.5">
+              {agent.images} image{agent.images === 1 ? "" : "s"} analysed
+            </p>
+          ) : null}
+          {agent.visionDetail ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">{agent.visionDetail}</p>
+          ) : null}
+          {agent.detail ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">{agent.detail}</p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DiscoveryOutcomes({ run }: { run: ResearchRun }) {
+  if (!run.discovery || run.discovery.providers.length === 0) return null;
+  return (
+    <div className="rounded-md border border-line bg-bg-muted/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="eyebrow">Source discovery</h4>
+        <span className="meta">{run.discovery.discoveredUrls} URL{run.discovery.discoveredUrls === 1 ? "" : "s"} discovered</span>
+      </div>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+        {run.discovery.providers.map((provider) => (
+          <li key={provider.provider} className="rounded-md border border-line bg-bg-raised p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-medium text-fg">{provider.provider}</span>
+              <StatusBadge status={provider.status} />
+            </div>
+            <p className="meta mt-1">
+              {provider.hits} hit{provider.hits === 1 ? "" : "s"}
+              {provider.role ? ` · ${provider.role}` : ""}
+            </p>
+            {provider.detail ? <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">{provider.detail}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function EvidenceReferences({ ids, evidence }: { ids: string[]; evidence: Evidence[] }) {
+  if (ids.length === 0) return null;
+  const byId = new Map(evidence.map((item) => [item.id, item]));
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {ids.map((id) => {
+        const item = byId.get(id);
+        if (!item) {
+          return (
+            <span key={id} className="meta rounded-sm border border-line px-1.5 py-0.5">
+              evidence {id.slice(0, 8)} (not in this run)
+            </span>
+          );
+        }
+        return (
+          <span key={id} className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-sm border border-line bg-bg-muted px-1.5 py-0.5">
+            <a
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="max-w-[16rem] truncate text-[11px] font-medium text-fg hover:text-accent"
+            >
+              {item.sourceTitle || item.sourceUrl}
+            </a>
+            <span className="meta">{item.observationDate || formatDate(item.collectedAt)}</span>
+            {isImageDerived(item) ? (
+              <span className="rounded-sm border border-line px-1 font-mono text-[10px] text-fg-muted">image-derived</span>
+            ) : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function ResearchReportView({
+  run,
+  report,
+  evidence,
+  loading,
+  error,
+}: {
+  run: ResearchRun;
+  report: IntelligenceReport | null;
+  evidence: Evidence[];
+  loading: boolean;
+  error: string | null;
+}) {
+  const status = run.report;
+  const limitations = report ? reportLimitations(report) : [];
+  return (
+    <div className="rounded-md border border-line bg-bg-muted/30 p-4" aria-label="Research report">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="eyebrow">Research report</h4>
+        {status ? <StatusBadge status={status.status} /> : null}
+      </div>
+      {loading ? (
+        <div className="mt-3 space-y-2">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ) : error ? (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          Could not load the report: {error}
+        </p>
+      ) : !report ? (
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          {status?.status === "failed"
+            ? `Report generation failed: ${status.detail ?? "the AI provider did not return a valid report."}`
+            : TERMINAL_STATUSES.has(run.status)
+              ? "No report was generated for this run. Evidence and pages above are still available."
+              : "The report is generated after the research run finishes."}
+        </p>
+      ) : (
+        <div className="mt-3 space-y-5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="meta">Version {report.version}</span>
+            <span className="meta">Generated {formatDate(report.generatedAt)}</span>
+            <span className="meta">
+              {report.findingsCount} finding{report.findingsCount === 1 ? "" : "s"}
+            </span>
+          </div>
+
+          {report.executiveSummary ? (
+            <p className="text-sm leading-relaxed text-fg">{report.executiveSummary}</p>
+          ) : (
+            <p className="text-sm text-fg-muted">No executive summary was recorded for this report.</p>
+          )}
+
+          <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+            {SECTION_ORDER.map((key) => (
+              <section key={key} className="min-w-0">
+                <h5 className="eyebrow">{SECTION_LABELS[key]}</h5>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-fg">
+                  {report.sections[key] || "Not covered by the available evidence."}
+                </p>
+              </section>
+            ))}
+          </div>
+
+          <div className="space-y-4 border-t border-line pt-4">
+            <h5 className="eyebrow">Findings</h5>
+            {report.findings.length === 0 ? (
+              <p className="text-sm text-fg-muted">No findings were recorded with this report.</p>
+            ) : (
+              FINDING_GROUPS.map((group) => {
+                const items = report.findings.filter((finding) => finding.category === group.kind);
+                if (items.length === 0) return null;
+                return (
+                  <section key={group.kind} aria-label={group.label}>
+                    <h6 className="text-xs font-semibold text-fg-muted">{group.label}</h6>
+                    <ul className="mt-2 space-y-2">
+                      {items.map((finding) => (
+                        <li key={finding.id} className="rounded-md border border-line bg-bg-raised p-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-medium text-fg">{finding.title}</p>
+                            <span className="rounded-sm border border-line bg-bg-muted px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                              {finding.category}
+                            </span>
+                            {typeof finding.confidence === "number" ? (
+                              <span className="meta">confidence {finding.confidence.toFixed(2)}</span>
+                            ) : null}
+                          </div>
+                          {finding.description ? (
+                            <p className="mt-1 text-sm leading-relaxed text-fg-muted">{finding.description}</p>
+                          ) : null}
+                          <EvidenceReferences ids={finding.evidenceIds} evidence={evidence} />
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })
+            )}
+          </div>
+
+          {limitations.length > 0 ? (
+            <div className="border-t border-line pt-4">
+              <h5 className="eyebrow">Evidence limitations</h5>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
+                {limitations.map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Real website-research workspace: start runs, poll state, list pages and review extracted evidence. */
 export function ResearchPanel({ company }: { company: Company }) {
   // Reset the draft and run view when the workspace or source website changes. A keyed
@@ -63,6 +362,8 @@ function ResearchPanelBody({ company }: { company: Company }) {
   const [runsError, setRunsError] = useState<string | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [viewingPage, setViewingPage] = useState<ResearchPage | null>(null);
+  const [resuming, setResuming] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
 
   // Runs are fetched only on mount, company change or an explicit action — polling updates
   // local state directly so page/evidence tables do not flicker on every poll tick.
@@ -95,13 +396,21 @@ function ResearchPanelBody({ company }: { company: Company }) {
     activeRun ? () => api.listResearchPages(company.id, activeRun.id) : null,
     `research-pages-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
   );
+  const reports = useApi<IntelligenceReport[]>(
+    activeRun ? () => api.listIntelligenceReports(company.id) : null,
+    `research-reports-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
+  );
+  const runReport = reports.data?.find((item) => item.runId === activeRun?.id) ?? null;
   const evidence = useApi<Evidence[]>(
-    evidenceOpen && activeRun ? () => api.listEvidence(company.id) : null,
+    activeRun && (evidenceOpen || runReport) ? () => api.listEvidence(company.id) : null,
     `research-evidence-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
   );
 
-  // The run we are actively polling: a non-terminal run after refresh.
-  const pollingRunId = activeRun && !TERMINAL_STATUSES.has(activeRun.status) && !pollTimedOut ? activeRun.id : null;
+  // The run we are actively polling: a non-terminal, non-paused run after refresh.
+  const pollingRunId =
+    activeRun && !TERMINAL_STATUSES.has(activeRun.status) && activeRun.status !== "paused" && !pollTimedOut
+      ? activeRun.id
+      : null;
 
   // Bounded polling: refresh the runs list every few seconds until the run is terminal.
   useEffect(() => {
@@ -112,12 +421,12 @@ function ResearchPanelBody({ company }: { company: Company }) {
     const poll = async () => {
       if (cancelled) return;
       try {
-        const list = await api.listResearchRuns(company.id);
+        const list = await api.listResearchRuns(company.id, { fresh: true });
         if (cancelled) return;
         setRunsData(list);
         setRunsError(null);
         const current = list.find((item) => item.id === pollingRunId) ?? null;
-        if (current && !TERMINAL_STATUSES.has(current.status)) {
+        if (current && !TERMINAL_STATUSES.has(current.status) && current.status !== "paused") {
           if (Date.now() < deadline) timer = setTimeout(poll, POLL_INTERVAL_MS);
           else setPollTimedOut(true);
         }
@@ -148,6 +457,7 @@ function ResearchPanelBody({ company }: { company: Company }) {
     setStarting(true);
     setStartError(null);
     setRetryError(null);
+    setResumeError(null);
     setPollTimedOut(false);
     setEvidenceOpen(false);
     try {
@@ -156,7 +466,7 @@ function ResearchPanelBody({ company }: { company: Company }) {
       setRunsData((current) => [run, ...(current ?? []).filter((item) => item.id !== run.id)]);
       setReloadKey((key) => key + 1);
     } catch (err) {
-      setStartError(err instanceof Error ? err.message : "Failed to start research.");
+      setStartError(apiErrorMessage(err, "Failed to start research."));
     } finally {
       setStarting(false);
     }
@@ -168,12 +478,34 @@ function ResearchPanelBody({ company }: { company: Company }) {
       await api.retryResearchPage(company.id, pageId);
       setReloadKey((key) => key + 1);
     } catch (err) {
-      setRetryError(err instanceof Error ? err.message : "Failed to retry the page.");
+      setRetryError(apiErrorMessage(err, "Failed to retry the page."));
+    }
+  }
+
+  async function resumeResearch() {
+    if (!activeRun || resuming) return;
+    setResuming(true);
+    setResumeError(null);
+    try {
+      const updated = await api.resumeResearch(company.id, activeRun.id);
+      setRunsData((current) => (current ?? []).map((item) => (item.id === updated.id ? updated : item)));
+      setPollTimedOut(false);
+      setReloadKey((key) => key + 1);
+    } catch (err) {
+      setResumeError(resumeErrorMessage(err));
+      // Refresh authority: a 409/422 means our view was stale, and a failed
+      // mutation does not invalidate the short-lived GET cache by itself.
+      clearApiCache();
+      setReloadKey((key) => key + 1);
+    } finally {
+      setResuming(false);
     }
   }
 
   function handleRefresh() {
     setPollTimedOut(false);
+    // Manual refresh must not be served from the 15-second GET cache.
+    clearApiCache();
     setReloadKey((key) => key + 1);
   }
 
@@ -225,7 +557,7 @@ function ResearchPanelBody({ company }: { company: Company }) {
             error={websiteError ?? undefined}
             className="sm:flex-1"
           />
-          <Button type="submit" variant="primary" className="sm:mb-0">
+          <Button type="submit" variant="primary" className="sm:mb-0" disabled={starting}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             {starting ? "Starting…" : "Start research"}
           </Button>
@@ -246,11 +578,30 @@ function ResearchPanelBody({ company }: { company: Company }) {
               <StatusBadge status={activeRun.status} />
               <span className="max-w-md truncate font-mono text-[11px] text-fg-muted">Source: {activeRun.sourceUrl}</span>
               <span className="meta">{activeRun.pagesScanned} pages scanned</span>
+              <span className="meta">
+                {activeRun.progress.agentsCompleted}/{activeRun.progress.agentsTotal} agents completed
+              </span>
               {pollingRunId ? <span className="meta">updating automatically…</span> : null}
               {pollTimedOut && activeRun.status !== "failed" ? <span className="meta">polling paused — press Refresh to resume</span> : null}
               {activeRun.errorMessage ? <span className="text-sm text-destructive">{activeRun.errorMessage}</span> : null}
+              {activeRun.status === "paused" && activeRun.progress.resumable ? (
+                <Button variant="primary" size="sm" onClick={() => void resumeResearch()} disabled={resuming}>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  {resuming ? "Resuming…" : "Resume research"}
+                </Button>
+              ) : null}
             </div>
+            {activeRun.status === "paused" && !activeRun.progress.resumable ? (
+              <p className="text-xs text-fg-muted">
+                This run is paused but has no saved agent progress to resume. Start a new research run instead.
+              </p>
+            ) : null}
+            {resumeError ? <p role="alert" className="text-sm text-destructive">{resumeError}</p> : null}
             {retryError ? <p role="alert" className="text-sm text-destructive">{retryError}</p> : null}
+
+            <AgentCards run={activeRun} />
+            <DiscoveryOutcomes run={activeRun} />
+
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" onClick={reviewEvidence} aria-expanded={evidenceOpen}>
                 {evidenceOpen ? "Hide extracted evidence" : "Review extracted evidence"}
@@ -278,9 +629,36 @@ function ResearchPanelBody({ company }: { company: Company }) {
                           </a>
                           <span className="rounded-sm border border-line bg-bg-muted px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">{item.dimension}</span>
                           <span className="meta">{item.classification.replace(/_/g, " ")}</span>
+                          {isImageDerived(item) ? (
+                            <span className="rounded-sm border border-line px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">image-derived · unverified</span>
+                          ) : null}
                         </div>
                         {item.extractedStatement ? <p className="mt-1 text-sm text-fg">{item.extractedStatement}</p> : null}
                         {item.supportingExcerpt ? <p className="mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-fg-muted thin-scroll">{item.supportingExcerpt}</p> : null}
+                        {imageAnalyses(item).map((analysis, index) => (
+                          <div key={`${item.id}-image-${index}`} className="mt-2 rounded-md border border-line bg-bg-muted/40 p-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <ImageIcon className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
+                              <span className="meta">
+                                Image · page {analysis.page ?? "?"} · #{analysis.imageIndex ?? "?"}
+                              </span>
+                              {analysis.provider || analysis.model ? (
+                                <span className="meta">{analysis.provider ?? "unknown"}/{analysis.model ?? "unknown"}</span>
+                              ) : null}
+                              {typeof analysis.confidence === "number" ? (
+                                <span className="meta">confidence {analysis.confidence.toFixed(2)}</span>
+                              ) : null}
+                              <span className="rounded-sm border border-line px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">unverified</span>
+                            </div>
+                            {analysis.description ? <p className="mt-1 text-xs leading-relaxed text-fg">{analysis.description}</p> : null}
+                            {analysis.signals && analysis.signals.length > 0 ? (
+                              <p className="meta mt-1">Signals: {analysis.signals.join(", ")}</p>
+                            ) : null}
+                            {analysis.limitations ? (
+                              <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">Limitations: {analysis.limitations}</p>
+                            ) : null}
+                          </div>
+                        ))}
                       </div>
                     ))}
                     {extractedPages.map((page) => (
@@ -294,6 +672,14 @@ function ResearchPanelBody({ company }: { company: Company }) {
               </div>
             ) : null}
 
+            <ResearchReportView
+              run={activeRun}
+              report={runReport}
+              evidence={evidence.data ?? []}
+              loading={reports.loading}
+              error={reports.error}
+            />
+
             {(pages.data ?? []).length > 0 ? (
               <div className="thin-scroll overflow-x-auto">
                 <Table>
@@ -301,6 +687,7 @@ function ResearchPanelBody({ company }: { company: Company }) {
                     <TableRow>
                       <TableHead>Page</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Source</TableHead>
                       <TableHead>Words</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -310,6 +697,13 @@ function ResearchPanelBody({ company }: { company: Company }) {
                       <TableRow key={page.id}>
                         <TableCell className="max-w-md truncate font-medium text-fg">{page.title || page.url}</TableCell>
                         <TableCell><StatusBadge status={page.status} /></TableCell>
+                        <TableCell className="max-w-[14rem] text-xs text-fg-muted">
+                          <span className="inline-flex items-center gap-1">
+                            <FileText className="h-3 w-3" aria-hidden="true" />
+                            {page.url.toLowerCase().split("?")[0].endsWith(".pdf") ? "PDF" : "HTML"}
+                          </span>
+                          {page.statusDetail ? <span className="mt-1 block truncate" title={page.statusDetail}>{page.statusDetail}</span> : null}
+                        </TableCell>
                         <TableCell className="font-mono text-xs tabular-nums text-fg-muted">{page.wordCount}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">

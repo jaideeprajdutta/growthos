@@ -33,3 +33,11 @@ def test_parse_invalid_xml_returns_empty():
 
 def test_parse_empty_returns_empty():
     assert parse_sitemap("", "https://example.com/") == []
+
+
+def test_entity_declarations_are_refused():
+    bomb = (
+        '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">]>'
+        "<urlset><url><loc>&lol;</loc></url></urlset>"
+    )
+    assert parse_sitemap(bomb, "https://example.com/") == []

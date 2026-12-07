@@ -49,9 +49,24 @@ export function AppGate({ children }: { children: ReactNode }) {
 }
 
 function AuthScreen() {
+  // The free-tier backend sleeps when idle; after a few seconds say so instead
+  // of showing an anonymous spinner for up to a minute.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 3_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
-      <BrandLoader />
+      <div className="flex flex-col items-center gap-3 text-center">
+        <BrandLoader label={slow ? "Waking up the workspace…" : "Loading GrowthOS…"} />
+        {slow ? (
+          <p className="max-w-xs text-[11.5px] leading-relaxed text-fg-subtle">
+            The free-tier backend sleeps when idle, so the first visit can take up to a minute.
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

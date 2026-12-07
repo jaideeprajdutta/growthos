@@ -5,8 +5,10 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import select
 
-from app.core.exceptions import DuplicateError
+from app.core.exceptions import DomainValidationError, DuplicateError, NotFoundError
+from app.research.agents import ResearchOutcome
 from app.models import Evidence, ResearchPage, ResearchRun
+from app.research.discovery import DiscoveryResult
 from app.research import jobs
 from app.research.crawler import CrawledPage
 from app.research.robots import RobotsPolicy
@@ -81,7 +83,7 @@ def test_execute_run_completed(db, monkeypatch):
     company, run_id = _make_run(db)
 
     pages = [_crawled("https://8.8.8.8/")]
-    monkeypatch.setattr(jobs, "crawl_site", lambda url: pages)
+    monkeypatch.setattr(jobs, "crawl_site", lambda url, **kwargs: pages)
     jobs._execute_run(run_id)
 
     session = TestSessionLocal()
@@ -107,7 +109,7 @@ def test_execute_run_skips_evidence_for_thin_pages(db, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     company, run_id = _make_run(db)
 
-    monkeypatch.setattr(jobs, "crawl_site", lambda url: [_crawled("https://8.8.8.8/login", text="Log in", summary="")])
+    monkeypatch.setattr(jobs, "crawl_site", lambda url, **kwargs: [_crawled("https://8.8.8.8/login", text="Log in", summary="")])
     jobs._execute_run(run_id)
 
     session = TestSessionLocal()
@@ -123,7 +125,7 @@ def test_execute_run_failed_when_no_pages(db, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     _, run_id = _make_run(db)
 
-    monkeypatch.setattr(jobs, "crawl_site", lambda url: [])
+    monkeypatch.setattr(jobs, "crawl_site", lambda url, **kwargs: [])
     jobs._execute_run(run_id)
 
     session = TestSessionLocal()
@@ -139,7 +141,7 @@ def test_execute_run_failed_when_every_page_fails(db, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     _, run_id = _make_run(db)
 
-    monkeypatch.setattr(jobs, "crawl_site", lambda url: [_crawled("https://8.8.8.8/", status="failed")])
+    monkeypatch.setattr(jobs, "crawl_site", lambda url, **kwargs: [_crawled("https://8.8.8.8/", status="failed")])
     jobs._execute_run(run_id)
 
     session = TestSessionLocal()
@@ -159,7 +161,7 @@ def test_execute_run_marks_partially_completed(db, monkeypatch):
         _crawled("https://8.8.8.8/"),
         _crawled("https://8.8.8.8/bad", status="failed"),
     ]
-    monkeypatch.setattr(jobs, "crawl_site", lambda url: pages)
+    monkeypatch.setattr(jobs, "crawl_site", lambda url, **kwargs: pages)
     jobs._execute_run(run_id)
 
     session = TestSessionLocal()
@@ -250,3 +252,178 @@ def test_retry_failed_page_rescans(db, monkeypatch):
         assert "product teams" in evidence[0].extracted_statement
     finally:
         session.close()
+
+@pytest.fixture(autouse=True)
+def _offline_discovery(monkeypatch):
+    """Keep job tests hermetic: no external search or RSS requests."""
+    monkeypatch.setattr(jobs, "discover_sources", lambda company, url: DiscoveryResult())
+    # No AI in tests: report generation is exercised separately in test_research_report.py.
+    monkeypatch.setattr(jobs, "get_ai_client", lambda: None)
+
+
+
+# --- Batch 3: persistent recovery and safe resumption -----------------------
+
+
+class _SyncThread:
+    def __init__(self, target=None, args=(), daemon=None, name=None):
+        self._target = target
+        self._args = args
+
+    def start(self):
+        self._target(*self._args)
+
+
+def _make_run_with_status(db, *, status, agents, workspace_id=None):
+    company = make_company(db)
+    db.close()
+    session = TestSessionLocal()
+    run = ResearchRun(
+        company_id=company.id,
+        source_url="https://8.8.8.8/",
+        status=status,
+        config_json={"agents": agents},
+        workspace_id=workspace_id,
+    )
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    run_id = run.id
+    session.close()
+    return company, run_id
+
+
+def _resume(monkeypatch, run_id, company_id, *, outcome=None):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    captured = {}
+
+    def fake_run_research(url, **kwargs):
+        captured.update(kwargs)
+        return outcome or ResearchOutcome()
+
+    monkeypatch.setattr(jobs, "run_research", fake_run_research)
+    monkeypatch.setattr(jobs, "discover_sources", lambda company, url: DiscoveryResult())
+    session = TestSessionLocal()
+    try:
+        jobs.resume_run(session, run_id, company_id)
+    finally:
+        session.close()
+    return captured
+
+
+def test_recover_pauses_run_with_saved_agent_state(db, monkeypatch):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    _company, run_id = _make_run_with_status(db, status="running", agents=[{"key": "website", "status": "completed"}])
+
+    jobs.recover_interrupted_runs()
+
+    session = TestSessionLocal()
+    try:
+        run = session.get(ResearchRun, run_id)
+        assert run.status == "paused"
+        assert "paused" in (run.error_message or "").lower()
+    finally:
+        session.close()
+
+
+def test_recover_leaves_completed_runs_alone(db, monkeypatch):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    _company, run_id = _make_run_with_status(db, status="completed", agents=[{"key": "website", "status": "completed"}])
+
+    jobs.recover_interrupted_runs()
+
+    session = TestSessionLocal()
+    try:
+        assert session.get(ResearchRun, run_id).status == "completed"
+    finally:
+        session.close()
+
+
+def test_resume_skips_completed_agents_and_reuses_pages(db, monkeypatch):
+    company, run_id = _make_run_with_status(
+        db,
+        status="paused",
+        agents=[{"key": "website", "status": "completed"}, {"key": "news", "status": "failed"}],
+    )
+    session = TestSessionLocal()
+    try:
+        session.add(ResearchPage(run_id=run_id, url="https://8.8.8.8/seen", status="scanned", word_count=5))
+        session.commit()
+    finally:
+        session.close()
+
+    captured = _resume(monkeypatch, run_id, company.id)
+
+    assert captured["completed_agents"] == {"website"}
+    assert "https://8.8.8.8/seen" in captured["known_urls"]
+    assert captured["on_agent_done"] is not None
+
+
+def test_resume_does_not_duplicate_pages_or_evidence(db, monkeypatch):
+    company, run_id = _make_run_with_status(db, status="paused", agents=[{"key": "news", "status": "failed"}])
+    session = TestSessionLocal()
+    try:
+        run = session.get(ResearchRun, run_id)
+        page = ResearchPage(run_id=run_id, url="https://8.8.8.8/dup", status="scanned", word_count=40)
+        session.add(page)
+        session.flush()
+        session.add(Evidence(run_id=run_id, company_id=company.id, source_url="https://8.8.8.8/dup", source_type="website", dimension="website"))
+        session.commit()
+    finally:
+        session.close()
+
+    dupe = _crawled("https://8.8.8.8/dup")
+    _resume(monkeypatch, run_id, company.id, outcome=ResearchOutcome(pages=[(dupe, "news")]))
+
+    session = TestSessionLocal()
+    try:
+        pages = session.execute(select(ResearchPage).where(ResearchPage.run_id == run_id)).scalars().all()
+        evidence = session.execute(select(Evidence).where(Evidence.run_id == run_id)).scalars().all()
+        assert len(pages) == 1
+        assert len(evidence) == 1
+    finally:
+        session.close()
+
+
+def test_resume_claims_the_run_once(db, monkeypatch):
+    company, run_id = _make_run_with_status(db, status="paused", agents=[{"key": "news", "status": "failed"}])
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    calls = []
+    monkeypatch.setattr(jobs, "_execute_run", lambda run_id, resumed=False: calls.append((run_id, resumed)))
+    session = TestSessionLocal()
+    try:
+        jobs.resume_run(session, run_id, company.id)
+        with pytest.raises(DomainValidationError):
+            jobs.resume_run(session, run_id, company.id)
+    finally:
+        session.close()
+    assert calls == [(run_id, True)]
+
+
+def test_resume_rejects_another_workspace(db, monkeypatch):
+    company, run_id = _make_run_with_status(db, status="paused", agents=[{"key": "news", "status": "failed"}])
+    foreign = make_company(db, name="Foreign Co", website="https://other.test")
+    session = TestSessionLocal()
+    try:
+        with pytest.raises(NotFoundError):
+            jobs.resume_run(session, run_id, foreign.id)
+    finally:
+        session.close()
+
+
+def test_report_generation_runs_after_resumed_research(db, monkeypatch):
+    company, run_id = _make_run_with_status(db, status="paused", agents=[{"key": "news", "status": "failed"}])
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    monkeypatch.setattr(jobs, "discover_sources", lambda company, url: DiscoveryResult())
+    monkeypatch.setattr(jobs, "run_research", lambda url, **kwargs: ResearchOutcome(pages=[(_crawled("https://8.8.8.8/ok"), "news")]))
+    monkeypatch.setattr(jobs, "get_ai_client", lambda: object())
+    generated = []
+    monkeypatch.setattr(jobs, "generate_run_report", lambda db, run: generated.append(run.id) or type("R", (), {"id": "rep-1"})())
+    session = TestSessionLocal()
+    try:
+        jobs.resume_run(session, run_id, company.id)
+    finally:
+        session.close()
+    assert generated == [run_id]

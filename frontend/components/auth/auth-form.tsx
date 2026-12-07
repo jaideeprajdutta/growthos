@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -67,6 +67,15 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [slowSubmit, setSlowSubmit] = useState(false);
+
+  // Long waits are almost always the free-tier backend waking up; say so
+  // rather than leaving the button on "Please wait…" with no explanation.
+  useEffect(() => {
+    if (!submitting) return;
+    const timer = window.setTimeout(() => setSlowSubmit(true), 3_000);
+    return () => window.clearTimeout(timer);
+  }, [submitting]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +89,7 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setSubmitting(true);
+    setSlowSubmit(false);
     try {
       if (isRegister) {
         await register({ email: email.trim(), password, displayName: displayName.trim() });
@@ -233,6 +243,11 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
               {submitting ? "Please wait…" : isRegister ? "Create account" : "Sign in"}
               {submitting ? null : <ArrowRight className="h-4 w-4" aria-hidden="true" />}
             </Button>
+            {submitting && slowSubmit ? (
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
+                The workspace is waking up. The first request on the free tier can take up to a minute.
+              </p>
+            ) : null}
           </form>
 
           <div className="mt-7 border-t border-line pt-5">

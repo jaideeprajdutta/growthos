@@ -4,7 +4,7 @@ import logging
 from functools import lru_cache
 
 from app.ai.client import AIClient, AnthropicClient, GeminiClient, OpenAIClient
-from app.ai.registry import AIService, ProviderEntry
+from app.ai.registry import AIService, ProviderEntry, model_capabilities
 from app.core.config import settings
 
 logger = logging.getLogger("growthos.ai")
@@ -37,7 +37,10 @@ def resolve_model(provider: str) -> tuple[str, str]:
     environment override keeps resolving to a working provider model.
     """
     explicit = settings.ai_model
-    if explicit:
+    # AI_MODEL names the preferred provider's model. Applying it to every
+    # fallback provider would send (say) a Gemini model id to OpenAI and kill
+    # the fallback exactly when it is needed.
+    if explicit and (not settings.ai_provider or provider == settings.ai_provider):
         model, source = explicit, "env"
     else:
         model, source = _DEFAULT_MODELS[provider], "default"
@@ -87,7 +90,14 @@ def get_ai_client() -> AIClient | None:
         model, _source = resolve_model(provider)
         client = _build_provider_client(provider, api_key, model)
         if client is not None:
-            entries.append(ProviderEntry(name=provider, client=client, model=model))
+            entries.append(
+                ProviderEntry(
+                    name=provider,
+                    client=client,
+                    model=model,
+                    capabilities=model_capabilities(provider, model),
+                )
+            )
     if not entries:
         return None
     return AIService(entries, max_attempts_per_provider=settings.ai_max_provider_attempts)

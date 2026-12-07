@@ -20,7 +20,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from app.ai.client import ImageInput
 from app.research.crawler import CrawledPage, crawl_site, normalize_url
+from app.research.discovery import DiscoveryResult, SearchHit, discover_sources
 from app.research.extractor import extract_page_content
 from app.research.extractors import extract_pdf, is_pdf
 from app.research.robots import fetch_robots_policy
@@ -29,6 +31,10 @@ from app.research.url_safety import fetch_bytes, fetch_text
 MAX_EXTERNAL_PER_AGENT = 4
 DEFAULT_MAX_PAGES = 40
 DEFAULT_TIME_BUDGET = 90.0
+# Vision is optional and costly: a handful of images per document is enough
+# for evidence, and it is skipped when the run is nearly out of time.
+MAX_VISION_IMAGES_PER_DOCUMENT = 3
+MIN_VISION_SECONDS = 5.0
 
 NEWS_HINTS = ("news", "press", "blog", "update", "announcement", "media", "release")
 MARKET_HINTS = ("about", "customer", "industry", "solution", "use-case", "case-stud", "sector")
@@ -121,6 +127,11 @@ class AgentOutcome:
     external: int = 0
     detail: str | None = None
     duration_ms: int = 0
+    last_url: str | None = None
+    #: Embedded images read by vision for this agent's sources.
+    images: int = 0
+    #: Honest vision note (partial reads, failures, time-budget skips).
+    vision_detail: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -131,6 +142,9 @@ class AgentOutcome:
             "external": self.external,
             "detail": self.detail,
             "durationMs": self.duration_ms,
+            "cursor": {"pageCount": self.pages, "lastUrl": self.last_url},
+            "images": self.images,
+            "visionDetail": self.vision_detail,
         }
 
 
@@ -138,6 +152,7 @@ class AgentOutcome:
 class ResearchOutcome:
     pages: list[tuple[CrawledPage, str]] = field(default_factory=list)  # page + discovering agent
     agents: list[AgentOutcome] = field(default_factory=list)
+    discovery: DiscoveryResult | None = None
 
     @property
     def scanned(self) -> int:
@@ -162,10 +177,19 @@ class _Pool:
         extractor,
         pdf_fetcher=fetch_bytes,
         pdf_extractor=extract_pdf,
+        discover=discover_sources,
+        company_name: str | None = None,
         clock=time.monotonic,
+        known_urls: set[str] | None = None,
+        vision_analyzer=None,
+        max_vision_images: int = MAX_VISION_IMAGES_PER_DOCUMENT,
     ) -> None:
         self.source_url = normalize_url(source_url)
         self.host = _host(self.source_url)
+        self.company_name = company_name or self.host
+        self._discover = discover
+        self._discovery: DiscoveryResult | None = None
+        self._discovery_meta: dict[str, dict] = {}
         self.max_pages = max_pages
         self._clock = clock
         self._deadline = clock() + time_budget_seconds
@@ -174,8 +198,12 @@ class _Pool:
         self._extractor = extractor
         self._pdf_fetcher = pdf_fetcher
         self._pdf_extractor = pdf_extractor
+        self._vision_analyzer = vision_analyzer
+        self._max_vision_images = max(0, max_vision_images)
         self._lock = threading.Lock()
-        self._seen: set[str] = set()
+        # URLs already collected by a previous execution of this run are
+        # treated as seen, so a resume never re-fetches or re-records them.
+        self._seen: set[str] = {normalize_url(url) for url in (known_urls or set())}
         self._policies: dict[str, object] = {}
         self.pages: list[tuple[CrawledPage, str]] = []
 
@@ -191,7 +219,9 @@ class _Pool:
     def register(self, page: CrawledPage, agent: str) -> None:
         with self._lock:
             self._seen.add(normalize_url(page.url))
-            self.pages.append((page, agent))
+            # A resumed crawl may revisit known pages; never grow past the cap.
+            if len(self.pages) < self.max_pages:
+                self.pages.append((page, agent))
 
     def claim(self, url: str) -> bool:
         with self._lock:
@@ -205,6 +235,84 @@ class _Pool:
         with self._lock:
             return [page for page, _agent in self.pages]
 
+    def pages_for(self, agent: str) -> list[CrawledPage]:
+        with self._lock:
+            return [page for page, owner in self.pages if owner == agent]
+
+    def run_discovery(self) -> list[str]:
+        """Discover external sources once; every agent shares the outcome."""
+        try:
+            result = self._discover(self.company_name, self.source_url)
+        except Exception:  # discovery is best effort, never fatal
+            result = DiscoveryResult()
+        self._discovery = result
+        self._discovery_meta = {hit.url: hit.as_metadata() for hit in result.hits}
+        return result.urls
+
+    @property
+    def discovery(self) -> DiscoveryResult | None:
+        return self._discovery
+
+    def _analyze_images(self, document) -> tuple[list[dict], str | None]:
+        """Read embedded images through the optional vision analyzer.
+
+        Never raises: when vision is unavailable, times out or returns an
+        invalid reading, the text research result continues unchanged. The
+        returned records are attributed interpretations, not textual facts.
+        """
+        images = list(getattr(document, "images", []) or [])
+        if not images or self._vision_analyzer is None:
+            return [], None
+        if self.remaining_seconds() < MIN_VISION_SECONDS:
+            return [], "Vision skipped: the research time budget was exhausted."
+
+        page_text = {page.number: page.text for page in getattr(document, "pages", []) or []}
+        analyses: list[dict] = []
+        failures: list[str] = []
+        attempted = images[: self._max_vision_images]
+        time_skipped = 0
+        for position, image in enumerate(attempted):
+            if self.remaining_seconds() < MIN_VISION_SECONDS:
+                time_skipped = len(attempted) - position
+                break
+            context = "\n".join(
+                part
+                for part in ((document.title or ""), page_text.get(image.page, "")[:800])
+                if part
+            ).strip()
+            try:
+                analysis = self._vision_analyzer(
+                    ImageInput(
+                        data=image.data,
+                        mime_type=image.mime_type,
+                        page=image.page,
+                        index=image.index,
+                        label=image.name,
+                    ),
+                    context or None,
+                )
+            except Exception as exc:  # one unreadable image never aborts the page
+                failures.append(str(exc)[:200])
+                continue
+            if analysis is None:
+                continue
+            if hasattr(analysis, "as_dict"):
+                analyses.append(analysis.as_dict())
+            elif isinstance(analysis, dict):
+                analyses.append(dict(analysis))
+
+        detail: str | None = None
+        if failures:
+            detail = f"Vision failed for {len(failures)} of {len(attempted)} images: {failures[0]}"
+        elif time_skipped:
+            detail = f"Vision stopped early: the time budget ran out ({time_skipped} images skipped)."
+        elif analyses:
+            detail = (
+                f"Vision analysed {len(analyses)} of {len(images)} embedded images; "
+                "interpretations are unverified."
+            )
+        return analyses, detail
+
     def fetch(self, url: str, agent: str) -> CrawledPage | None:
         """Fetch one URL unless another agent already claimed it."""
         normalized = normalize_url(url)
@@ -214,6 +322,8 @@ class _Pool:
         started = time.perf_counter()
         status = "failed"
         detail: str | None = None
+        vision_detail: str | None = None
+        image_analyses: list[dict] = []
         title = text = summary = None
         words = 0
         try:
@@ -227,13 +337,18 @@ class _Pool:
                 # page references instead of decoding them as UTF-8.
                 raw, final_url, _content_type = self._pdf_fetcher(normalized)
                 document = self._pdf_extractor(raw, final_url)
-                if document.status != "extracted":
+                image_analyses, vision_detail = self._analyze_images(document)
+                if document.status != "extracted" and not image_analyses:
                     raise ValueError(document.detail or "PDF could not be extracted.")
                 status = "scanned"
                 title = document.title or None
                 text = document.text[:20_000] or None
                 summary = next((line.strip() for line in document.text.splitlines() if len(line.strip()) > 40), None)
                 words = len(document.text.split())
+                if document.status != "extracted":
+                    # No embedded text, but vision read the images: keep the
+                    # honest reason visible instead of pretending OCR ran.
+                    detail = document.detail
             else:
                 raw, final_url = self._fetcher(normalized)
                 extracted = self._extractor(raw, final_url)
@@ -253,6 +368,9 @@ class _Pool:
             summary=summary,
             word_count=words,
             duration_ms=int((time.perf_counter() - started) * 1000),
+            discovery=self._discovery_meta.get(normalized),
+            image_analyses=image_analyses,
+            vision_detail=vision_detail,
         )
         with self._lock:
             self.pages.append((page, agent))
@@ -281,6 +399,9 @@ def _links_from(pages: list[CrawledPage], hints: tuple[str, ...], accept, limit:
     def add(link: str) -> None:
         if len(found) >= limit or link in found or not accept(link):
             return
+        if not link.lower().startswith(("http://", "https://")):
+            # mailto:, javascript:, tel: and fragment links are not sources.
+            return
         if any(link.lower().split("?")[0].endswith(ext) for ext in UNSUPPORTED_EXTENSIONS):
             return
         found.append(link)
@@ -298,11 +419,20 @@ def _links_from(pages: list[CrawledPage], hints: tuple[str, ...], accept, limit:
     return found
 
 
+def _vision_summary(pool: _Pool, agent: str) -> tuple[int, str | None]:
+    """Images actually analysed for one agent and an honest note about them."""
+    pages = pool.pages_for(agent)
+    images = sum(len(page.image_analyses) for page in pages)
+    notes = [page.vision_detail for page in pages if page.vision_detail]
+    return images, ("; ".join(notes)[:500] or None)
+
+
 def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
     started = time.perf_counter()
     fetched = 0
     external = 0
     detail: str | None = None
+    last_url: str | None = None
     try:
         if spec.key == "website":
             site_pages = crawler(
@@ -322,6 +452,10 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
             else:
                 accept = lambda link: True
             targets = _links_from(pool.snapshot(), hints, accept, MAX_EXTERNAL_PER_AGENT)
+            if spec.key in ("news", "market"):
+                # External discovery (company sitemap + news RSS) seeds these
+                # agents; the pool dedupes so each URL is fetched once.
+                targets = (pool.discovery.urls if pool.discovery else []) + targets
             for target in targets:
                 if not pool.has_budget():
                     detail = "Time or page budget exhausted."
@@ -329,11 +463,13 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
                 page = pool.fetch(target, spec.key)
                 if page is None:
                     continue
+                last_url = target
                 if page.status == "scanned":
                     fetched += 1
                 if not pool.is_company_host(target):
                     external += 1
     except Exception as exc:  # isolated: other agents keep their results
+        images, vision_detail = _vision_summary(pool, spec.key)
         return AgentOutcome(
             spec.key,
             spec.label,
@@ -342,8 +478,12 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
             external,
             str(exc)[:300],
             int((time.perf_counter() - started) * 1000),
+            last_url=last_url,
+            images=images,
+            vision_detail=vision_detail,
         )
 
+    images, vision_detail = _vision_summary(pool, spec.key)
     if fetched == 0:
         status = "skipped"
     elif detail is not None:
@@ -358,6 +498,9 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
         external,
         detail,
         int((time.perf_counter() - started) * 1000),
+        last_url=last_url,
+        images=images,
+        vision_detail=vision_detail,
     )
 
 
@@ -373,11 +516,23 @@ def run_research(
     crawler=crawl_site,
     pdf_fetcher=fetch_bytes,
     pdf_extractor=extract_pdf,
+    discover=discover_sources,
+    company_name: str | None = None,
+    completed_agents: set[str] | frozenset[str] = frozenset(),
+    known_urls: set[str] | None = None,
+    on_agent_done=None,
+    on_agent_started=None,
+    vision_analyzer=None,
+    max_vision_images: int = MAX_VISION_IMAGES_PER_DOCUMENT,
 ) -> ResearchOutcome:
     """Run the five agents: crawl the site first, then discover in parallel.
 
-    The website crawl seeds the discovery agents, so it runs before them; the
-    four discovery agents are independent and share bounded worker threads.
+    ``completed_agents`` and ``known_urls`` make the call resumable: finished
+    agents are skipped and already-collected URLs are never fetched again.
+    ``on_agent_done`` is invoked as each agent finishes so callers can persist
+    a checkpoint instead of waiting for the whole run. ``vision_analyzer`` is
+    optional: when omitted (or when it fails) embedded images are simply not
+    interpreted and text research continues.
     """
     pool = _Pool(
         source_url,
@@ -388,12 +543,37 @@ def run_research(
         extractor=extractor,
         pdf_fetcher=pdf_fetcher,
         pdf_extractor=pdf_extractor,
+        discover=discover,
+        company_name=company_name,
+        known_urls=known_urls,
+        vision_analyzer=vision_analyzer,
+        max_vision_images=max_vision_images,
     )
-    outcomes = [_run_agent(AGENTS[0], pool, crawler)]
+    outcomes: list[AgentOutcome] = []
+
+    def record(outcome: AgentOutcome) -> None:
+        outcomes.append(outcome)
+        if on_agent_done is not None:
+            on_agent_done(outcome)
+
+    def start(spec: AgentSpec) -> None:
+        if on_agent_started is not None:
+            on_agent_started(spec)
+
+    def run_pending(spec: AgentSpec) -> AgentOutcome:
+        start(spec)
+        return _run_agent(spec, pool, crawler)
+
+    if "website" not in completed_agents:
+        start(AGENTS[0])
+        record(_run_agent(AGENTS[0], pool, crawler))
+    # Discover external sources once, before the parallel discovery agents.
+    pool.run_discovery()
+    pending = [spec for spec in AGENTS[1:] if spec.key not in completed_agents]
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="research-agent") as executor:
-        futures = [executor.submit(_run_agent, spec, pool, crawler) for spec in AGENTS[1:]]
+        futures = [executor.submit(run_pending, spec) for spec in pending]
         for future in as_completed(futures):
-            outcomes.append(future.result())
+            record(future.result())
     order = {agent.key: index for index, agent in enumerate(AGENTS)}
     outcomes.sort(key=lambda outcome: order[outcome.key])
-    return ResearchOutcome(pages=list(pool.pages), agents=outcomes)
+    return ResearchOutcome(pages=list(pool.pages), agents=outcomes, discovery=pool.discovery)

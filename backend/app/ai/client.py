@@ -9,6 +9,7 @@ Implemented over ``httpx`` so there are no hard dependencies on AI vendor SDKs:
 Both return ``dict`` payloads plus token usage for transparency and logging.
 """
 
+import base64
 import json
 from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypeVar
@@ -17,6 +18,160 @@ import httpx
 from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
+
+# -- Image input -------------------------------------------------------------
+#
+# Only formats every supported provider accepts are allowed, so a vision
+# request can safely fall back between providers. Limits are deliberately
+# conservative: Anthropic rejects images over 5 MB, and huge dimensions waste
+# tokens on every provider.
+
+ALLOWED_IMAGE_MIME_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+MAX_IMAGE_BYTES = 5_000_000
+MAX_IMAGE_DIMENSION = 8000
+MIN_IMAGE_DIMENSION = 8
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_IMAGES_PER_REQUEST = 8
+
+
+@dataclass(frozen=True)
+class ImageInput:
+    """One image sent to a vision model, with optional document attribution."""
+
+    data: bytes
+    mime_type: str
+    #: 1-based page number when the image came from a document.
+    page: int | None = None
+    #: 1-based position of the image within its page.
+    index: int | None = None
+    #: Human-readable origin, e.g. the embedded object name.
+    label: str | None = None
+
+
+def sniff_image_mime(data: bytes) -> str | None:
+    """Return the image MIME type from magic bytes, or ``None`` when unknown."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _png_dimensions(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 24 or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+_JPEG_SOF_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+
+
+def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    position = 2
+    while position + 4 <= len(data):
+        if data[position] != 0xFF:
+            position += 1
+            continue
+        marker = data[position + 1]
+        if marker == 0xFF:
+            position += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            position += 2
+            continue
+        if marker == 0xD9:
+            return None
+        length = int.from_bytes(data[position + 2 : position + 4], "big")
+        if length < 2:
+            return None
+        if marker in _JPEG_SOF_MARKERS and position + 9 <= len(data):
+            height = int.from_bytes(data[position + 5 : position + 7], "big")
+            width = int.from_bytes(data[position + 7 : position + 9], "big")
+            return width, height
+        position += 2 + length
+    return None
+
+
+def _webp_dimensions(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 30:
+        return None
+    chunk = data[12:16]
+    if chunk == b"VP8X":
+        return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+    if chunk == b"VP8 ":
+        if data[23:26] != b"\x9d\x01\x2a":
+            return None
+        width = int.from_bytes(data[26:28], "little") & 0x3FFF
+        height = int.from_bytes(data[28:30], "little") & 0x3FFF
+        return width, height
+    if chunk == b"VP8L":
+        if data[20] != 0x2F:
+            return None
+        bits = data[21:25]
+        width = 1 + (((bits[1] & 0x3F) << 8) | bits[0])
+        height = 1 + (((bits[3] & 0x0F) << 10) | (bits[2] << 2) | ((bits[1] & 0xC0) >> 6))
+        return width, height
+    return None
+
+
+def image_dimensions(data: bytes, mime_type: str) -> tuple[int, int] | None:
+    """Read image dimensions from the container header (no decode, no Pillow)."""
+    if mime_type == "image/png":
+        return _png_dimensions(data)
+    if mime_type == "image/jpeg":
+        return _jpeg_dimensions(data)
+    if mime_type == "image/webp":
+        return _webp_dimensions(data)
+    return None
+
+
+def validate_image(image: ImageInput) -> tuple[int, int]:
+    """Enforce MIME, byte-size and dimension limits; return ``(width, height)``.
+
+    Raises ``AIError`` with a user-safe message when the image is not usable.
+    """
+    if not image.data:
+        raise AIError("Image is empty.")
+    declared = (image.mime_type or "").strip().lower()
+    if declared not in ALLOWED_IMAGE_MIME_TYPES:
+        raise AIError("Unsupported image type. Use PNG, JPEG or WebP.")
+    detected = sniff_image_mime(image.data)
+    if detected is None:
+        raise AIError("Image data is not a recognised PNG, JPEG or WebP file.")
+    if detected != declared:
+        raise AIError(f"Image content is {detected}, not the declared {declared}.")
+    if len(image.data) > MAX_IMAGE_BYTES:
+        raise AIError(f"Image is too large ({len(image.data)} bytes; the limit is {MAX_IMAGE_BYTES}).")
+    dimensions = image_dimensions(image.data, declared)
+    if dimensions is None:
+        raise AIError("Image dimensions could not be read.")
+    width, height = dimensions
+    if width < MIN_IMAGE_DIMENSION or height < MIN_IMAGE_DIMENSION:
+        raise AIError(f"Image is too small ({width}x{height}).")
+    if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
+        raise AIError(f"Image is too large ({width}x{height}; the limit is {MAX_IMAGE_DIMENSION} per side).")
+    if width * height > MAX_IMAGE_PIXELS:
+        raise AIError(f"Image has too many pixels ({width}x{height}).")
+    return width, height
+
+
+def _validated_images(images: list[ImageInput] | None) -> list[ImageInput]:
+    prepared = list(images or [])
+    if len(prepared) > MAX_IMAGES_PER_REQUEST:
+        raise AIError(f"At most {MAX_IMAGES_PER_REQUEST} images can be sent in one request.")
+    for image in prepared:
+        validate_image(image)
+    return prepared
+
+
+def _image_base64(image: ImageInput) -> str:
+    return base64.b64encode(image.data).decode("ascii")
+
+
+def _image_data_url(image: ImageInput) -> str:
+    return f"data:{image.mime_type};base64,{_image_base64(image)}"
 
 
 class AIError(Exception):
@@ -161,6 +316,9 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
+    #: Name of the provider that actually served the request (set by the
+    #: fallback chain so image evidence can record where it came from).
+    provider: str = ""
 
 
 @dataclass
@@ -183,8 +341,14 @@ class AIClient(Protocol):
         prompt: str,
         system_prompt: str | None = None,
         timeout: float = 60.0,
+        images: list[ImageInput] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
-        """Generate a JSON object matching ``schema``; raises ``AIError`` on failure."""
+        """Generate a JSON object matching ``schema``; raises ``AIError`` on failure.
+
+        ``images`` adds image input for vision-capable models. Each provider
+        receives its own payload shape (data URLs for OpenAI, base64 source
+        blocks for Anthropic, inline data parts for Gemini).
+        """
         ...
 
 
@@ -204,12 +368,22 @@ class OpenAIClient:
         prompt: str,
         system_prompt: str | None = None,
         timeout: float = 60.0,
+        images: list[ImageInput] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
+        prepared = _validated_images(images)
+        user_content: Any = prompt
+        if prepared:
+            # OpenAI's chat format takes text and image_url parts in one list;
+            # inline images are data URLs (the API accepts no raw bytes).
+            user_content = [{"type": "text", "text": prompt}]
+            user_content += [
+                {"type": "image_url", "image_url": {"url": _image_data_url(image)}} for image in prepared
+            ]
         payload = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt or ""},
-                {"role": "user", "content": prompt},
+                {"role": "user", "content": user_content},
             ],
             "response_format": {
                 "type": "json_schema",
@@ -224,10 +398,14 @@ class OpenAIClient:
         )
         if response.status_code != 200:
             raise AIError(f"OpenAI API error {response.status_code}: {response.text[:500]}", response.status_code)
-        data = response.json()
-        content = data["choices"][0]["message"].get("content") or ""
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"].get("content") or ""
+            parsed = json.loads(content)
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise AIError("OpenAI returned an invalid response.", response.status_code) from exc
         usage = data.get("usage") or {}
-        return json.loads(content), Usage(
+        return parsed, Usage(
             input_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
             model=data.get("model", self.model),
@@ -250,13 +428,24 @@ class GeminiClient:
         prompt: str,
         system_prompt: str | None = None,
         timeout: float = 60.0,
+        images: list[ImageInput] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
+        prepared = _validated_images(images)
+        # Gemini takes one parts list: the text prompt first, then inlineData
+        # parts carrying base64 bytes and their MIME type.
+        parts: list[dict[str, Any]] = [{"text": prompt}]
+        parts += [
+            {"inlineData": {"mimeType": image.mime_type, "data": _image_base64(image)}} for image in prepared
+        ]
+        # Operators may configure either "gemini-3.6-flash" or the fully
+        # qualified "models/gemini-3.6-flash"; the URL already supplies models/.
+        model_id = self.model.rsplit("/", 1)[-1]
         response = self._httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
             headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
             json={
                 "systemInstruction": {"parts": [{"text": system_prompt or ""}]},
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "contents": [{"role": "user", "parts": parts}],
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "responseSchema": gemini_response_schema(schema),
@@ -276,8 +465,12 @@ class GeminiClient:
                     break
         if not text:
             raise AIError("Gemini API returned no JSON content.")
+        try:
+            parsed = json.loads(text)
+        except ValueError as exc:
+            raise AIError("Gemini API returned invalid JSON content.", response.status_code) from exc
         usage_meta = data.get("usageMetadata") or {}
-        return json.loads(text), Usage(
+        return parsed, Usage(
             input_tokens=usage_meta.get("promptTokenCount") or 0,
             output_tokens=usage_meta.get("candidatesTokenCount") or 0,
             model=data.get("modelVersion") or self.model,
@@ -300,12 +493,30 @@ class AnthropicClient:
         prompt: str,
         system_prompt: str | None = None,
         timeout: float = 60.0,
+        images: list[ImageInput] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
+        prepared = _validated_images(images)
+        user_content: Any = prompt
+        if prepared:
+            # Anthropic takes content blocks: base64 image sources first, then
+            # the text instruction that applies to them.
+            user_content = [
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": image.mime_type,
+                        "data": _image_base64(image),
+                    },
+                }
+                for image in prepared
+            ]
+            user_content.append({"type": "text", "text": prompt})
         payload = {
             "model": self.model,
             "max_tokens": 8192,
             "system": system_prompt or "",
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": user_content}],
             "tools": [
                 {
                     "name": schema.__name__,
@@ -327,13 +538,16 @@ class AnthropicClient:
         )
         if response.status_code != 200:
             raise AIError(f"Anthropic API error {response.status_code}: {response.text[:500]}", response.status_code)
-        data = response.json()
-        for block in data.get("content", []):
-            if block.get("type") == "tool_use":
-                usage = data.get("usage") or {}
-                return block.get("input") or {}, Usage(
-                    input_tokens=usage.get("input_tokens", 0),
-                    output_tokens=usage.get("output_tokens", 0),
-                    model=data.get("model", self.model),
-                )
+        try:
+            data = response.json()
+            for block in data.get("content", []) or []:
+                if block.get("type") == "tool_use":
+                    usage = data.get("usage") or {}
+                    return block.get("input") or {}, Usage(
+                        input_tokens=usage.get("input_tokens", 0),
+                        output_tokens=usage.get("output_tokens", 0),
+                        model=data.get("model", self.model),
+                    )
+        except (AttributeError, TypeError) as exc:
+            raise AIError("Anthropic returned an invalid response.", response.status_code) from exc
         raise AIError("Anthropic API returned no tool_use block.")

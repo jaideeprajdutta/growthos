@@ -19,6 +19,15 @@ def test_resolve_model_prefers_explicit_env_over_default(monkeypatch):
     assert ai_service.resolve_model("gemini") == ("gemini-3.6-flash", "env")
 
 
+def test_resolve_model_does_not_apply_the_primary_model_to_fallbacks(monkeypatch):
+    """AI_MODEL names the preferred provider's model; other providers keep theirs."""
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "ai_model", "gemini-3.6-flash")
+
+    assert ai_service.resolve_model("gemini") == ("gemini-3.6-flash", "env")
+    assert ai_service.resolve_model("openai") == (ai_service._DEFAULT_MODELS["openai"], "default")
+
+
 def test_resolve_model_falls_back_to_provider_default(monkeypatch):
     monkeypatch.setattr(settings, "ai_model", "")
     model, source = ai_service.resolve_model("gemini")

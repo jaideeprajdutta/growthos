@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type APIRequestContext } from "@playwright/test";
-import type { Evidence, GrowthObjective, Opportunity, OpportunityStatus } from "@/types";
+import type { Evidence, GrowthObjective, Opportunity, OpportunityStatus, ResearchRun } from "@/types";
 import { authHeaders } from "./auth-state";
 
 const BACKEND = "http://localhost:8301/api/v1";
@@ -147,6 +147,13 @@ export function seedFinding(
 /** Seed research run + pages via the E2E database helper; returns the run id. */
 export function runSeed(args: string[]): string {
   return runSeedScript(args);
+}
+
+/** Read a company's research runs through the real API. */
+export async function getResearchRuns(request: APIRequestContext, companyId: string): Promise<ResearchRun[]> {
+  const response = await request.get(`${BACKEND}/companies/${companyId}/research/runs`, { headers: authHeaders() });
+  expect(response.ok()).toBeTruthy();
+  return response.json() as Promise<ResearchRun[]>;
 }
 
 /** Seed a research evidence row; returns the new evidence id. */

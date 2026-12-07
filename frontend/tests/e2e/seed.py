@@ -16,6 +16,7 @@ The ``run`` command prints the created run id (or existing one).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -24,13 +25,20 @@ BACKEND = Path(__file__).resolve().parents[3] / "backend"
 os.environ["DATABASE_URL"] = f"sqlite:///{BACKEND / 'e2e.db'}"
 sys.path.insert(0, str(BACKEND))
 
-from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy import delete, func, select  # noqa: E402
 
 from app.db.session import SessionLocal  # noqa: E402
-from app.models import DiagnosticFinding, Evidence, ResearchPage, ResearchRun  # noqa: E402
+from app.models import (  # noqa: E402
+    DiagnosticFinding,
+    Evidence,
+    IntelligenceFinding,
+    IntelligenceReport,
+    ResearchPage,
+    ResearchRun,
+)
 from app.models.base import utc_now  # noqa: E402
 
-RUN_STATUSES = ("pending", "running", "completed", "partially_completed", "failed")
+RUN_STATUSES = ("pending", "running", "paused", "completed", "partially_completed", "failed")
 
 
 def _get_run(db, company_id: str) -> ResearchRun:
@@ -49,6 +57,8 @@ def cmd_run(args) -> None:
         run.status = args.status
         run.pages_scanned = args.pages
         run.error_message = args.error
+        if args.config_json:
+            run.config_json = json.loads(args.config_json)
         for index in range(args.pages):
             page_url = f"{run.source_url.rstrip('/')}/page-{index + 1}"
             exists = db.execute(
@@ -107,10 +117,65 @@ def cmd_finding(args) -> None:
         db.close()
 
 
+def cmd_report(args) -> None:
+    """Upsert one run report and its findings from a JSON payload."""
+    db = SessionLocal()
+    try:
+        run = db.get(ResearchRun, args.run_id)
+        if run is None:
+            raise SystemExit(f"no research run with id {args.run_id}")
+        payload = json.loads(args.json)
+        findings = payload.get("findings") or []
+        values = {
+            "company_id": run.company_id,
+            "run_id": run.id,
+            "version": int(payload.get("version") or 1),
+            "generated_at": utc_now(),
+            "executive_summary": payload.get("executiveSummary"),
+            "sections": payload.get("sections") or {},
+            "findings_count": len(findings),
+            "ai_usage_json": payload.get("aiUsage"),
+            "model": payload.get("model") or "e2e-model",
+        }
+        report = db.execute(
+            select(IntelligenceReport).where(IntelligenceReport.run_id == run.id)
+        ).scalar_one_or_none()
+        if report is None:
+            report = IntelligenceReport(**values)
+            db.add(report)
+            db.flush()
+        else:
+            for key, value in values.items():
+                setattr(report, key, value)
+            db.execute(delete(IntelligenceFinding).where(IntelligenceFinding.report_id == report.id))
+        for finding in findings:
+            db.add(
+                IntelligenceFinding(
+                    company_id=run.company_id,
+                    report_id=report.id,
+                    run_id=run.id,
+                    dimension=finding.get("dimension", "research"),
+                    title=finding["title"],
+                    category=finding.get("category", "fact"),
+                    description=finding.get("description"),
+                    confidence=finding.get("confidence", 0.5),
+                    evidence_ids=finding.get("evidenceIds") or [],
+                    status="active",
+                )
+            )
+        db.commit()
+        print(report.id)
+    finally:
+        db.close()
+
+
 def cmd_evidence(args) -> None:
     db = SessionLocal()
     try:
         run = _get_run(db, args.company_id)
+        reliability = {"source": "website", "directness": "high", "relevance": "medium"}
+        if args.reliability_json:
+            reliability.update(json.loads(args.reliability_json))
         evidence = Evidence(
             run_id=run.id,
             company_id=args.company_id,
@@ -124,7 +189,7 @@ def cmd_evidence(args) -> None:
             classification="observed",
             verification_status="unverified",
             collected_at=utc_now(),
-            reliability_json={"source": "website", "directness": "high", "relevance": "medium"},
+            reliability_json=reliability,
         )
         db.add(evidence)
         db.commit()
@@ -143,6 +208,7 @@ def main() -> None:
     run_parser.add_argument("--status", default="completed", choices=RUN_STATUSES)
     run_parser.add_argument("--pages", type=int, default=2)
     run_parser.add_argument("--error", default=None)
+    run_parser.add_argument("--config-json", default=None, help="Run config (agents/discovery/report)")
 
     complete_parser = sub.add_parser("complete-run", help="Mark a research run completed")
     complete_parser.add_argument("run_id")
@@ -160,9 +226,20 @@ def main() -> None:
     evidence_parser.add_argument("--statement", required=True)
     evidence_parser.add_argument("--title", default=None)
     evidence_parser.add_argument("--excerpt", default=None)
+    evidence_parser.add_argument("--reliability-json", default=None)
+
+    report_parser = sub.add_parser("report", help="Upsert a run's intelligence report and findings")
+    report_parser.add_argument("--run-id", required=True)
+    report_parser.add_argument("--json", required=True)
 
     args = parser.parse_args()
-    {"run": cmd_run, "complete-run": cmd_complete_run, "finding": cmd_finding, "evidence": cmd_evidence}[args.command](args)
+    {
+        "run": cmd_run,
+        "complete-run": cmd_complete_run,
+        "finding": cmd_finding,
+        "evidence": cmd_evidence,
+        "report": cmd_report,
+    }[args.command](args)
 
 
 if __name__ == "__main__":

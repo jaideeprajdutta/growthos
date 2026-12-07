@@ -14,6 +14,7 @@ from app.models.workspaces import User, Workspace
 from app.repositories import company_repository
 from app.schemas.diagnostics import DiagnosticFindingOut, DiagnosticRunOut, diagnostic_finding_out, diagnostic_run_out
 from app.services import analytics_service
+from app.services.limits import usage_scope
 
 router = APIRouter(tags=["diagnostics"])
 
@@ -27,7 +28,8 @@ def generate_diagnostic(
 ) -> DiagnosticRunOut:
     """Run the diagnostic engine for a company."""
     company_repository.require_company(db, company_id, workspace.id)
-    run = generate_diagnostics(db, company_id)
+    with usage_scope(workspace.id, current_user.id):
+        run = generate_diagnostics(db, company_id)
     metadata = {"companyId": company_id, "diagnosticRunId": run.id}
     analytics_service.track_record(db, current_user, workspace.id, "diagnosis_started", run.id, metadata)
     analytics_service.track_record(db, current_user, workspace.id, "diagnosis_completed", run.id, metadata)

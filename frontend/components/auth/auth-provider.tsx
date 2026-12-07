@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ApiError, growthosApi } from "@/lib/api";
+import { ApiError, clearApiCache, growthosApi } from "@/lib/api";
 import { trackProductEvent } from "@/lib/analytics";
 import { clearToken, getToken, setToken, UNAUTHORIZED_EVENT } from "@/lib/auth-token";
 import type { AuthResponse, AuthUser, LoginInput, RegisterInput } from "@/types";
@@ -92,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear locally even if the backend is unavailable.
     } finally {
+      clearApiCache();
       clearToken();
       setUser(null);
       setAuthError(false);

@@ -24,6 +24,10 @@ const COLORS: Record<string, "default" | "blue" | "green" | "amber" | "red"> = {
   successful: "green",
   unsuccessful: "red",
   inconclusive: "amber",
+  partially_completed: "amber",
+  skipped: "default",
+  empty: "default",
+  not_started: "default",
 };
 
 export function StatusBadge({ status, className }: { status: string; className?: string }) {

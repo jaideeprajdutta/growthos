@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies import get_workspace
+from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
 from app.intelligence import generate_intelligence_report, get_company_understanding
 from app.models import IntelligenceFinding, IntelligenceReport
-from app.models.workspaces import Workspace
+from app.models.workspaces import User, Workspace
 from app.repositories import company_repository
 from app.schemas.intelligence import (
     CompanyIntelligenceProfileOut,
@@ -17,6 +17,7 @@ from app.schemas.intelligence import (
     intelligence_finding_out,
     intelligence_report_out,
 )
+from app.services.limits import usage_scope
 
 router = APIRouter(tags=["intelligence"])
 
@@ -37,12 +38,14 @@ def get_intelligence_profile(
 def generate_intelligence(
     company_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
     force_refresh: bool = False,
 ) -> IntelligenceReportOut:
     """Generate (or reuse) the company's intelligence report."""
     company_repository.require_company(db, company_id, workspace.id)
-    report = generate_intelligence_report(db, company_id, force_refresh=force_refresh)
+    with usage_scope(workspace.id, current_user.id):
+        report = generate_intelligence_report(db, company_id, force_refresh=force_refresh)
     findings = db.execute(
         select(IntelligenceFinding)
         .where(IntelligenceFinding.report_id == report.id)

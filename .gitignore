@@ -32,6 +32,10 @@ frontend/visual-review/
 *.db.bak-*
 frontend/frontend-dev.log
 
+# production database backups (contain customer data; never commit)
+*.dump
+growthos_pre_deploy_schema.sql
+
 # local source mirrors of assets already tracked in frontend/public and personal design notes
 /Adrenaline Vid GrowthOS 1 (1).mp4
 /G Growth Logo.webp

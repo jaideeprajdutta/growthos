@@ -2,7 +2,7 @@
 
 import logging
 import time
-from typing import TypeVar
+from typing import Callable, TypeVar
 
 from pydantic import BaseModel
 
@@ -20,6 +20,7 @@ def generate_structured(
     client: AIClient | None = None,
     timeout: float = 60.0,
     retries: int = 3,
+    usage_guard: Callable[[], None] | None = None,
 ) -> StructuredResult[T]:
     """Generate a validated ``schema`` instance via the configured AI client.
 
@@ -34,7 +35,10 @@ def generate_structured(
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
-            raw, usage = client.generate_json(schema, prompt, system_prompt=system_prompt, timeout=timeout)
+            guard_kwargs = {"usage_guard": usage_guard} if usage_guard is not None else {}
+            raw, usage = client.generate_json(
+                schema, prompt, system_prompt=system_prompt, timeout=timeout, **guard_kwargs
+            )
             result = schema.model_validate(raw)
             total_tokens = usage.input_tokens + usage.output_tokens
             logger.info(
@@ -44,7 +48,13 @@ def generate_structured(
                 total_tokens,
             )
             return StructuredResult(result=result, usage=usage, model=usage.model)
-        except Exception as exc:  # retry on any provider/validation failure
+        except AIError as exc:
+            # The provider chain already retried and fell back; retrying the
+            # whole chain here would multiply timeouts and meter the same
+            # logical request again. Preserve the status (e.g. a 429 limit).
+            logger.warning("AI structured generation failed without retry: %s", exc)
+            raise
+        except Exception as exc:  # validation/parse failure: one more attempt is useful
             last_error = exc
             logger.warning("AI structured generation attempt %s/%s failed: %s", attempt, retries, exc)
             if attempt < retries:

@@ -24,6 +24,7 @@ from app.models import (  # noqa: F401  — importing registers all models on Ba
     OpportunityEvidence,
     ResearchPage,
     ResearchRun,
+    UsageRecord,
     User,
     Workspace,
 )

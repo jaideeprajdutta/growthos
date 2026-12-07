@@ -54,8 +54,12 @@ Alembic revision history:
 | `20261202_phase5_product_feedback` | Product analytics events and in-product feedback |
 | `20261203_finding_report_ids` | Report-scoped intelligence findings, with guarded backfill of existing rows |
 | `20261204_fix_report_links` | One-time repair of legacy finding attribution (nearest report in time) and recomputed `findings_count` |
+| `20261205_usage_limits` | Append-only `usage_records` table and indexes for persistent rolling-window limits |
+| `20261206_report_run_uniqueness` | Unique `intelligence_reports.run_id` (duplicate legacy reports keep their rows with a null run link) |
+| `20261207_research_run_ownership` | Worker ownership lease columns (`worker_id`, `lease_expires_at`) on `research_runs` |
+| `20261208_evidence_uniqueness` | Unique `(evidence.run_id, evidence.source_url)`; duplicate rows are kept and re-addressed as `#legacy-<id>` |
 
-The dev database is applied to Alembic head (`20261204_fix_report_links`) — see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation".
+The Alembic head is `20261208_evidence_uniqueness`; apply it with `alembic upgrade head` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation"). The revisions were verified against temporary SQLite databases (`backend/tests/test_migrations.py`) and a disposable PostgreSQL 18 cluster (`backend/tests/test_postgres_integration.py`, run with `TEST_POSTGRES_URL`); they have not been applied to the deployed Supabase database from this environment.
 
 ## Conventions
 

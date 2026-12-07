@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.client import AIError
 from app.ai.grounding import find_unsupported_claims
+from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.diagnostics.schemas import DiagnosticsPayload
 from app.models import (
@@ -83,6 +84,7 @@ def build_diagnostics_prompt(company: Company, profile, findings: list, evidence
         "",
         "## Intelligence findings",
         *(f"- [{finding.severity or 'medium'}] {finding.title} — {finding.description or ''}" for finding in findings),
+        UNTRUSTED_EVIDENCE_INSTRUCTION,
         "",
         "## Evidence",
         *(

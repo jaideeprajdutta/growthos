@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, new_id, utc_now
@@ -10,6 +10,7 @@ from app.models.base import Base, TimestampMixin, new_id, utc_now
 
 class Evidence(Base, TimestampMixin):
     __tablename__ = "evidence"
+    __table_args__ = (Index("uq_evidence_run_source", "run_id", "source_url", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     run_id: Mapped[str] = mapped_column(String(36), ForeignKey("research_runs.id"), nullable=False, index=True)

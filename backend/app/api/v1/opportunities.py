@@ -28,6 +28,7 @@ from app.schemas.opportunities import (
     opportunity_out,
 )
 from app.services import analytics_service
+from app.services.limits import usage_scope
 
 router = APIRouter(tags=["opportunities"])
 
@@ -91,6 +92,7 @@ def delete_opportunity(
 def generate_opportunities_route(
     company_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> list[OpportunityOut]:
     """Generate evidence-backed opportunities from intelligence and diagnostics.
@@ -99,7 +101,9 @@ def generate_opportunities_route(
     clear configuration message when none is available.
     """
     company_repository.require_company(db, company_id, workspace.id)
-    return [opportunity_out(opportunity) for opportunity in generate_opportunities(db, company_id)]
+    with usage_scope(workspace.id, current_user.id):
+        opportunities = generate_opportunities(db, company_id)
+    return [opportunity_out(opportunity) for opportunity in opportunities]
 
 
 @router.get("/companies/{company_id}/opportunities/{opportunity_id}", response_model=OpportunityDetailOut)

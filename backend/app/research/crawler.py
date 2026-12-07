@@ -58,6 +58,13 @@ class CrawledPage:
     # Absolute links found on the page (internal and external), so research
     # agents can discover related sources without re-fetching the page.
     links: list[str] = field(default_factory=list)
+    # Provenance when the URL came from external discovery (provider, query...).
+    discovery: dict | None = None
+    # Attributed, unverified readings of embedded document images (see
+    # ``app.ai.vision``). Empty when vision is unavailable or found nothing.
+    image_analyses: list[dict] = field(default_factory=list)
+    # Why image analysis was skipped or partially failed, for honest reporting.
+    vision_detail: str | None = None
 
 
 def normalize_url(url: str) -> str:
@@ -108,7 +115,13 @@ def crawl_site(
             sitemap_text, _ = fetch_text(base + sitemap_path, timeout=15.0)
             for loc in parse_sitemap(sitemap_text, base):
                 normalized_loc = normalize_url(loc)
-                if normalized_loc not in visited and _is_crawlable(normalized_loc):
+                # A company sitemap may list third-party URLs; only this site's
+                # pages are crawled under this site's robots policy.
+                if (
+                    _same_host(normalized_loc, start)
+                    and normalized_loc not in visited
+                    and _is_crawlable(normalized_loc)
+                ):
                     queue.append((normalized_loc, 1))
             break
         except Exception:

@@ -3,6 +3,7 @@
 import re
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainValidationError
@@ -62,6 +63,20 @@ def delete_page_evidence(db: Session, run_id: str, source_url: str) -> None:
     db.execute(delete(Evidence).where(Evidence.run_id == run_id, Evidence.source_url == source_url))
 
 
+def _image_excerpt(image_analyses: list[dict], excerpt_chars: int) -> str | None:
+    """Render image readings as an explicitly labelled, unverified excerpt."""
+    lines: list[str] = []
+    for item in image_analyses:
+        description = str(item.get("description") or "").strip()
+        if not description:
+            continue
+        page = item.get("page")
+        index = item.get("imageIndex")
+        location = f"[page {page} image {index}]" if page is not None else "[image]"
+        lines.append(f"{location} IMAGE-DERIVED (unverified): {description}")
+    return "\n".join(lines)[:excerpt_chars] or None
+
+
 def create_page_evidence(
     db: Session,
     run,
@@ -71,6 +86,10 @@ def create_page_evidence(
     source_type: str = "website",
     agent: str | None = None,
     extraction: str = "html",
+    discovery: dict | None = None,
+    image_analyses: list[dict] | None = None,
+    image_analysis_detail: str | None = None,
+    classification: str = "observed",
 ) -> Evidence:
     """Create or refresh the evidence record for a scanned research page.
 
@@ -82,39 +101,66 @@ def create_page_evidence(
     ``source_type``/``agent`` let the multi-agent research pipeline record which
     research responsibility discovered a source; defaults keep the original
     single-crawler behaviour.
+
+    ``image_analyses`` are attributed, unverified readings of embedded images.
+    They are stored under ``reliability["imageAnalysis"]`` with the provider,
+    model, page, image index, confidence and limitations, and the evidence is
+    never presented as a verified textual fact. Pages with no text but image
+    readings use ``classification="interpreted"``.
     """
     text = page.extracted_text or ""
     resolved_statement = (statement or "").strip()
     if len(resolved_statement) < MIN_STATEMENT_CHARS:
-        resolved_statement = _statement_from_text(text) if text else (page.title or "").strip()
+        if text:
+            resolved_statement = _statement_from_text(text)
+        elif image_analyses:
+            resolved_statement = "Image-derived interpretation of embedded visuals; unverified."
+        else:
+            resolved_statement = (page.title or "").strip()
+
+    reliability: dict = {
+        "source": source_type,
+        "agent": agent,
+        "extraction": extraction,
+        "directness": "high" if agent in (None, "website") else "medium",
+        "relevance": "medium",
+        "recency": page.extracted_at.isoformat() if page.extracted_at else None,
+    }
+    if discovery:
+        # Provider, query, publication date and source attribution survive
+        # into evidence so a finding can be traced back to how it was found.
+        reliability["discovery"] = {key: value for key, value in discovery.items() if value is not None}
+    if image_analyses:
+        reliability["imageAnalysis"] = image_analyses
+        reliability["imageAnalysisCaveat"] = (
+            "Image-derived interpretations are unverified model readings, not textual facts."
+        )
+        if image_analysis_detail:
+            reliability["imageAnalysisDetail"] = image_analysis_detail
 
     values = {
         "source_title": page.title or None,
         "source_type": source_type,
         "extracted_statement": resolved_statement[:MAX_STATEMENT_CHARS] or None,
-        "supporting_excerpt": text[:excerpt_chars] or None,
+        "supporting_excerpt": text[:excerpt_chars] or _image_excerpt(image_analyses or [], excerpt_chars),
         "observation_date": page.extracted_at.strftime("%Y-%m-%d") if page.extracted_at else None,
         "collected_at": utc_now(),
         "dimension": agent or source_type,
-        "classification": "observed",
-        "reliability_json": {
-            "source": source_type,
-            "agent": agent,
-            "extraction": extraction,
-            "directness": "high" if agent in (None, "website") else "medium",
-            "relevance": "medium",
-            "recency": page.extracted_at.isoformat() if page.extracted_at else None,
-        },
+        "classification": classification,
+        "reliability_json": reliability,
         "verification_status": "unverified",
     }
+
+    def apply(target: Evidence) -> Evidence:
+        for field, value in values.items():
+            setattr(target, field, value)
+        return target
 
     existing = db.execute(
         select(Evidence).where(Evidence.run_id == run.id, Evidence.source_url == page.url)
     ).scalar_one_or_none()
     if existing is not None:
-        for field, value in values.items():
-            setattr(existing, field, value)
-        return existing
+        return apply(existing)
 
     evidence = Evidence(
         run_id=run.id,
@@ -122,5 +168,17 @@ def create_page_evidence(
         source_url=page.url,
         **values,
     )
-    db.add(evidence)
+    try:
+        # A savepoint keeps the caller's page transaction intact if another
+        # worker inserted the same (run, source URL) first.
+        with db.begin_nested():
+            db.add(evidence)
+            db.flush()
+    except IntegrityError:
+        existing = db.execute(
+            select(Evidence).where(Evidence.run_id == run.id, Evidence.source_url == page.url)
+        ).scalar_one_or_none()
+        if existing is None:
+            raise
+        return apply(existing)
     return evidence

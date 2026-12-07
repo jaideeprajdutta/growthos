@@ -249,11 +249,62 @@ export interface CompanyStats {
 
 export type OpportunityStatus = "proposed" | "prioritized" | "selected" | "in_progress" | "completed" | "rejected" | "discovered" | "reviewing" | "approved" | "experimenting" | "implemented" | "archived" | "deferred" | "invalid";
 
+export type ResearchStatus = "pending" | "running" | "paused" | "completed" | "partially_completed" | "failed";
+
+export type ResearchAgentStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "partially_completed"
+  | "failed"
+  | "skipped";
+
+export interface ResearchAgent {
+  key: string;
+  label: string;
+  status: ResearchAgentStatus;
+  pages: number;
+  external: number;
+  images: number;
+  detail: string | null;
+  visionDetail: string | null;
+  durationMs: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ResearchDiscoveryProvider {
+  provider: string;
+  role: string | null;
+  status: string;
+  hits: number;
+  detail: string | null;
+  durationMs: number | null;
+}
+
+export interface ResearchDiscovery {
+  providers: ResearchDiscoveryProvider[];
+  discoveredUrls: number;
+}
+
+export interface ResearchReportStatus {
+  status: string;
+  reportId: string | null;
+  detail: string | null;
+}
+
+export interface ResearchProgress {
+  agentsCompleted: number;
+  agentsTotal: number;
+  paused: boolean;
+  resumable: boolean;
+}
+
 export interface ResearchRun {
   id: string;
   companyId: string;
   sourceUrl: string;
-  status: "pending" | "running" | "completed" | "partially_completed" | "failed";
+  status: ResearchStatus;
   pageCount: number;
   pagesScanned: number;
   errorMessage: string | null;
@@ -261,6 +312,10 @@ export interface ResearchRun {
   finishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  agents: ResearchAgent[];
+  discovery: ResearchDiscovery | null;
+  report: ResearchReportStatus | null;
+  progress: ResearchProgress;
 }
 
 export interface ResearchPage {

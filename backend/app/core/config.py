@@ -11,6 +11,18 @@ import re
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _positive_int(name: str, default: int, minimum: int = 1) -> int:
+    """Read a bounded whole-number setting with a conservative default."""
+    raw = os.getenv(name, "").strip()
+    try:
+        value = int(raw) if raw else default
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a whole number.") from exc
+    if value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}.")
+    return value
+
+
 class Settings:
     """Validated settings loaded from the environment."""
 
@@ -84,6 +96,15 @@ class Settings:
             self.ai_max_provider_attempts = int(os.getenv("AI_MAX_PROVIDER_ATTEMPTS", "2").strip() or "2")
         except ValueError as exc:
             raise ValueError("AI_MAX_PROVIDER_ATTEMPTS must be a whole number.") from exc
+
+        # Persistent rolling-window usage limits. Defaults are deliberately
+        # conservative for a free-tier single instance; operators can raise
+        # them without code changes. 0 is not allowed: usage is never unlimited
+        # by accident.
+        self.research_runs_per_workspace_per_day = _positive_int("RESEARCH_RUNS_PER_WORKSPACE_PER_DAY", 10)
+        self.research_runs_per_user_per_day = _positive_int("RESEARCH_RUNS_PER_USER_PER_DAY", 5)
+        self.ai_requests_per_workspace_per_day = _positive_int("AI_REQUESTS_PER_WORKSPACE_PER_DAY", 100)
+        self.max_concurrent_research = _positive_int("MAX_CONCURRENT_RESEARCH", 2)
 
     def is_admin(self, email: str | None) -> bool:
         """Return true when an email is on the server-side admin allowlist."""

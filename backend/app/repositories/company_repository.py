@@ -32,6 +32,7 @@ from app.models import (
     OpportunityEvidence,
     ResearchPage,
     ResearchRun,
+    UsageRecord,
 )
 from app.schemas.companies import CompanyCreate, CompanyUpdate
 
@@ -169,7 +170,15 @@ def delete_company(db: Session, company_id: str, workspace_id: str) -> None:
     db.execute(delete(IntelligenceReport).where(IntelligenceReport.company_id == company_id))
     db.execute(delete(CompanyIntelligenceProfile).where(CompanyIntelligenceProfile.company_id == company_id))
     db.execute(delete(Evidence).where(Evidence.company_id == company_id))
-    db.execute(delete(ResearchPage).where(ResearchPage.run_id.in_(select(ResearchRun.id).where(ResearchRun.company_id == company_id))))
+    run_ids = select(ResearchRun.id).where(ResearchRun.company_id == company_id)
+    # Usage records are workspace accounting, not company data: keep them for
+    # the rolling limits but release the run foreign key before the runs go.
+    db.execute(
+        update(UsageRecord)
+        .where(UsageRecord.research_run_id.in_(run_ids))
+        .values(research_run_id=None)
+    )
+    db.execute(delete(ResearchPage).where(ResearchPage.run_id.in_(run_ids)))
     db.execute(delete(ResearchRun).where(ResearchRun.company_id == company_id))
     db.execute(delete(CompanyProfile).where(CompanyProfile.company_id == company_id))
     db.execute(delete(GrowthObjective).where(GrowthObjective.company_id == company_id))

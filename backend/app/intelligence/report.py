@@ -8,10 +8,12 @@ reference exists for the company (invalid references are flagged/filtered).
 import logging
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.client import AIError
 from app.ai.grounding import find_unsupported_claims
+from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
 from app.models import Company, CompanyIntelligenceProfile, Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
@@ -106,6 +108,7 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
         "",
         "## Known growth objectives",
         (profile.strategic_priorities if profile else "") or "None recorded.",
+        UNTRUSTED_EVIDENCE_INSTRUCTION,
         "",
         "## Evidence",
         *(
@@ -124,10 +127,19 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
 
 
 def _latest_report(db: Session, company_id: str) -> IntelligenceReport | None:
+    """Latest company-level report.
+
+    Run-scoped research reports live in the same table but have a different
+    section schema; they are owned by the research lifecycle and must not be
+    reused or detached here.
+    """
     return (
         db.execute(
             select(IntelligenceReport)
-            .where(IntelligenceReport.company_id == company_id)
+            .where(
+                IntelligenceReport.company_id == company_id,
+                IntelligenceReport.run_id.is_(None),
+            )
             .order_by(IntelligenceReport.generated_at.desc(), IntelligenceReport.id.desc())
         ).scalars().first()
     )
@@ -242,7 +254,9 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
 
     report = IntelligenceReport(
         company_id=company_id,
-        run_id=run.id if run else None,
+        # Company-level reports are not tied to a research run: run-scoped
+        # research reports have their own schema and unique run link.
+        run_id=None,
         version=(latest.version + 1) if latest is not None else 1,
         executive_summary=payload.executive_summary or None,
         sections=payload.sections.model_dump(),
@@ -276,7 +290,15 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
                 status="active",
             )
         )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another process wrote a report first; return the persisted one.
+        db.rollback()
+        existing = _latest_report(db, company_id)
+        if existing is None:
+            raise
+        return existing
     db.refresh(report)
     logger.info("Intelligence report %s generated for company %s (version %s)", report.id[:8], company_id[:8], report.version)
     return report

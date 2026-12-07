@@ -22,6 +22,7 @@ from app.models.opportunity_evidence import OpportunityEvidence
 from app.models.product_events import ProductEvent
 from app.models.research_pages import ResearchPage
 from app.models.research_runs import ResearchRun
+from app.models.usage_records import UsageRecord
 from app.models.workspaces import AuthSession, User, Workspace
 
 __all__ = [
@@ -50,6 +51,7 @@ __all__ = [
     "ResearchPage",
     "ResearchRun",
     "TimestampMixin",
+    "UsageRecord",
     "User",
     "Workspace",
     "new_id",

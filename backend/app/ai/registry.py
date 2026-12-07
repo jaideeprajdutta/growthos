@@ -25,7 +25,8 @@ from typing import Any, Callable, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.ai.client import AIClient, AIError, Usage
+from app.ai.client import AIClient, AIError, ImageInput, Usage
+from app.services.limits import LimitExceeded, record_ai_usage_if_scoped
 
 logger = logging.getLogger("growthos.ai")
 
@@ -36,6 +37,34 @@ CAPABILITY_VISION = "vision"
 
 CIRCUIT_FAILURE_THRESHOLD = 3
 CIRCUIT_COOLDOWN_SECONDS = 60.0
+
+# Conservative per-model capability catalog. A model only advertises vision
+# when its family is known to accept image input; anything unrecognised stays
+# text-only, so a vision request can never be silently sent to a model that
+# would ignore the images.
+_VISION_MODEL_PREFIXES: dict[str, tuple[str, ...]] = {
+    # Deliberately narrow: "o3-mini" and similar are text-only, so reasoning
+    # families are left out until a model is explicitly known to see images.
+    "openai": ("gpt-4o", "gpt-4.1", "gpt-5"),
+    # Anthropic's current ids are claude-sonnet-4-5-*, claude-opus-4-6 and
+    # claude-haiku-4-5, not only the older claude-3-* form.
+    "anthropic": ("claude-3", "claude-4", "claude-5", "claude-sonnet", "claude-opus", "claude-haiku", "claude-fable"),
+    "gemini": ("gemini-1.5", "gemini-2", "gemini-3"),
+}
+
+
+def model_capabilities(provider: str, model: str) -> frozenset[str]:
+    """Return the capabilities of one provider/model pair.
+
+    Matching is by model family prefix after stripping any ``models/`` path
+    segment. Unknown models get text only: image input must be explicitly
+    supported rather than assumed.
+    """
+    capabilities = {CAPABILITY_TEXT}
+    name = (model or "").strip().lower().rsplit("/", 1)[-1]
+    if name and any(name.startswith(prefix) for prefix in _VISION_MODEL_PREFIXES.get(provider, ())):
+        capabilities.add(CAPABILITY_VISION)
+    return frozenset(capabilities)
 
 
 class AIUnavailableError(AIError):
@@ -144,20 +173,47 @@ class AIService:
         system_prompt: str | None = None,
         timeout: float = 60.0,
         capability: str = CAPABILITY_TEXT,
+        images: list[ImageInput] | None = None,
+        usage_guard: Callable[[], None] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
+        if images and capability != CAPABILITY_VISION:
+            # Explicit check: image input must be requested as a vision call,
+            # never quietly downgraded to text-only analysis.
+            raise AIUnavailableError("Image input requires the vision capability.")
         eligible = [entry for entry in self._providers if capability in entry.capabilities]
         if not eligible:
             raise AIUnavailableError("That AI capability is not available with the configured providers.")
 
+        # Meter the logical request once: provider retries and fallbacks below
+        # are one user-visible AI request, not one per attempt.
+        try:
+            (usage_guard or record_ai_usage_if_scoped)()
+        except LimitExceeded as exc:
+            raise AIError(str(exc), 429) from exc
+
+        # One logical request must finish well inside the client's patience:
+        # cap the whole provider walk, not just each HTTP call.
+        deadline = self._clock() + max(1.0, timeout * 1.5)
         failures: list[str] = []
         for entry in eligible:
             if self._circuit_open(entry.name):
                 logger.info("AI provider %s skipped: circuit open", entry.name)
                 continue
             for attempt in range(self._max_attempts):
+                remaining = deadline - self._clock()
+                if remaining <= 0:
+                    failures.append(f"{entry.name}:deadline")
+                    break
                 try:
+                    call_kwargs: dict[str, Any] = {}
+                    if images:
+                        call_kwargs["images"] = images
                     raw, usage = entry.client.generate_json(
-                        schema, prompt, system_prompt=system_prompt, timeout=timeout
+                        schema,
+                        prompt,
+                        system_prompt=system_prompt,
+                        timeout=min(timeout, remaining),
+                        **call_kwargs,
                     )
                 except AIError as exc:
                     kind = classify_failure(exc.status_code, str(exc))
@@ -178,6 +234,7 @@ class AIService:
                     failures.append(f"{entry.name}:invalid_output")
                     break
                 self._record_success(entry.name)
+                usage.provider = entry.name
                 logger.info(
                     "AI generation served by %s (%s), tokens=%s",
                     entry.name,

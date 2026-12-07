@@ -56,6 +56,20 @@ def list_research_runs(
     return [research_run_out(run) for run in research_repository.list_research_runs(db, company_id)]
 
 
+@router.post("/companies/{company_id}/research/runs/{run_id}/resume", response_model=ResearchRunOut, status_code=202)
+def resume_research_run(
+    company_id: str,
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    workspace: Workspace = Depends(get_workspace),
+) -> ResearchRunOut:
+    """Resume a paused run; agents that already completed are not rerun."""
+    company_repository.require_company(db, company_id, workspace.id)
+    run = jobs.resume_run(db, run_id, company_id, workspace.id, current_user.id)
+    return research_run_out(run)
+
+
 @router.get("/companies/{company_id}/research/runs/{run_id}", response_model=ResearchRunOut)
 def get_research_run(
     company_id: str,

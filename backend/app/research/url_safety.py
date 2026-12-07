@@ -16,6 +16,9 @@ class UnsafeUrlError(ValueError):
     """Raised when a URL is unsafe to fetch."""
 
 
+USER_AGENT = "GrowthOSBot/1.0"
+_REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+
 _BLOCKED_HOSTS = {
     "localhost",
     "localhost.localdomain",
@@ -74,6 +77,36 @@ def is_safe_url(url: str) -> None:
             raise UnsafeUrlError(f"Host {hostname} resolves to blocked address {ip_str}.")
 
 
+def _stream_capped(
+    client: httpx.Client,
+    url: str,
+    max_bytes: int,
+) -> tuple[int, httpx.Headers, bytes]:
+    """GET without following redirects, reading at most ``max_bytes`` of body.
+
+    Streaming matters: ``response.content`` would buffer a hostile multi-GB
+    body before the caller could truncate it.
+    """
+    with client.stream("GET", url, headers={"User-Agent": USER_AGENT}) as response:
+        status = response.status_code
+        headers = response.headers
+        if status in _REDIRECT_STATUSES or status != 200 or max_bytes <= 0:
+            return status, headers, b""
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in response.iter_bytes():
+            if not chunk:
+                continue
+            remaining = max_bytes - total
+            if remaining <= 0:
+                break
+            chunks.append(chunk[:remaining])
+            total += min(len(chunk), remaining)
+            if total >= max_bytes:
+                break
+        return status, headers, b"".join(chunks)
+
+
 def fetch_bytes(
     url: str,
     timeout: float = 30.0,
@@ -84,50 +117,51 @@ def fetch_bytes(
     """Fetch binary content with the same SSRF checks as ``fetch_text``.
 
     Returns ``(body, final_url, content_type)``. Only the allowed content
-    types are accepted, and every redirect hop is validated.
+    types are accepted, every redirect hop is validated, and the body is read
+    with a hard byte cap.
     """
     current_url = url
     for _ in range(max_redirects + 1):
         is_safe_url(current_url)
         with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-            response = client.get(current_url, headers={"User-Agent": "GrowthOSBot/1.0"})
-        if response.status_code in (301, 302, 303, 307, 308):
-            location = response.headers.get("location")
+            status, headers, body = _stream_capped(client, current_url, max_bytes)
+        if status in _REDIRECT_STATUSES:
+            location = headers.get("location")
             if not location:
                 raise UnsafeUrlError(f"Redirect without a location for {current_url}")
             current_url = urljoin(current_url, location)
             continue
-        if response.status_code != 200:
-            raise UnsafeUrlError(f"HTTP {response.status_code} for {current_url}")
-        content_type = (response.headers.get("content-type") or "").lower()
+        if status != 200:
+            raise UnsafeUrlError(f"HTTP {status} for {current_url}")
+        content_type = (headers.get("content-type") or "").lower()
         if not any(content_type.startswith(prefix) for prefix in content_type_prefixes):
             raise UnsafeUrlError(f"Unsupported content type: {content_type}")
-        return response.content[:max_bytes], current_url, content_type
+        return body, current_url, content_type
     raise UnsafeUrlError(f"Too many redirects starting at {url}")
 
 
 def fetch_text(url: str, timeout: float = 30.0, max_bytes: int = 2_000_000, max_redirects: int = 5) -> tuple[str, str]:
     """Fetch a URL, validating every redirect hop. Returns ``(text, final_url)``.
 
-    Only ``text/html`` and ``text/plain`` responses are accepted; responses are
-    truncated to ``max_bytes``.
+    HTML, plain text and XML (sitemaps/feeds) are accepted; the body is read
+    with a hard byte cap.
     """
+    accepted = ("text/html", "text/plain", "application/xhtml", "text/xml", "application/xml")
     current_url = url
     for _ in range(max_redirects + 1):
         is_safe_url(current_url)
         with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-            response = client.get(current_url, headers={"User-Agent": "GrowthOSBot/1.0"})
-        if response.status_code in (301, 302, 303, 307, 308):
-            location = response.headers.get("location")
+            status, headers, body = _stream_capped(client, current_url, max_bytes)
+        if status in _REDIRECT_STATUSES:
+            location = headers.get("location")
             if not location:
                 return "", current_url
             current_url = urljoin(current_url, location)
             continue
-        if response.status_code != 200:
-            raise UnsafeUrlError(f"HTTP {response.status_code} for {current_url}")
-        content_type = (response.headers.get("content-type") or "").lower()
-        if not (content_type.startswith("text/html") or content_type.startswith("text/plain") or content_type.startswith("application/xhtml")):
+        if status != 200:
+            raise UnsafeUrlError(f"HTTP {status} for {current_url}")
+        content_type = (headers.get("content-type") or "").lower()
+        if not any(content_type.startswith(prefix) for prefix in accepted):
             raise UnsafeUrlError(f"Unsupported content type: {content_type}")
-        body = response.content[:max_bytes]
         return body.decode("utf-8", errors="replace"), current_url
     raise UnsafeUrlError(f"Too many redirects starting at {url}")

@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,7 @@ from app.core.exceptions import AuthenticationError, DomainValidationError, Dupl
 from app.db.session import engine
 from app.models.base import Base
 from app.research.jobs import recover_interrupted_runs
+from app.services.limits import LimitExceeded
 
 logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s - %(message)s")
 logger = logging.getLogger("growthos")
@@ -72,6 +74,17 @@ def create_app() -> FastAPI:
     )
 
     @app.middleware("http")
+    async def request_timing(request: Request, call_next):
+        """Expose per-request latency and log genuinely slow API calls."""
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        response.headers["Server-Timing"] = f"app;dur={elapsed_ms:.1f}"
+        if request.url.path.startswith("/api/v1") and elapsed_ms >= 400:
+            logger.warning("Slow request %s %s %.0fms", request.method, request.url.path, elapsed_ms)
+        return response
+
+    @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -113,7 +126,19 @@ def create_app() -> FastAPI:
     async def ai_error_handler(request: Request, exc: AIError) -> JSONResponse:
         """Surface AI configuration/provider failures instead of a generic 500."""
         logger.warning("AI request failed: %s", exc)
-        return JSONResponse(status_code=503, content={"detail": str(exc)})
+        # 429 from the usage limiter keeps its retry semantics.
+        status_code = 429 if exc.status_code == 429 else 503
+        return JSONResponse(status_code=status_code, content={"detail": str(exc)})
+
+    @app.exception_handler(LimitExceeded)
+    async def limit_handler(request: Request, exc: LimitExceeded) -> JSONResponse:
+        """Friendly 429 with a retry hint instead of an internal error."""
+        logger.info("Usage limit hit: %s", exc)
+        return JSONResponse(
+            status_code=429,
+            content={"detail": str(exc), "retryAfterSeconds": exc.retry_after},
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:

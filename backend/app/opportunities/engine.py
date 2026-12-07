@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.grounding import find_unsupported_claims
+from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.models import (
     Company,
@@ -97,6 +98,7 @@ def build_opportunities_prompt(
         *(f"- [{finding.category}] {finding.title} — {finding.description or ''}" for finding in findings),
         "## Diagnostics",
         *(f"- [{df.category}] {df.problem_statement or df.suggested_next_step or ''} — {df.description or ''}" for df in diagnostic_findings),
+        UNTRUSTED_EVIDENCE_INSTRUCTION,
         "## Evidence",
         *(f"- {evidence.id} | {evidence.source_url} | {evidence.dimension} | {evidence.extracted_statement or ''}" for evidence in evidence_rows[:30]),
         "",

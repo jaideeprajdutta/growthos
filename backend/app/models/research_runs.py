@@ -1,6 +1,8 @@
 """ResearchRun — persistent state of a website-research job.
 
-States: pending → running → completed / partially_completed / failed.
+States: pending → running → paused → running → completed / partially_completed
+/ failed. Exactly one worker may execute a run at a time; ownership is a
+database lease (``worker_id`` + ``lease_expires_at``) renewed by a heartbeat.
 """
 
 from datetime import datetime
@@ -23,6 +25,10 @@ class ResearchRun(Base, TimestampMixin):
     config_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Exactly one worker may hold a run; the lease is renewed while it runs so
+    # startup recovery never pauses a healthy worker in another process.
+    worker_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     # Optional analytics attribution. Legacy runs leave these null.
     requested_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)

@@ -73,47 +73,142 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getToken();
-  const response = await fetch(`${API_BASE}/api/v1${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+/**
+ * Short-lived cache for successful GETs plus in-flight de-duplication.
+ *
+ * The shell, the active-company hook and several selectors all ask for the
+ * same lists when a page mounts; without this they produce identical parallel
+ * requests. Entries are scoped per token, never shared across accounts,
+ * dropped on logout/401 and invalidated by any successful mutation.
+ */
+const GET_CACHE_TTL_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 120_000;
+const RETRY_DELAYS_MS = [1_000, 2_500, 5_000];
 
-  if (!response.ok) {
-    let detail: string | undefined;
-    try {
-      const body = await response.json();
-      if (typeof body?.detail === "string") {
-        detail = body.detail;
-      } else if (Array.isArray(body?.detail)) {
-        detail = body.detail
-          .map((issue: { loc?: unknown[]; msg?: string }) => {
-            const field = Array.isArray(issue.loc)
-              ? issue.loc.filter((part) => part !== "body" && part !== "query").join(".")
-              : "";
-            const message = issue.msg ?? "Invalid value";
-            return field ? `${field}: ${message}` : message;
-          })
-          .filter(Boolean)
-          .join("; ");
-      }
-    } catch {
-      /* body is not JSON */
+let cacheGeneration = 0;
+const getCache = new Map<string, { generation: number; at: number; value: unknown }>();
+const inFlight = new Map<string, Promise<unknown>>();
+
+export function clearApiCache(): void {
+  cacheGeneration += 1;
+  getCache.clear();
+  inFlight.clear();
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRetryable(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const token = getToken();
+  const cacheKey = `${token ?? ""}:${path}`;
+  // `cache: "no-store"` opts a read out entirely (used by pollers).
+  const cacheable = method === "GET" && init?.cache !== "no-store";
+
+  if (cacheable) {
+    const cached = getCache.get(cacheKey);
+    if (cached && cached.generation === cacheGeneration && Date.now() - cached.at < GET_CACHE_TTL_MS) {
+      return cached.value as T;
     }
-    if (response.status === 401 && !path.startsWith("/auth/") && typeof window !== "undefined") {
-      clearToken();
-      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
-    }
-    throw new ApiError(`${response.status}${detail ? `: ${detail}` : ""}`, { status: response.status });
+    const pending = inFlight.get(cacheKey);
+    if (pending) return pending as Promise<T>;
   }
 
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const generation = cacheGeneration;
+  const run = (async (): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      let response: Response;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        try {
+          response = await fetch(`${API_BASE}/api/v1${path}`, {
+            ...init,
+            signal: controller.signal,
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(init?.headers ?? {}),
+            },
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (error) {
+        // Network failures on a sleeping free-tier backend are worth retrying.
+        if (cacheable && attempt < RETRY_DELAYS_MS.length) {
+          await sleep(RETRY_DELAYS_MS[attempt]);
+          continue;
+        }
+        const aborted = error instanceof DOMException && error.name === "AbortError";
+        throw new ApiError(
+          aborted
+            ? "The request timed out. The workspace may still be waking up."
+            : "Couldn't reach GrowthOS. Check your connection and try again.",
+          { status: aborted ? 408 : 0 }
+        );
+      }
+
+      if (!response.ok) {
+        if (cacheable && isRetryable(response.status) && attempt < RETRY_DELAYS_MS.length) {
+          await sleep(RETRY_DELAYS_MS[attempt]);
+          continue;
+        }
+        let detail: string | undefined;
+        try {
+          const body = await response.json();
+          if (typeof body?.detail === "string") {
+            detail = body.detail;
+          } else if (Array.isArray(body?.detail)) {
+            detail = body.detail
+              .map((issue: { loc?: unknown[]; msg?: string }) => {
+                const field = Array.isArray(issue.loc)
+                  ? issue.loc.filter((part) => part !== "body" && part !== "query").join(".")
+                  : "";
+                const message = issue.msg ?? "Invalid value";
+                return field ? `${field}: ${message}` : message;
+              })
+              .filter(Boolean)
+              .join("; ");
+          }
+        } catch {
+          /* body is not JSON */
+        }
+        if (response.status === 401) {
+          clearApiCache();
+          if (!path.startsWith("/auth/") && typeof window !== "undefined") {
+            clearToken();
+            window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+          }
+        }
+        throw new ApiError(`${response.status}${detail ? `: ${detail}` : ""}`, { status: response.status });
+      }
+
+      if (response.status === 204) return undefined as T;
+      return (await response.json()) as T;
+    }
+  })();
+
+  if (!cacheable) {
+    const value = await run;
+    // A write invalidates every cached read.
+    clearApiCache();
+    return value;
+  }
+
+  inFlight.set(cacheKey, run);
+  try {
+    const value = await run;
+    if (generation === cacheGeneration) {
+      getCache.set(cacheKey, { generation, at: Date.now(), value });
+    }
+    return value;
+  } finally {
+    inFlight.delete(cacheKey);
+  }
 }
 
 export const growthosApi = {
@@ -298,12 +393,14 @@ export const growthosApi = {
 
   startResearch: (companyId: string, sourceUrl: string): Promise<ResearchRun> =>
     request(`/companies/${encodeURIComponent(companyId)}/research`, { method: "POST", body: JSON.stringify({ source_url: sourceUrl }) }),
-  listResearchRuns: (companyId: string): Promise<ResearchRun[]> =>
-    request(`/companies/${encodeURIComponent(companyId)}/research/runs`),
+  listResearchRuns: (companyId: string, opts?: { fresh?: boolean }): Promise<ResearchRun[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/research/runs`, opts?.fresh ? { cache: "no-store" } : undefined),
   listResearchPages: (companyId: string, runId: string): Promise<ResearchPage[]> =>
     request(`/companies/${encodeURIComponent(companyId)}/research/runs/${encodeURIComponent(runId)}/pages`),
   retryResearchPage: (companyId: string, pageId: string): Promise<ResearchPage> =>
     request(`/companies/${encodeURIComponent(companyId)}/research/pages/${encodeURIComponent(pageId)}/retry`, { method: "POST" }),
+  resumeResearch: (companyId: string, runId: string): Promise<ResearchRun> =>
+    request(`/companies/${encodeURIComponent(companyId)}/research/runs/${encodeURIComponent(runId)}/resume`, { method: "POST" }),
 
   listEvidence: (companyId: string): Promise<Evidence[]> => request(`/companies/${encodeURIComponent(companyId)}/evidence`),
   getEvidence: (companyId: string, evidenceId: string): Promise<Evidence> =>

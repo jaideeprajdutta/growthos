@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from app.research.agents import AGENTS, run_research
+from app.research.discovery import DiscoveryResult, SearchHit
 from app.research.crawler import CrawledPage
 
 
@@ -61,6 +62,7 @@ class Harness:
         )
 
     def run(self, **kwargs):
+        kwargs.setdefault("discover", lambda name, url: DiscoveryResult())
         return run_research(
             "https://acme.test/",
             fetcher=self.fetch,
@@ -152,3 +154,26 @@ def test_scanned_pdf_is_recorded_as_failed_with_reason():
     pdf = [page for page, _agent in outcome.pages if page.url.endswith("scan.pdf")]
     assert pdf and pdf[0].status == "failed"
     assert "OCR" in (pdf[0].status_detail or "")
+
+
+
+def test_discovered_urls_are_followed_and_keep_provenance():
+    site = [make_page("https://acme.test/")]
+    hit = SearchHit(
+        url="https://news.example.com/acme-series-a",
+        title="Acme raises",
+        provider="google-news",
+        query="Acme",
+        published_at="Tue, 01 Dec 2026 10:00:00 GMT",
+        source="Tech News",
+    )
+    harness = Harness(crawler=lambda url, **kwargs: site)
+    outcome = harness.run(
+        company_name="Acme",
+        discover=lambda name, url: DiscoveryResult(hits=[hit], providers=[]),
+    )
+    fetched = [page for page, _agent in outcome.pages if page.url == hit.url]
+    assert fetched and fetched[0].status == "scanned"
+    assert fetched[0].discovery is not None
+    assert fetched[0].discovery["provider"] == "google-news"
+    assert fetched[0].discovery["publishedAt"] == "Tue, 01 Dec 2026 10:00:00 GMT"

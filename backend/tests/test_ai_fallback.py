@@ -148,6 +148,33 @@ def test_vision_request_is_never_downgraded_to_text():
     assert primary.calls == 0
 
 
+def test_provider_chain_respects_an_overall_deadline():
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += 50.0
+
+    first = FakeClient("first", [AIError("500 boom", 500)])
+    second = FakeClient("second", [{"value": 1}])
+    service = AIService(
+        [
+            ProviderEntry(name="first", client=first, model="first-model"),
+            ProviderEntry(name="second", client=second, model="second-model"),
+        ],
+        max_attempts_per_provider=3,
+        sleep=sleep,
+        clock=lambda: now[0],
+        rng=lambda: 0.5,
+    )
+
+    with pytest.raises(AIUnavailableError):
+        service.generate_json(Answer, "prompt", timeout=60.0)
+
+    # 90s budget: the second attempt ends at 100s, so nothing else is tried.
+    assert first.calls == 2
+    assert second.calls == 0
+
+
 @pytest.mark.parametrize(
     ("status", "message", "expected"),
     [
