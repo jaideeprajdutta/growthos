@@ -124,3 +124,31 @@ def test_page_budget_is_enforced_across_agents():
 
     assert len(outcome.pages) <= 3
     assert len(harness.fetched) <= 2  # the crawl registers the rest
+
+
+def test_pdf_sources_are_extracted_with_page_references():
+    site = [make_page("https://acme.test/about", ["https://acme.test/deck.pdf"])]
+    harness = Harness(crawler=lambda url, **kwargs: site)
+    outcome = harness.run(
+        pdf_fetcher=lambda url: (b"%PDF-1.4", url, "application/pdf"),
+        pdf_extractor=lambda raw, url: SimpleNamespace(
+            status="extracted", title="Deck", text="[page 1]\nAcme revenue grew 40 percent.", detail=None
+        ),
+    )
+    pdf = [page for page, _agent in outcome.pages if page.url.endswith("deck.pdf")]
+    assert pdf and pdf[0].status == "scanned"
+    assert "[page 1]" in (pdf[0].text or "")
+
+
+def test_scanned_pdf_is_recorded_as_failed_with_reason():
+    site = [make_page("https://acme.test/about", ["https://acme.test/scan.pdf"])]
+    harness = Harness(crawler=lambda url, **kwargs: site)
+    outcome = harness.run(
+        pdf_fetcher=lambda url: (b"%PDF-1.4", url, "application/pdf"),
+        pdf_extractor=lambda raw, url: SimpleNamespace(
+            status="scanned", title=None, text="", detail="No embedded text (scanned document); OCR is not available."
+        ),
+    )
+    pdf = [page for page, _agent in outcome.pages if page.url.endswith("scan.pdf")]
+    assert pdf and pdf[0].status == "failed"
+    assert "OCR" in (pdf[0].status_detail or "")

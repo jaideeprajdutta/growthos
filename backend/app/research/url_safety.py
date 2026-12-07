@@ -74,6 +74,38 @@ def is_safe_url(url: str) -> None:
             raise UnsafeUrlError(f"Host {hostname} resolves to blocked address {ip_str}.")
 
 
+def fetch_bytes(
+    url: str,
+    timeout: float = 30.0,
+    max_bytes: int = 8_000_000,
+    max_redirects: int = 5,
+    content_type_prefixes: tuple[str, ...] = ("application/pdf",),
+) -> tuple[bytes, str, str]:
+    """Fetch binary content with the same SSRF checks as ``fetch_text``.
+
+    Returns ``(body, final_url, content_type)``. Only the allowed content
+    types are accepted, and every redirect hop is validated.
+    """
+    current_url = url
+    for _ in range(max_redirects + 1):
+        is_safe_url(current_url)
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+            response = client.get(current_url, headers={"User-Agent": "GrowthOSBot/1.0"})
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("location")
+            if not location:
+                raise UnsafeUrlError(f"Redirect without a location for {current_url}")
+            current_url = urljoin(current_url, location)
+            continue
+        if response.status_code != 200:
+            raise UnsafeUrlError(f"HTTP {response.status_code} for {current_url}")
+        content_type = (response.headers.get("content-type") or "").lower()
+        if not any(content_type.startswith(prefix) for prefix in content_type_prefixes):
+            raise UnsafeUrlError(f"Unsupported content type: {content_type}")
+        return response.content[:max_bytes], current_url, content_type
+    raise UnsafeUrlError(f"Too many redirects starting at {url}")
+
+
 def fetch_text(url: str, timeout: float = 30.0, max_bytes: int = 2_000_000, max_redirects: int = 5) -> tuple[str, str]:
     """Fetch a URL, validating every redirect hop. Returns ``(text, final_url)``.
 

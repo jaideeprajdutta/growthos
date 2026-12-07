@@ -22,8 +22,9 @@ from urllib.parse import urlparse
 
 from app.research.crawler import CrawledPage, crawl_site, normalize_url
 from app.research.extractor import extract_page_content
+from app.research.extractors import extract_pdf, is_pdf
 from app.research.robots import fetch_robots_policy
-from app.research.url_safety import fetch_text
+from app.research.url_safety import fetch_bytes, fetch_text
 
 MAX_EXTERNAL_PER_AGENT = 4
 DEFAULT_MAX_PAGES = 40
@@ -45,7 +46,6 @@ REVIEW_DOMAINS = (
     "gartner.com",
 )
 UNSUPPORTED_EXTENSIONS = (
-    ".pdf",
     ".jpg",
     ".jpeg",
     ".png",
@@ -160,6 +160,8 @@ class _Pool:
         fetcher,
         robots,
         extractor,
+        pdf_fetcher=fetch_bytes,
+        pdf_extractor=extract_pdf,
         clock=time.monotonic,
     ) -> None:
         self.source_url = normalize_url(source_url)
@@ -170,6 +172,8 @@ class _Pool:
         self._fetcher = fetcher
         self._robots = robots
         self._extractor = extractor
+        self._pdf_fetcher = pdf_fetcher
+        self._pdf_extractor = pdf_extractor
         self._lock = threading.Lock()
         self._seen: set[str] = set()
         self._policies: dict[str, object] = {}
@@ -218,13 +222,26 @@ class _Pool:
             policy = self._policy(normalized)
             if not policy.allows(normalized):
                 raise ValueError("Disallowed by robots.txt.")
-            raw, final_url = self._fetcher(normalized)
-            extracted = self._extractor(raw, final_url)
-            status = "scanned"
-            title = extracted.title or None
-            text = extracted.text[:20_000] or None
-            summary = extracted.summary or None
-            words = len(extracted.text.split())
+            if is_pdf(normalized):
+                # PDFs are binary: fetch bytes and extract text, metadata and
+                # page references instead of decoding them as UTF-8.
+                raw, final_url, _content_type = self._pdf_fetcher(normalized)
+                document = self._pdf_extractor(raw, final_url)
+                if document.status != "extracted":
+                    raise ValueError(document.detail or "PDF could not be extracted.")
+                status = "scanned"
+                title = document.title or None
+                text = document.text[:20_000] or None
+                summary = next((line.strip() for line in document.text.splitlines() if len(line.strip()) > 40), None)
+                words = len(document.text.split())
+            else:
+                raw, final_url = self._fetcher(normalized)
+                extracted = self._extractor(raw, final_url)
+                status = "scanned"
+                title = extracted.title or None
+                text = extracted.text[:20_000] or None
+                summary = extracted.summary or None
+                words = len(extracted.text.split())
         except Exception as exc:  # one bad source never aborts an agent
             detail = str(exc)[:300] or "Fetch failed."
         page = CrawledPage(
@@ -354,6 +371,8 @@ def run_research(
     robots=fetch_robots_policy,
     extractor=extract_page_content,
     crawler=crawl_site,
+    pdf_fetcher=fetch_bytes,
+    pdf_extractor=extract_pdf,
 ) -> ResearchOutcome:
     """Run the five agents: crawl the site first, then discover in parallel.
 
@@ -367,6 +386,8 @@ def run_research(
         fetcher=fetcher,
         robots=robots,
         extractor=extractor,
+        pdf_fetcher=pdf_fetcher,
+        pdf_extractor=pdf_extractor,
     )
     outcomes = [_run_agent(AGENTS[0], pool, crawler)]
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="research-agent") as executor:
