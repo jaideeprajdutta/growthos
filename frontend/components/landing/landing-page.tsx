@@ -90,7 +90,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
       {/* TURN / ROTATING WORD / INTO */}
       <span
         aria-hidden="true"
-        className="block text-[clamp(2.1rem,7.5vw,5rem)] leading-[0.95] sm:text-[clamp(1.9rem,6vw,5rem)]"
+        className="block text-[clamp(1.72rem,7.5vw,5rem)] leading-[0.95] sm:text-[clamp(1.9rem,6vw,5rem)]"
       >
         <span
           className={cn("inline-block", entranceClass(ENTRANCE.turn).className)}
@@ -150,7 +150,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(5.2rem,21vw,15rem)] leading-[0.95] text-hero-red glow-red-soft sm:text-[clamp(4.3rem,18vw,15rem)] sm:leading-[0.82]",
+          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(4.1rem,21vw,15rem)] leading-[0.9] text-hero-red glow-red-soft sm:text-[clamp(4.3rem,18vw,15rem)] sm:leading-[0.82]",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
@@ -166,14 +166,14 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
         {/* This wrapper is NOT scaled. Circle and underline stay independent. */}
         <span className="relative inline-block">
           {/* Only the actual letters are stretched on mobile. */}
-          <span className="inline-block origin-center scale-x-[1.04] scale-y-[1.3] sm:scale-x-100 sm:scale-y-100">
+          <span className="inline-block">
             Growth.
           </span>
 
           {/* Independent circle */}
           <span
             data-hero-loop=""
-            className="pointer-events-none absolute left-[-17%] right-[-17%] top-[-0.26em] bottom-[-0.35em] sm:left-[-15%] sm:right-[-15%] sm:top-[-0.18em] sm:bottom-[-0.22em]"
+            className="pointer-events-none absolute left-[-12%] right-[-12%] top-[-0.18em] bottom-0 sm:left-[-15%] sm:right-[-15%] sm:top-[-0.18em] sm:bottom-[-0.22em]"
             aria-hidden="true"
           >
             {growthSettled ? (
@@ -182,7 +182,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
           </span>
 
           {/* Independent underline */}
-          <span className="absolute bottom-[-0.30em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full sm:bottom-[-0.16em]">
+          <span className="absolute -bottom-[0.16em] left-1/2 h-[clamp(10px,0.05em,18px)] w-[102%] -translate-x-1/2 [&>svg]:h-full [&>svg]:w-full">
             <MarkerUnderline />
           </span>
         </span>

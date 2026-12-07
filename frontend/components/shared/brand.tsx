@@ -58,7 +58,7 @@ export function BrandMark({
       height={BRAND_MARK_INTRINSIC.height}
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : "auto"}
-      className={cn("w-auto shrink-0", MARK_SIZES[size], className)}
+      className={cn("w-auto max-w-none shrink-0", MARK_SIZES[size], className)}
     />
   );
 }
@@ -93,7 +93,7 @@ export function BrandLockup({
             labelClassName
           )}
         >
-          Growth<span className="ml-[0.12em] text-accent-text">OS</span>
+          Growth<span className="ml-[0.12em] text-hero-red">OS</span>
         </span>
       ) : null}
     </span>
