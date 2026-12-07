@@ -22,6 +22,12 @@ T = TypeVar("T", bound=BaseModel)
 class AIError(Exception):
     """Raised when AI generation fails."""
 
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        # HTTP status from the provider, when the failure came from an API call.
+        # The fallback chain uses it to tell quota exhaustion from a timeout.
+        self.status_code = status_code
+
 
 def openai_strict_schema(schema: type[BaseModel]) -> dict[str, Any]:
     """Return a JSON schema OpenAI's strict structured-output mode accepts.
@@ -217,7 +223,7 @@ class OpenAIClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"OpenAI API error {response.status_code}: {response.text[:500]}")
+            raise AIError(f"OpenAI API error {response.status_code}: {response.text[:500]}", response.status_code)
         data = response.json()
         content = data["choices"][0]["message"].get("content") or ""
         usage = data.get("usage") or {}
@@ -259,7 +265,7 @@ class GeminiClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"Gemini API error {response.status_code}: {response.text[:500]}")
+            raise AIError(f"Gemini API error {response.status_code}: {response.text[:500]}", response.status_code)
         data = response.json()
         parts = data.get("candidates") or [{}]
         text = ""
@@ -320,7 +326,7 @@ class AnthropicClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"Anthropic API error {response.status_code}: {response.text[:500]}")
+            raise AIError(f"Anthropic API error {response.status_code}: {response.text[:500]}", response.status_code)
         data = response.json()
         for block in data.get("content", []):
             if block.get("type") == "tool_use":

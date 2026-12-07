@@ -2,7 +2,7 @@
 
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse, urlunsplit
 
 from app.research.extractor import extract_page_content
@@ -55,6 +55,9 @@ class CrawledPage:
     word_count: int
     duration_ms: int | None
     summary: str | None = None
+    # Absolute links found on the page (internal and external), so research
+    # agents can discover related sources without re-fetching the page.
+    links: list[str] = field(default_factory=list)
 
 
 def normalize_url(url: str) -> str:
@@ -127,6 +130,7 @@ def crawl_site(
         word_count = 0
         duration_ms: int | None = None
         internal_links: list[str] = []
+        page_links: list[str] = []
 
         if not policy.allows(normalized):
             status_detail = "Disallowed by robots.txt."
@@ -145,6 +149,7 @@ def crawl_site(
                     queued = {item[0] for item in queue}
                     for link in extracted.links:
                         absolute = urljoin(final_url, link)
+                        page_links.append(absolute)
                         if not _same_host(normalized, absolute):
                             continue
                         normalized_link = normalize_url(absolute)
@@ -166,6 +171,7 @@ def crawl_site(
                 summary=summary,
                 word_count=word_count,
                 duration_ms=duration_ms,
+                links=page_links,
             )
         )
         for link in internal_links:

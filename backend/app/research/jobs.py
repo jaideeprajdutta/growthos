@@ -16,6 +16,7 @@ from app.core.exceptions import DuplicateError, NotFoundError
 from app.db.session import SessionLocal
 from app.models import ResearchPage, ResearchRun, User, utc_now
 from app.repositories import evidence_repository
+from app.research.agents import AGENT_BY_KEY, run_research
 from app.research.crawler import crawl_site
 from app.research.extractor import extract_page_content
 from app.research.robots import fetch_robots_policy
@@ -28,6 +29,15 @@ ACTIVE_STATUSES = ("pending", "running")
 MIN_EVIDENCE_WORDS = 20
 MIN_EVIDENCE_CHARS = 120
 INTERRUPTED_MESSAGE = "Research was interrupted by a server restart. Start a new run."
+
+
+def _crawl_for_agents(url: str, **_: object):
+    """Adapter so ``jobs.crawl_site`` stays the single crawl entry point.
+
+    The test suite patches ``jobs.crawl_site``; routing through it keeps that
+    patch point working while the agents pass their own budget options.
+    """
+    return crawl_site(url)
 
 
 def recover_interrupted_runs() -> int:
@@ -95,11 +105,15 @@ def _execute_run(run_id: str) -> None:
         run.started_at = utc_now()
         db.commit()
         try:
-            pages = crawl_site(run.source_url)
+            outcome = run_research(run.source_url, crawler=_crawl_for_agents)
+            pages = [page for page, _agent in outcome.pages]
+            agent_by_url = {page.url: agent for page, agent in outcome.pages}
+            run.config_json = {"agents": [agent.as_dict() for agent in outcome.agents]}
             run.pages_scanned = len(pages)
             scanned = 0
             failed = 0
             for crawled in pages:
+                agent_key = agent_by_url.get(crawled.url)
                 page_row = ResearchPage(
                     run_id=run.id,
                     url=crawled.url,
@@ -116,7 +130,14 @@ def _execute_run(run_id: str) -> None:
                 if crawled.status == "scanned":
                     scanned += 1
                     if crawled.word_count >= MIN_EVIDENCE_WORDS and len(crawled.text or "") >= MIN_EVIDENCE_CHARS:
-                        evidence_repository.create_page_evidence(db, run=run, page=page_row, statement=crawled.summary)
+                        evidence_repository.create_page_evidence(
+                            db,
+                            run=run,
+                            page=page_row,
+                            statement=crawled.summary,
+                            source_type=AGENT_BY_KEY[agent_key].source_type if agent_key else "website",
+                            agent=agent_key,
+                        )
                 else:
                     failed += 1
                 db.commit()

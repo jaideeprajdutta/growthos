@@ -4,6 +4,7 @@ import logging
 from functools import lru_cache
 
 from app.ai.client import AIClient, AnthropicClient, GeminiClient, OpenAIClient
+from app.ai.registry import AIService, ProviderEntry
 from app.core.config import settings
 
 logger = logging.getLogger("growthos.ai")
@@ -51,16 +52,7 @@ def resolve_model(provider: str) -> tuple[str, str]:
     return model, source
 
 
-@lru_cache(maxsize=1)
-def get_ai_client() -> AIClient | None:
-    """Return the configured AI client, or ``None`` when no provider is configured."""
-    provider = settings.ai_provider
-    if not provider:
-        return None
-    api_key = settings.ai_api_key
-    if not api_key:
-        return None
-    model, _source = resolve_model(provider)
+def _build_provider_client(provider: str, api_key: str, model: str) -> AIClient | None:
     if provider == "openai":
         return OpenAIClient(api_key=api_key, model=model)
     if provider == "anthropic":
@@ -68,3 +60,34 @@ def get_ai_client() -> AIClient | None:
     if provider == "gemini":
         return GeminiClient(api_key=api_key, model=model)
     return None
+
+
+@lru_cache(maxsize=1)
+def get_ai_client() -> AIClient | None:
+    """Return the configured provider chain, or ``None`` when none is configured.
+
+    The preferred provider (``AI_PROVIDER``) is tried first and
+    ``AI_FALLBACK_ORDER`` decides the rest; providers without a key are
+    skipped, so a single key behaves exactly like before while several keys
+    give automatic fallback.
+    """
+    preferred = settings.ai_provider
+    order = ([preferred] if preferred else []) + [
+        provider for provider in settings.ai_fallback_order if provider != preferred
+    ]
+    entries: list[ProviderEntry] = []
+    seen: set[str] = set()
+    for provider in order:
+        if provider in seen or provider not in _DEFAULT_MODELS:
+            continue
+        seen.add(provider)
+        api_key = settings.ai_provider_keys.get(provider, "")
+        if not api_key:
+            continue
+        model, _source = resolve_model(provider)
+        client = _build_provider_client(provider, api_key, model)
+        if client is not None:
+            entries.append(ProviderEntry(name=provider, client=client, model=model))
+    if not entries:
+        return None
+    return AIService(entries, max_attempts_per_provider=settings.ai_max_provider_attempts)

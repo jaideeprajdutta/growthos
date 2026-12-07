@@ -1,0 +1,218 @@
+"""Provider-independent AI generation with ordered fallback.
+
+One ``AIService`` fronts every configured provider:
+
+1. Try the preferred provider, retrying transient failures and rate limits
+   with exponential backoff and jitter (bounded attempts).
+2. Move on when a provider is out of quota, misconfigured or keeps failing.
+3. Open a circuit breaker after repeated failures so an exhausted provider is
+   skipped for a cooldown instead of slowing down every request.
+4. Validate the structured output against the requested schema before
+   accepting it.
+5. Raise a user-safe ``AIUnavailableError`` when no provider can answer.
+
+Capabilities are explicit: a vision request is never silently downgraded to a
+text-only model.
+"""
+
+import logging
+import random
+import threading
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Callable, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+from app.ai.client import AIClient, AIError, Usage
+
+logger = logging.getLogger("growthos.ai")
+
+T = TypeVar("T", bound=BaseModel)
+
+CAPABILITY_TEXT = "text"
+CAPABILITY_VISION = "vision"
+
+CIRCUIT_FAILURE_THRESHOLD = 3
+CIRCUIT_COOLDOWN_SECONDS = 60.0
+
+
+class AIUnavailableError(AIError):
+    """No eligible provider could answer; the message is safe to show users."""
+
+
+class FailureKind(str, Enum):
+    QUOTA = "quota"
+    RATE_LIMIT = "rate_limit"
+    TRANSIENT = "transient"
+    AUTH = "auth"
+    INVALID_OUTPUT = "invalid_output"
+    UNKNOWN = "unknown"
+
+
+def classify_failure(status_code: int | None, message: str) -> FailureKind:
+    """Map a provider failure onto a retry/fallback decision."""
+    text = message.lower()
+    if status_code == 429:
+        # Providers use 429 both for a short rate window and for exhausted
+        # quota. Quota exhaustion should not be retried; a rate limit should.
+        if "quota" in text or "exhausted" in text or "billing" in text:
+            return FailureKind.QUOTA
+        return FailureKind.RATE_LIMIT
+    if status_code in (401, 403, 404):
+        # Bad key or model not available to this key: another provider may work.
+        return FailureKind.AUTH
+    if status_code is None or status_code >= 500 or status_code in (408, 409, 425):
+        return FailureKind.TRANSIENT
+    return FailureKind.UNKNOWN
+
+
+@dataclass
+class ProviderEntry:
+    name: str
+    client: AIClient
+    model: str
+    capabilities: frozenset[str] = frozenset({CAPABILITY_TEXT})
+
+
+@dataclass
+class ProviderHealth:
+    calls: int = 0
+    failures: int = 0
+    consecutive_failures: int = 0
+    open_until: float = 0.0
+    last_kind: str | None = None
+
+
+class AIService:
+    """Ordered, capability-aware AI provider chain."""
+
+    provider = "chain"
+
+    def __init__(
+        self,
+        providers: list[ProviderEntry],
+        *,
+        max_attempts_per_provider: int = 2,
+        base_backoff: float = 0.8,
+        backoff_cap: float = 8.0,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        rng: Callable[[], float] = random.random,
+    ) -> None:
+        if not providers:
+            raise ValueError("AIService needs at least one provider.")
+        self._providers = list(providers)
+        self._max_attempts = max(1, max_attempts_per_provider)
+        self._base_backoff = base_backoff
+        self._backoff_cap = backoff_cap
+        self._sleep = sleep
+        self._clock = clock
+        self._rng = rng
+        self._lock = threading.Lock()
+        self._health: dict[str, ProviderHealth] = {entry.name: ProviderHealth() for entry in self._providers}
+        self.model = self._providers[0].model
+
+    @property
+    def providers(self) -> list[str]:
+        return [entry.name for entry in self._providers]
+
+    def capabilities(self) -> dict[str, list[str]]:
+        return {entry.name: sorted(entry.capabilities) for entry in self._providers}
+
+    def supports(self, capability: str) -> bool:
+        return any(capability in entry.capabilities for entry in self._providers)
+
+    def health(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            now = self._clock()
+            return {
+                name: {
+                    "calls": state.calls,
+                    "failures": state.failures,
+                    "circuitOpen": state.open_until > now,
+                    "lastFailure": state.last_kind,
+                }
+                for name, state in self._health.items()
+            }
+
+    def generate_json(
+        self,
+        schema: type[T],
+        prompt: str,
+        system_prompt: str | None = None,
+        timeout: float = 60.0,
+        capability: str = CAPABILITY_TEXT,
+    ) -> tuple[dict[str, Any], Usage]:
+        eligible = [entry for entry in self._providers if capability in entry.capabilities]
+        if not eligible:
+            raise AIUnavailableError("That AI capability is not available with the configured providers.")
+
+        failures: list[str] = []
+        for entry in eligible:
+            if self._circuit_open(entry.name):
+                logger.info("AI provider %s skipped: circuit open", entry.name)
+                continue
+            for attempt in range(self._max_attempts):
+                try:
+                    raw, usage = entry.client.generate_json(
+                        schema, prompt, system_prompt=system_prompt, timeout=timeout
+                    )
+                except AIError as exc:
+                    kind = classify_failure(exc.status_code, str(exc))
+                    self._record_failure(entry.name, kind)
+                    failures.append(f"{entry.name}:{kind.value}")
+                    if kind in (FailureKind.QUOTA, FailureKind.AUTH) or attempt + 1 >= self._max_attempts:
+                        break
+                    self._sleep(self._backoff(attempt))
+                    continue
+                except Exception:  # unexpected provider bug: never take the app down
+                    self._record_failure(entry.name, FailureKind.UNKNOWN)
+                    failures.append(f"{entry.name}:unknown")
+                    break
+                try:
+                    validated = schema.model_validate(raw)
+                except ValidationError:
+                    self._record_failure(entry.name, FailureKind.INVALID_OUTPUT)
+                    failures.append(f"{entry.name}:invalid_output")
+                    break
+                self._record_success(entry.name)
+                logger.info(
+                    "AI generation served by %s (%s), tokens=%s",
+                    entry.name,
+                    usage.model or entry.model,
+                    usage.input_tokens + usage.output_tokens,
+                )
+                return validated.model_dump(), usage
+
+        logger.warning("All AI providers failed: %s", ", ".join(failures) or "no eligible provider")
+        raise AIUnavailableError("AI is temporarily unavailable. Please try again later.")
+
+    # -- internals ---------------------------------------------------------
+
+    def _backoff(self, attempt: int) -> float:
+        """Exponential backoff with jitter so parallel workers do not stampede."""
+        delay = min(self._backoff_cap, self._base_backoff * (2**attempt))
+        return delay * (0.5 + self._rng() * 0.5)
+
+    def _circuit_open(self, name: str) -> bool:
+        with self._lock:
+            return self._health[name].open_until > self._clock()
+
+    def _record_success(self, name: str) -> None:
+        with self._lock:
+            state = self._health[name]
+            state.calls += 1
+            state.consecutive_failures = 0
+            state.open_until = 0.0
+
+    def _record_failure(self, name: str, kind: FailureKind) -> None:
+        with self._lock:
+            state = self._health[name]
+            state.calls += 1
+            state.failures += 1
+            state.consecutive_failures += 1
+            state.last_kind = kind.value
+            if state.consecutive_failures >= CIRCUIT_FAILURE_THRESHOLD:
+                state.open_until = self._clock() + CIRCUIT_COOLDOWN_SECONDS

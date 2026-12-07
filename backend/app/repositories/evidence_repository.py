@@ -68,6 +68,9 @@ def create_page_evidence(
     page: ResearchPage,
     excerpt_chars: int = 4000,
     statement: str | None = None,
+    source_type: str = "website",
+    agent: str | None = None,
+    extraction: str = "html",
 ) -> Evidence:
     """Create or refresh the evidence record for a scanned research page.
 
@@ -75,6 +78,10 @@ def create_page_evidence(
     meaningful sentence), then the title, then the extracted text. The excerpt
     is the cleaned page content, so it supports the statement rather than
     starting with navigation chrome.
+
+    ``source_type``/``agent`` let the multi-agent research pipeline record which
+    research responsibility discovered a source; defaults keep the original
+    single-crawler behaviour.
     """
     text = page.extracted_text or ""
     resolved_statement = (statement or "").strip()
@@ -83,16 +90,18 @@ def create_page_evidence(
 
     values = {
         "source_title": page.title or None,
-        "source_type": "website",
+        "source_type": source_type,
         "extracted_statement": resolved_statement[:MAX_STATEMENT_CHARS] or None,
         "supporting_excerpt": text[:excerpt_chars] or None,
         "observation_date": page.extracted_at.strftime("%Y-%m-%d") if page.extracted_at else None,
         "collected_at": utc_now(),
-        "dimension": "website",
+        "dimension": agent or source_type,
         "classification": "observed",
         "reliability_json": {
-            "source": "website",
-            "directness": "high",
+            "source": source_type,
+            "agent": agent,
+            "extraction": extraction,
+            "directness": "high" if agent in (None, "website") else "medium",
             "relevance": "medium",
             "recency": page.extracted_at.isoformat() if page.extracted_at else None,
         },

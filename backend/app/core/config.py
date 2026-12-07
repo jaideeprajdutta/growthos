@@ -68,6 +68,23 @@ class Settings:
         ).strip()
         self.ai_model = os.getenv("AI_MODEL", "").strip()
 
+        # Per-provider keys let the service fall back between providers. The
+        # legacy single AI_API_KEY still applies to the preferred provider.
+        self.ai_provider_keys = {
+            name: (os.getenv(f"{name.upper()}_API_KEY") or "").strip()
+            for name in ("gemini", "openai", "anthropic")
+        }
+        if ai_provider and self.ai_api_key:
+            self.ai_provider_keys[ai_provider] = self.ai_provider_keys[ai_provider] or self.ai_api_key
+        raw_order = os.getenv("AI_FALLBACK_ORDER", "").strip()
+        self.ai_fallback_order = [
+            name.strip().lower() for name in raw_order.split(",") if name.strip()
+        ] or ["gemini", "openai", "anthropic"]
+        try:
+            self.ai_max_provider_attempts = int(os.getenv("AI_MAX_PROVIDER_ATTEMPTS", "2").strip() or "2")
+        except ValueError as exc:
+            raise ValueError("AI_MAX_PROVIDER_ATTEMPTS must be a whole number.") from exc
+
     def is_admin(self, email: str | None) -> bool:
         """Return true when an email is on the server-side admin allowlist."""
         if not email:
