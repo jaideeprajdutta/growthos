@@ -107,6 +107,7 @@ _AGENT_STATUS = {
 }
 
 _ACTIVE_RUN_STATUSES = {"pending", "running", "paused"}
+_TERMINAL_RUN_STATUSES = {"completed", "partially_completed", "failed"}
 
 
 def _agent_out(spec, entry: dict | None, run_status: str) -> ResearchAgentOut:
@@ -116,6 +117,11 @@ def _agent_out(spec, entry: dict | None, run_status: str) -> ResearchAgentOut:
         status = "pending" if run_status in _ACTIVE_RUN_STATUSES else "skipped"
         return ResearchAgentOut(key=spec.key, label=spec.label, status=status)
     raw_status = str(entry.get("status") or "pending")
+    detail = entry.get("detail")
+    if raw_status == "running" and run_status in _TERMINAL_RUN_STATUSES:
+        # Defence in depth: a terminal run can never display a live agent.
+        raw_status = "failed"
+        detail = detail or "The worker ended before this agent reported completion."
     return ResearchAgentOut(
         key=spec.key,
         label=spec.label,
@@ -123,7 +129,7 @@ def _agent_out(spec, entry: dict | None, run_status: str) -> ResearchAgentOut:
         pages=int(entry.get("pages") or 0),
         external=int(entry.get("external") or 0),
         images=int(entry.get("images") or 0),
-        detail=entry.get("detail"),
+        detail=detail,
         visionDetail=entry.get("visionDetail"),
         durationMs=entry.get("durationMs"),
         startedAt=entry.get("startedAt"),

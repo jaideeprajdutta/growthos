@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import DomainValidationError
 from app.models import Evidence, ResearchPage
 from app.models.base import utc_now
+from app.research import evidence_quality
 
 MIN_STATEMENT_CHARS = 40
 MAX_STATEMENT_CHARS = 500
@@ -118,6 +119,9 @@ def create_page_evidence(
         else:
             resolved_statement = (page.title or "").strip()
 
+    category = evidence_quality.classify_evidence(page.url, page.title or "", text)
+    domain = evidence_quality.source_domain(page.url)
+    independent = not evidence_quality.is_company_domain(domain, run.source_url)
     reliability: dict = {
         "source": source_type,
         "agent": agent,
@@ -125,6 +129,13 @@ def create_page_evidence(
         "directness": "high" if agent in (None, "website") else "medium",
         "relevance": "medium",
         "recency": page.extracted_at.isoformat() if page.extracted_at else None,
+        # Evidence quality metadata used by deterministic ranking and by the
+        # report's confidence calibration (self-published pages are not
+        # independent confirmations).
+        "category": category,
+        "domain": domain,
+        "selfPublished": not independent,
+        "sourceClass": "independent" if independent else "company",
     }
     if discovery:
         # Provider, query, publication date and source attribution survive
@@ -142,7 +153,11 @@ def create_page_evidence(
         "source_title": page.title or None,
         "source_type": source_type,
         "extracted_statement": resolved_statement[:MAX_STATEMENT_CHARS] or None,
-        "supporting_excerpt": text[:excerpt_chars] or _image_excerpt(image_analyses or [], excerpt_chars),
+        "supporting_excerpt": (
+            evidence_quality.select_excerpt(text, category, excerpt_chars)
+            if text
+            else _image_excerpt(image_analyses or [], excerpt_chars)
+        ),
         "observation_date": page.extracted_at.strftime("%Y-%m-%d") if page.extracted_at else None,
         "collected_at": utc_now(),
         "dimension": agent or source_type,

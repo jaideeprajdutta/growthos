@@ -1,7 +1,19 @@
 """External discovery: providers, dedupe, failures, SSRF, caps and provenance."""
 
-from app.research.discovery import SearchHit, discover_sources, news_rss_hits
-from app.research.url_safety import is_safe_url
+from dataclasses import replace
+from urllib.parse import quote
+
+from app.research.discovery import (
+    DiscoveryResult,
+    SearchHit,
+    bing_news_hits,
+    discover_sources,
+    hit_relevance,
+    news_rss_hits,
+    resolve_hit,
+    source_diversity,
+)
+from app.research.url_safety import UnsafeUrlError, is_safe_url
 
 SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -61,6 +73,155 @@ def test_successful_discovery_with_provenance():
     assert roles["company-sitemap"] == "primary"
 
 
+def test_bing_news_exposes_the_publisher_without_redirects():
+    link = (
+        "https://www.bing.com/news/apiclick.aspx?ref=FexRss&tid=abc"
+        "&url=https%3A%2F%2Fpublisher.example%2Fstory&c=xyz"
+    )
+    feed = (
+        '<?xml version="1.0"?><rss><channel><item><title>Acme raises</title>'
+        f"<link>{link.replace('&', '&amp;')}</link>"
+        "<pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"
+    )
+
+    hits = bing_news_hits("Acme", fetch=lambda url: feed, validator=allow)
+
+    assert hits[0].url == "https://publisher.example/story"
+    assert hits[0].discovery_url.startswith("https://www.bing.com/")
+    assert hits[0].published_at == "Tue, 01 Dec 2026 10:00:00 GMT"
+
+
+def test_bing_news_rejects_an_unsafe_publisher():
+    link = "https://www.bing.com/news/apiclick.aspx?url=http%3A%2F%2F169.254.169.254%2Fmetadata"
+    feed = f'<?xml version="1.0"?><rss><channel><item><title>x</title><link>{link.replace("&", "&amp;")}</link></item></channel></rss>'
+
+    def is_safe_url(url):
+        raise UnsafeUrlError("blocked private address")
+
+    assert bing_news_hits("Acme", fetch=lambda url: feed, validator=is_safe_url) == []
+
+
+def test_redirector_hits_are_resolved_and_keep_the_original():
+    hit = SearchHit(
+        url="https://news.google.com/rss/articles/abc?oc=5",
+        title="Acme raises",
+        provider="google-news",
+        query="Acme",
+    )
+
+    resolved = resolve_hit(hit, resolve=lambda url: ("https://publisher.example/story", 200))
+
+    assert resolved.url == "https://publisher.example/story"
+    assert resolved.discovery_url == hit.url
+    assert resolved.fetchable is True
+    assert resolved.as_metadata()["domain"] == "publisher.example"
+
+
+def test_resolution_failure_is_recorded_and_excluded_from_targets():
+    hit = SearchHit(
+        url="https://news.google.com/rss/articles/abc?oc=5",
+        title="Acme raises",
+        provider="google-news",
+        query="Acme",
+    )
+
+    def blocked(url):
+        raise UnsafeUrlError("Host resolves to blocked address.")
+
+    resolved = resolve_hit(hit, resolve=blocked)
+
+    assert resolved.fetchable is False
+    assert "blocked" in (resolved.resolution_error or "")
+    assert DiscoveryResult(hits=[resolved]).urls == []
+
+
+def test_discover_sources_resolves_before_fetching_and_reports_failures():
+    fetch = make_fetch(
+        {
+            "acme.test/sitemap.xml": SITEMAP,
+            "news.google.com": rss(
+                [("Acme in the press", "https://news.google.com/rss/articles/x", "Tue, 01 Dec 2026 10:00:00 GMT")]
+            ),
+        }
+    )
+
+    def resolver(hit):
+        if "news.google.com" in hit.url:
+            return replace(hit, resolution_error="Publisher resolution returned HTTP 403.")
+        return hit
+
+    result = discover_sources("Acme", "https://acme.test/", fetch=fetch, validator=allow, resolver=resolver)
+
+    assert all("news.google.com" not in url for url in result.urls)
+    news_entry = next(entry for entry in result.providers if entry["provider"] == "google-news")
+    assert news_entry["status"] == "partial"
+    assert "could not be resolved" in (news_entry["detail"] or "")
+
+
+def test_source_diversity_separates_company_and_independent_domains():
+    hits = [
+        SearchHit("https://acme.test/a", "A", "company-sitemap", "Acme"),
+        SearchHit("https://acme.test/b", "B", "company-sitemap", "Acme"),
+        SearchHit("https://press.example.com/acme", "C", "google-news", "Acme"),
+        SearchHit("https://en.wikipedia.org/wiki/Acme", "D", "wikipedia", "Acme"),
+    ]
+
+    summary = source_diversity(hits, "https://acme.test/")
+
+    assert summary["companyDomains"] == ["acme.test"]
+    assert summary["independentDomains"] == ["press.example.com"]
+    assert summary["referenceDomains"] == ["en.wikipedia.org"]
+    assert summary["independentUrls"] == 1
+    assert summary["singleDomain"] is False
+
+
+def test_source_diversity_classifies_community_sources():
+    hits = [
+        SearchHit("https://www.reddit.com/r/acme", "Discussion", "google-news-reviews", "Acme"),
+        SearchHit("https://acme.test/", "Acme", "company-sitemap", "Acme"),
+    ]
+
+    summary = source_diversity(hits, "https://acme.test/")
+
+    assert summary["communityDomains"] == ["reddit.com"]
+    assert summary["companyDomains"] == ["acme.test"]
+
+
+def test_relevance_flags_namesake_titles():
+    namesake = SearchHit("https://press.example.com/x", "Lenovo launches a monitor", "bing-news", "Linear")
+    relevant = SearchHit("https://press.example.com/y", "Linear raises a new round", "bing-news", "Linear")
+    company = SearchHit("https://linear.app/pricing", "", "company-sitemap", "Linear")
+
+    assert hit_relevance(namesake, "Linear") == "low"
+    assert hit_relevance(relevant, "Linear") == "high"
+    assert hit_relevance(company, "Linear") == "high"
+
+
+def test_same_article_from_two_providers_is_deduplicated():
+    article = "https://publisher.example/story"
+    google_feed = rss([("Acme raises", article, "Tue, 01 Dec 2026 10:00:00 GMT")])
+    bing_link = f"https://www.bing.com/news/apiclick.aspx?url={quote(article, safe='')}"
+    bing_feed = (
+        '<?xml version="1.0"?><rss><channel><item><title>Acme raises</title>'
+        f"<link>{bing_link.replace('&', '&amp;')}</link></item></channel></rss>"
+    )
+
+    def fetch(url: str) -> str:
+        if "news.google.com" in url:
+            return google_feed
+        if "bing.com" in url:
+            return bing_feed
+        if "acme.test/sitemap" in url:
+            return SITEMAP
+        if "wikipedia.org" in url:
+            return WIKI
+        raise TimeoutError("timed out")
+
+    result = discover_sources("Acme", "https://acme.test/", fetch=fetch, validator=allow)
+
+    assert result.urls.count(article) == 1
+
+
 def test_rss_entity_declarations_are_refused():
     fetch = make_fetch(
         {
@@ -111,6 +272,7 @@ def test_empty_results_are_reported_as_empty():
         {
             "acme.test/sitemap.xml": '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>',
             "news.google.com": rss([]),
+            "bing.com": rss([]),
             "wikipedia.org": '["Acme", [], [""], []]',
         }
     )

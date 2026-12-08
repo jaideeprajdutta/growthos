@@ -112,7 +112,12 @@ def test_agent_checkpoints_survive_the_final_run_commit(db, monkeypatch):
         checkpoint = TestSessionLocal()
         try:
             current = checkpoint.get(ResearchRun, run_id)
-            current.config_json = {"agents": [{"key": "website", "status": "completed", "pages": 2}]}
+            current.config_json = {
+                "agents": [
+                    {"key": "website", "status": "completed", "pages": 2},
+                    {"key": "competitors", "status": "running"},
+                ]
+            }
             checkpoint.commit()
         finally:
             checkpoint.close()
@@ -129,7 +134,11 @@ def test_agent_checkpoints_survive_the_final_run_commit(db, monkeypatch):
     session = TestSessionLocal()
     try:
         stored = session.get(ResearchRun, run_id)
-        assert stored.config_json["agents"][0]["key"] == "website"
+        entries = {entry["key"]: entry for entry in stored.config_json["agents"]}
+        assert entries["website"]["status"] == "completed"
+        # A terminal run may never leave an agent running.
+        assert entries["competitors"]["status"] == "failed"
+        assert "worker ended" in entries["competitors"]["detail"]
         assert stored.config_json["discovery"]["providers"][0]["provider"] == "company-sitemap"
     finally:
         session.close()

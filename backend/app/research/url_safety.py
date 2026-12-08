@@ -16,7 +16,9 @@ class UnsafeUrlError(ValueError):
     """Raised when a URL is unsafe to fetch."""
 
 
-USER_AGENT = "GrowthOSBot/1.0"
+# Wikimedia (and others) reject anonymous bot strings; a project URL is the
+# contact identity we can honestly publish.
+USER_AGENT = "GrowthOSBot/1.0 (+https://growthos-woad.vercel.app)"
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 _BLOCKED_HOSTS = {
@@ -107,6 +109,30 @@ def _stream_capped(
         return status, headers, b"".join(chunks)
 
 
+def resolve_url(url: str, timeout: float = 15.0, max_redirects: int = 5) -> tuple[str, int]:
+    """Follow redirects with per-hop SSRF validation, reading no body.
+
+    Returns ``(final_url, status)``. Every hop is validated exactly like a
+    normal fetch, so a redirector (e.g. Google News) can be resolved to its
+    publisher without weakening SSRF protection. Raises ``UnsafeUrlError`` for
+    blocked destinations or redirect loops.
+    """
+    current_url = url
+    for _ in range(max_redirects + 1):
+        is_safe_url(current_url)
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+            with client.stream("GET", current_url, headers={"User-Agent": USER_AGENT}) as response:
+                status = response.status_code
+                location = response.headers.get("location")
+        if status in _REDIRECT_STATUSES:
+            if not location:
+                return current_url, status
+            current_url = urljoin(current_url, location)
+            continue
+        return current_url, status
+    raise UnsafeUrlError(f"Too many redirects starting at {url}")
+
+
 def fetch_bytes(
     url: str,
     timeout: float = 30.0,
@@ -146,7 +172,14 @@ def fetch_text(url: str, timeout: float = 30.0, max_bytes: int = 2_000_000, max_
     HTML, plain text and XML (sitemaps/feeds) are accepted; the body is read
     with a hard byte cap.
     """
-    accepted = ("text/html", "text/plain", "application/xhtml", "text/xml", "application/xml")
+    accepted = (
+        "text/html",
+        "text/plain",
+        "application/xhtml",
+        "text/xml",
+        "application/xml",
+        "application/json",  # Wikimedia opensearch and similar documented APIs
+    )
     current_url = url
     for _ in range(max_redirects + 1):
         is_safe_url(current_url)

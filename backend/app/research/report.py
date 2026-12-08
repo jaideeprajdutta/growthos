@@ -18,9 +18,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.ai.grounding import find_unsupported_claims
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.models import Company, Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
+from app.research import evidence_quality, report_validation
 
 logger = logging.getLogger("growthos.research.report")
 
@@ -50,7 +52,10 @@ SYSTEM_PROMPT = (
     "section, say so instead of filling it with generic text. Distinguish facts from "
     "hypotheses, opportunities, risks and unknowns, and state confidence honestly. "
     "Evidence marked as image-derived is an unverified model interpretation of a "
-    "picture: never restate it as a textual fact."
+    "picture: never restate it as a textual fact. Several pages from one company "
+    "domain are not independent confirmation. Preserve exact titles and wording, and "
+    "never present a registered office as a headquarters or participation as a lead "
+    "investment."
 )
 
 
@@ -107,50 +112,59 @@ class IntelligenceReportDraft(BaseModel):
 
 
 def collect_evidence(db: Session, run: ResearchRun) -> tuple[list[Evidence], bool]:
-    """Evidence for this run only, bounded by record count and characters.
+    """Evidence for this run only, ranked and bounded for the prompt.
 
     Scoping on both ``run_id`` and ``company_id`` means another workspace's
-    evidence can never enter the prompt. Returns ``(rows, truncated)``.
+    evidence can never enter the prompt. Ranking is deterministic (category
+    relevance, independence, completeness, recency), so a pricing page or an
+    announcement outranks boilerplate legal text. Returns ``(rows, truncated)``.
     """
-    rows = (
+    rows = list(
         db.execute(
             select(Evidence)
             .where(Evidence.run_id == run.id, Evidence.company_id == run.company_id)
             .order_by(Evidence.collected_at, Evidence.id)
-            .limit(MAX_EVIDENCE_RECORDS + 1)
+            .limit(500)
         )
         .scalars()
         .all()
     )
-    truncated = len(rows) > MAX_EVIDENCE_RECORDS
-    rows = list(rows[:MAX_EVIDENCE_RECORDS])
-
-    kept: list[Evidence] = []
-    used = 0
-    for row in rows:
-        cost = (
-            len(row.extracted_statement or "")
-            + min(len(row.supporting_excerpt or ""), MAX_EXCERPT_CHARS)
-            + len(row.source_url or "")
-            + 120
-        )
-        if kept and used + cost > MAX_EVIDENCE_CHARS:
-            truncated = True
-            break
-        kept.append(row)
-        used += cost
-    return kept, truncated
+    kept, truncated = evidence_quality.rank_evidence(
+        rows,
+        run.source_url,
+        max_records=MAX_EVIDENCE_RECORDS,
+        max_chars=MAX_EVIDENCE_CHARS,
+    )
+    return kept, truncated or len(rows) > len(kept)
 
 
 def build_prompt(company: Company | None, run: ResearchRun, evidence_rows: list[Evidence], truncated: bool) -> str:
+    diversity = evidence_quality.diversity_summary(evidence_rows, run.source_url)
+    domains = ", ".join(f"{domain} ({count})" for domain, count in sorted(diversity["domains"].items())) or "none"
     lines = [
         "Write a company intelligence report from the evidence below.",
         f"Company: {company.name if company else 'unknown'} ({company.website if company else run.source_url})",
         f"Research source: {run.source_url}",
         f"Evidence records supplied: {len(evidence_rows)}{' (truncated to fit the input budget)' if truncated else ''}",
+        f"Source domains: {domains}",
+        f"Independent domains: {len(diversity['independentDomains'])}"
+        + (" (ALL evidence is self-published by the company)" if diversity["singleDomain"] else ""),
         "",
-        "Each evidence line is: ID | source URL | source type | agent | date | statement | excerpt.",
+        "Each evidence line is: ID | source URL | source type | agent | category | independence | observed date | published date | statement | excerpt.",
         "Cite IDs exactly as shown. Do not cite an ID that is not listed.",
+        "",
+        "## Epistemic rules (apply to every section and finding)",
+        "- fact: directly stated by the cited evidence. Use the source's exact meaning, titles and wording.",
+        "- hypothesis: an inference. Say what is inferred, from which evidence, why it matters, what is unverified and how to validate it.",
+        "- unknown / information gap: what is missing, why it matters and what evidence would resolve it.",
+        "- Never treat several pages from one company domain as independent confirmation. Self-published claims are the company's claims, not verified facts.",
+        "- Do not infer a headquarters from a registered-office address. Say 'registered office' when that is what the source says.",
+        "- Do not infer investor leadership: 'raised from' is not 'led by'. Include the announcement date only when the source states it; otherwise say the date is unknown.",
+        "- Preserve job titles exactly (CTO is not CEO).",
+        "- Pricing: report every published component (subscription, revenue share, transaction fee, free tier, enterprise, conditions), not just one.",
+        "- Market and competitive claims need evidence. If none exists, say so instead of generic filler.",
+        "- Growth opportunities must name the observation, the inferred problem/opportunity, why it matters, supporting evidence, confidence and the next validation step. Do not invent a bottleneck because a topic is absent from the website.",
+        "- Confidence must reflect independence, directness, recency and ambiguity. Single-domain evidence belongs around 0.5-0.7, not 0.9.",
         UNTRUSTED_EVIDENCE_INSTRUCTION,
         "",
         "## Evidence",
@@ -161,6 +175,7 @@ def build_prompt(company: Company | None, run: ResearchRun, evidence_rows: list[
         if reliability.get("imageAnalysis"):
             # Keep the model from promoting a picture reading to a fact.
             statement += " [image-derived interpretation; unverified, not a textual fact]"
+        discovery = reliability.get("discovery") or {}
         lines.append(
             " | ".join(
                 [
@@ -168,7 +183,10 @@ def build_prompt(company: Company | None, run: ResearchRun, evidence_rows: list[
                     row.source_url,
                     row.source_type,
                     str(reliability.get("agent") or "website"),
+                    str(reliability.get("category") or "other"),
+                    "independent" if reliability.get("sourceClass") == "independent" else "company-published",
                     row.observation_date or "unknown date",
+                    str(discovery.get("publishedAt") or "unknown"),
                     statement,
                     (row.supporting_excerpt or "").strip()[:MAX_EXCERPT_CHARS],
                 ]
@@ -255,6 +273,55 @@ def generate_run_report(
     evidence_by_id = {row.id: row for row in evidence_rows}
     validate_draft(draft, evidence_by_id)
 
+    # Claim-level checks beyond numeric grounding: contradictions, unsupported
+    # wording, incomplete pricing and low-support "facts" (downgraded, not
+    # deleted). Warnings become explicit evidence limitations.
+    issues = report_validation.validate_citations(draft, evidence_rows)
+    errors = [issue for issue in issues if issue.severity == "error"]
+    if errors:
+        raise ReportValidationError(
+            "Report rejected: " + "; ".join(issue.message for issue in errors[:5])
+        )
+    for warning in [issue.message for issue in issues if issue.severity == "warning"]:
+        if warning not in draft.evidence_limitations:
+            draft.evidence_limitations.append(warning)
+
+    diversity = evidence_quality.diversity_summary(evidence_rows, run.source_url)
+    if diversity["singleDomain"]:
+        # Multiple pages from one domain are not independent confirmation.
+        for finding in draft.findings:
+            finding.confidence = min(finding.confidence, 0.7)
+        draft.confidence = min(draft.confidence, 0.6)
+        note = "All supplied evidence comes from a single source domain; confidence is capped."
+        if note not in draft.evidence_limitations:
+            draft.evidence_limitations.append(note)
+
+    for finding in draft.findings:
+        if finding.kind != "fact":
+            continue
+        cited = [evidence_by_id[eid] for eid in finding.evidence_ids if eid in evidence_by_id]
+        if cited and all((row.reliability_json or {}).get("imageAnalysis") for row in cited):
+            raise ReportValidationError(
+                f"fact finding {finding.title!r} cites only image-derived evidence"
+            )
+
+    # Deterministic grounding gate: no fabricated numbers or absolute claims.
+    statements = [
+        " ".join(filter(None, [row.extracted_statement or "", row.supporting_excerpt or ""]))
+        for row in evidence_rows
+    ]
+    unsupported: list[str] = []
+    for block in (
+        [draft.executive_summary]
+        + list(draft.sections.model_dump().values())
+        + [finding.description for finding in draft.findings]
+    ):
+        unsupported.extend(find_unsupported_claims(block or "", statements))
+    if unsupported:
+        raise ReportValidationError(
+            "Report rejected: unsupported numeric or absolute claims: " + "; ".join(unsupported[:5])
+        )
+
     # Another worker may have written the report while the model was running.
     existing = find_run_report(db, run)
     if existing is not None:
@@ -275,6 +342,7 @@ def generate_run_report(
             "evidence_truncated": truncated,
             "confidence": draft.confidence,
             "evidence_limitations": draft.evidence_limitations,
+            "source_diversity": diversity,
             "cited_evidence_ids": sorted({eid for finding in draft.findings for eid in finding.evidence_ids}),
         },
         model=usage.model or None,

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.research import url_safety
-from app.research.url_safety import UnsafeUrlError, fetch_text, is_safe_url
+from app.research.url_safety import UnsafeUrlError, fetch_text, is_safe_url, resolve_url
 
 
 def test_rejects_non_http_schemes():
@@ -75,6 +75,62 @@ def _patch_http_client(monkeypatch, response):
             return FakeStream()
 
     monkeypatch.setattr(url_safety.httpx, "Client", FakeClient)
+
+
+def _patch_http_sequence(monkeypatch, responses):
+    class FakeStream:
+        def __init__(self, response):
+            self.response = response
+
+        def __enter__(self):
+            return self.response
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def stream(self, method, url, headers=None):
+            return FakeStream(responses.pop(0))
+
+    monkeypatch.setattr(url_safety.httpx, "Client", FakeClient)
+
+
+def test_resolve_url_follows_validated_redirects(monkeypatch):
+    _patch_http_sequence(
+        monkeypatch,
+        [
+            _fake_response(status_code=302, headers={"location": "http://8.8.8.8/final"}),
+            _fake_response(status_code=200, headers={}),
+        ],
+    )
+    assert resolve_url("http://8.8.8.8/start") == ("http://8.8.8.8/final", 200)
+
+
+def test_resolve_url_blocks_private_redirect_targets(monkeypatch):
+    _patch_http_sequence(
+        monkeypatch,
+        [_fake_response(status_code=302, headers={"location": "http://169.254.169.254/latest/meta-data/"})],
+    )
+    with pytest.raises(UnsafeUrlError):
+        resolve_url("http://8.8.8.8/start")
+
+
+def test_resolve_url_stops_redirect_loops(monkeypatch):
+    responses = [
+        _fake_response(status_code=302, headers={"location": "http://8.8.8.8/loop"}) for _ in range(4)
+    ]
+    _patch_http_sequence(monkeypatch, responses)
+    with pytest.raises(UnsafeUrlError, match="Too many redirects"):
+        resolve_url("http://8.8.8.8/loop", max_redirects=2)
 
 
 def test_fetch_text_returns_body_and_final_url(monkeypatch):

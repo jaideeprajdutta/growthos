@@ -93,6 +93,40 @@ test("retries a failed page and surfaces failures", async ({ page, request }) =>
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
+test("refreshes pages after completion instead of showing a stale empty state", async ({ page, request }) => {
+  const company = await seedCompany(request, `E2E Research Stale ${Date.now()}`);
+  await activateCompany(request, company.id);
+  const runId = runSeed(["run", "--company-id", company.id, "--status", "running", "--pages", "0"]);
+
+  await page.goto("/bi");
+  await expect(page.getByText("updating automatically…")).toBeVisible();
+
+  // Pages and completion arrive after the panel already fetched an empty list.
+  runSeed(["run", "--company-id", company.id, "--status", "running", "--pages", "2"]);
+  runSeed(["complete-run", runId]);
+
+  await expect(page.getByText("E2E page 1")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("No pages found")).toHaveCount(0);
+});
+
+test("surfaces a pages API error distinctly from an empty state", async ({ page, request }) => {
+  const company = await seedCompany(request, `E2E Research Pages Error ${Date.now()}`);
+  await activateCompany(request, company.id);
+  runSeed(["run", "--company-id", company.id, "--status", "completed", "--pages", "1"]);
+
+  await page.route("**/api/v1/companies/*/research/runs/*/pages", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Pages temporarily unavailable." }),
+    })
+  );
+
+  await page.goto("/bi");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not load research pages" })).toBeVisible();
+  await expect(page.getByText("No pages found")).toHaveCount(0);
+});
+
 test("shows all five agent states with discovery and vision detail", async ({ page, request }) => {
   const company = await seedCompany(request, `E2E Agents ${Date.now()}`);
   await activateCompany(request, company.id);

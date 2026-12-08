@@ -10,6 +10,7 @@ from app.research.report import (
     ReportGenerationError,
     ReportValidationError,
     SECTION_NAMES,
+    build_prompt,
     collect_evidence,
     generate_run_report,
 )
@@ -74,6 +75,203 @@ def make_run_with_evidence(db, count=2):
 
 def reports_for(db, run_id):
     return db.execute(select(IntelligenceReport).where(IntelligenceReport.run_id == run_id)).scalars().all()
+
+
+def add_evidence(db, run, url, statement, *, excerpt="Acme excerpt " * 20, reliability=None):
+    row = Evidence(
+        run_id=run.id,
+        company_id=run.company_id,
+        source_url=url,
+        source_type="website",
+        dimension="website",
+        extracted_statement=statement,
+        supporting_excerpt=excerpt,
+        reliability_json=reliability or {},
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_single_domain_evidence_caps_confidence(db):
+    _company, run, rows = make_run_with_evidence(db)
+    finding = {
+        "title": "Single-source fact",
+        "kind": "fact",
+        "description": "Acme sells software.",
+        "evidence_ids": [rows[0].id],
+        "confidence": 0.95,
+    }
+    payload = draft([rows[0].id], findings=[finding])
+    payload["confidence"] = 0.95
+    client = FakeAIClient(payload)
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    stored = db.execute(
+        select(IntelligenceFinding).where(IntelligenceFinding.report_id == report.id)
+    ).scalars().one()
+    assert stored.confidence == 0.7
+    assert report.ai_usage_json["confidence"] == 0.6
+    assert any("single source domain" in item for item in report.ai_usage_json["evidence_limitations"])
+
+
+def test_unsupported_numeric_claim_in_a_section_is_rejected(db):
+    _company, run, rows = make_run_with_evidence(db)
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["market_context"] = "The total market is worth $92 billion."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    with pytest.raises(ReportValidationError):
+        generate_run_report(db, run, client=client, retries=1)
+    assert reports_for(db, run.id) == []
+
+
+def test_fact_backed_only_by_image_interpretation_is_rejected(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    image_evidence = add_evidence(
+        db,
+        run,
+        "https://acme.test/deck.pdf",
+        "Pricing table with three tiers.",
+        reliability={"imageAnalysis": [{"page": 1, "imageIndex": 1, "confidence": 0.5}]},
+    )
+    finding = {
+        "title": "Chart fact",
+        "kind": "fact",
+        "description": "Revenue tripled according to the chart.",
+        "evidence_ids": [image_evidence.id],
+        "confidence": 0.6,
+    }
+    client = FakeAIClient(draft([image_evidence.id], findings=[finding]))
+
+    with pytest.raises(ReportValidationError, match="image-derived"):
+        generate_run_report(db, run, client=client, retries=1)
+
+
+def test_collect_evidence_ranks_pricing_above_legal(db):
+    _company, run, _rows = make_run_with_evidence(db, count=0)
+    add_evidence(db, run, "https://acme.test/terms", "Terms of use.", reliability={"category": "legal"})
+    add_evidence(db, run, "https://acme.test/pricing", "Plans and pricing.", reliability={"category": "pricing"})
+
+    rows, _truncated = collect_evidence(db, run)
+
+    assert rows[0].source_url == "https://acme.test/pricing"
+
+
+def test_prompt_states_source_diversity_and_independence(db):
+    company, run, rows = make_run_with_evidence(db)
+
+    prompt = build_prompt(company, run, rows, False)
+
+    assert "Source domains: acme.test" in prompt
+    assert "ALL evidence is self-published" in prompt
+    assert "company-published" in prompt
+
+
+def test_registered_office_is_not_accepted_as_headquarters(db):
+    _company, run, rows = make_run_with_evidence(db)
+    add_evidence(
+        db,
+        run,
+        "https://acme.test/terms",
+        "Agentcard Corporation, registered office at 131 Continental Dr, Suite 305, Newark, DE.",
+    )
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["company_overview"] = "Agentcard is headquartered in Newark, Delaware."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    with pytest.raises(ReportValidationError, match="registered office"):
+        generate_run_report(db, run, client=client, retries=1)
+
+
+def test_lead_investor_wording_requires_source_support(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    funding = add_evidence(
+        db,
+        run,
+        "https://acme.test/blog",
+        "We raised an $8M seed round from Peak XV, Fin Capital and Y Combinator.",
+    )
+    payload = draft([funding.id])
+    payload["findings"][0]["title"] = "Funding"
+    payload["findings"][0]["description"] = "The $8M round was led by Peak XV."
+    client = FakeAIClient(payload)
+
+    with pytest.raises(ReportValidationError, match="led by"):
+        generate_run_report(db, run, client=client, retries=1)
+
+
+def test_role_contradiction_is_rejected(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    add_evidence(db, run, "https://acme.test/about", "Dharmesh Shah CTO HubSpot.")
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["strengths_and_weaknesses"] = "HubSpot CEO Dharmesh Shah is an investor."
+    client = FakeAIClient(draft([_rows[0].id], sections=sections))
+
+    with pytest.raises(ReportValidationError, match="described as CEO"):
+        generate_run_report(db, run, client=client, retries=1)
+
+
+def test_missing_pricing_component_is_recorded_as_a_limitation(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    pricing = add_evidence(
+        db, run, "https://acme.test/pricing", "Issuing is $5,000 / month with a 1% revenue share."
+    )
+    payload = draft([pricing.id])
+    payload["findings"][0]["title"] = "Issuing pricing"
+    payload["findings"][0]["description"] = "Issuing costs $5,000 per month."
+    client = FakeAIClient(payload)
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    limitations = report.ai_usage_json["evidence_limitations"]
+    assert any("Pricing may be incomplete" in item for item in limitations)
+
+
+def test_invented_investor_name_is_recorded_as_a_limitation(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    funding = add_evidence(db, run, "https://acme.test/blog", "We raised an $8M seed round from Peak XV.")
+    payload = draft([funding.id])
+    payload["findings"][0]["title"] = "Funding"
+    payload["findings"][0]["description"] = "The $8M round included Sequoia Capital."
+    client = FakeAIClient(payload)
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert any("Sequoia" in item for item in report.ai_usage_json["evidence_limitations"])
+
+
+def test_generic_market_filler_is_recorded_as_a_limitation(db):
+    _company, run, rows = make_run_with_evidence(db)
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["market_context"] = "The market is rapidly evolving."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert any("generic filler" in item for item in report.ai_usage_json["evidence_limitations"])
+
+
+def test_weakly_supported_fact_is_downgraded_not_deleted(db):
+    _company, run, rows = make_run_with_evidence(db)
+    finding = {
+        "title": "Quantum commercialization",
+        "kind": "fact",
+        "description": "Quantum teleportation commercialization will dominate interstellar logistics.",
+        "evidence_ids": [rows[0].id],
+        "confidence": 0.8,
+    }
+    client = FakeAIClient(draft([rows[0].id], findings=[finding]))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    stored = db.execute(
+        select(IntelligenceFinding).where(IntelligenceFinding.report_id == report.id)
+    ).scalars().one()
+    assert stored.category == "hypothesis"
+    assert any("terms appear in its cited evidence" in item for item in report.ai_usage_json["evidence_limitations"])
 
 
 def test_valid_report_is_persisted_with_linked_evidence(db):

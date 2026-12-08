@@ -452,10 +452,21 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
             else:
                 accept = lambda link: True
             targets = _links_from(pool.snapshot(), hints, accept, MAX_EXTERNAL_PER_AGENT)
-            if spec.key in ("news", "market"):
-                # External discovery (company sitemap + news RSS) seeds these
-                # agents; the pool dedupes so each URL is fetched once.
-                targets = (pool.discovery.urls if pool.discovery else []) + targets
+            # Seed each agent from the discovery providers that answer its
+            # question; the pool dedupes so each URL is fetched once.
+            provider_sources = {
+                "news": ("company-sitemap", "google-news", "bing-news"),
+                "market": ("company-sitemap", "google-news", "bing-news", "wikipedia"),
+                "competitors": ("google-news-competitors", "bing-news-competitors"),
+                "customer_voice": ("google-news-reviews", "bing-news-reviews"),
+            }.get(spec.key, ())
+            if pool.discovery is not None and provider_sources:
+                targets = pool.discovery.urls_for(*provider_sources) + targets
+            if spec.key == "competitors" and not targets and pool.discovery is not None:
+                # Last resort: any external discovery source beats no research.
+                targets = pool.discovery.urls[:MAX_EXTERNAL_PER_AGENT]
+                if not targets:
+                    detail = "No competitor sources were discoverable from the site or external discovery."
             for target in targets:
                 if not pool.has_budget():
                     detail = "Time or page budget exhausted."
@@ -562,7 +573,15 @@ def run_research(
 
     def run_pending(spec: AgentSpec) -> AgentOutcome:
         start(spec)
-        return _run_agent(spec, pool, crawler)
+        try:
+            return _run_agent(spec, pool, crawler)
+        except Exception as exc:  # one agent bug must not abort the whole run
+            return AgentOutcome(
+                key=spec.key,
+                label=spec.label,
+                status="failed",
+                detail=str(exc)[:300] or "Agent failed unexpectedly.",
+            )
 
     if "website" not in completed_agents:
         start(AGENTS[0])
@@ -573,7 +592,17 @@ def run_research(
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="research-agent") as executor:
         futures = [executor.submit(run_pending, spec) for spec in pending]
         for future in as_completed(futures):
-            record(future.result())
+            try:
+                record(future.result())
+            except Exception as exc:  # defensive: never leave a run without an outcome
+                record(
+                    AgentOutcome(
+                        key="unknown",
+                        label="Research agent",
+                        status="failed",
+                        detail=str(exc)[:300] or "Agent failed unexpectedly.",
+                    )
+                )
     order = {agent.key: index for index, agent in enumerate(AGENTS)}
     outcomes.sort(key=lambda outcome: order[outcome.key])
     return ResearchOutcome(pages=list(pool.pages), agents=outcomes, discovery=pool.discovery)

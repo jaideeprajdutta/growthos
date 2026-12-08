@@ -392,18 +392,22 @@ function ResearchPanelBody({ company }: { company: Company }) {
 
   const latestRun = runsData?.[0] ?? null;
   const activeRun = runId ? (runsData?.find((run) => run.id === runId) ?? null) : latestRun;
+  // Run status is part of every key: when a run changes state (especially to
+  // terminal) the pages, report and evidence are re-fetched instead of showing
+  // a stale early snapshot.
+  const runState = activeRun?.status ?? "none";
   const pages = useApi<ResearchPage[]>(
     activeRun ? () => api.listResearchPages(company.id, activeRun.id) : null,
-    `research-pages-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
+    `research-pages-${company.id}-${activeRun?.id ?? "none"}-${runState}-${reloadKey}`
   );
   const reports = useApi<IntelligenceReport[]>(
     activeRun ? () => api.listIntelligenceReports(company.id) : null,
-    `research-reports-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
+    `research-reports-${company.id}-${activeRun?.id ?? "none"}-${runState}-${reloadKey}`
   );
   const runReport = reports.data?.find((item) => item.runId === activeRun?.id) ?? null;
   const evidence = useApi<Evidence[]>(
     activeRun && (evidenceOpen || runReport) ? () => api.listEvidence(company.id) : null,
-    `research-evidence-${company.id}-${activeRun?.id ?? "none"}-${reloadKey}`
+    `research-evidence-${company.id}-${activeRun?.id ?? "none"}-${runState}-${runReport?.id ?? "none"}-${reloadKey}`
   );
 
   // The run we are actively polling: a non-terminal, non-paused run after refresh.
@@ -722,7 +726,18 @@ function ResearchPanelBody({ company }: { company: Company }) {
               </div>
             ) : null}
 
-            {TERMINAL_STATUSES.has(activeRun.status) && !pages.loading && !pages.error && (pages.data ?? []).length === 0 ? (
+            {pages.error ? (
+              <p role="alert" className="text-sm text-destructive">
+                Could not load research pages: {pages.error}
+              </p>
+            ) : null}
+
+            {TERMINAL_STATUSES.has(activeRun.status) &&
+            !pages.loading &&
+            !pages.error &&
+            pages.data !== null &&
+            pages.data.length === 0 &&
+            activeRun.pagesScanned === 0 ? (
               <EmptyState
                 title="No pages found"
                 description="This website-research run finished with no pages. Try starting research again with a different URL."

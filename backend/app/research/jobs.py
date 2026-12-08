@@ -321,6 +321,37 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 }
             )
 
+        def finalize_agent_states() -> None:
+            """No agent may stay ``running`` once the run has stopped executing."""
+            session = SessionLocal()
+            try:
+                current = session.get(ResearchRun, run_id)
+                if current is None:
+                    return
+                state = dict(current.config_json or {})
+                entries = state.get("agents") or []
+                changed = False
+                finalized = []
+                for entry in entries:
+                    if isinstance(entry, dict) and entry.get("status") == "running":
+                        entry = {
+                            **entry,
+                            "status": "failed",
+                            "detail": "The worker ended before this agent reported completion.",
+                            "completedAt": utc_now().isoformat(),
+                        }
+                        changed = True
+                    finalized.append(entry)
+                if changed:
+                    state["agents"] = finalized
+                    current.config_json = state
+                    session.commit()
+            except Exception:
+                session.rollback()
+                logger.exception("Could not finalize agent states for run %s", run_id[:8])
+            finally:
+                session.close()
+
         ai_guard = (
             limits.ai_usage_guard(run.workspace_id, run.requested_by_user_id)
             if run.workspace_id
@@ -342,6 +373,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 # configured models can see images. Text research continues.
                 vision_analyzer=build_vision_analyzer(get_ai_client(), usage_guard=ai_guard),
             )
+            finalize_agent_states()
             pages = [page for page, _agent in outcome.pages]
             agent_by_url = {page.url: agent for page, agent in outcome.pages}
             if outcome.discovery is not None:
@@ -352,6 +384,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 config["discovery"] = {
                     "providers": outcome.discovery.providers,
                     "urls": outcome.discovery.urls,
+                    "diversity": outcome.discovery.diversity,
                 }
                 run.config_json = config
             for crawled in pages:
@@ -569,6 +602,11 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
                 page2.status_detail = str(exc)[:500] or "Fetch failed."
             _refresh_run_status(db2, run2)
             db2.commit()
+        except Exception:
+            # A background retry must never surface as an unhandled thread
+            # exception (e.g. the page/company was deleted while it ran).
+            db2.rollback()
+            logger.exception("Retry worker failed for page %s", page_id[:8])
         finally:
             db2.close()
 
