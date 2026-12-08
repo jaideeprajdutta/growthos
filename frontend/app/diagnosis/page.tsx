@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Breadcrumbs } from "@/components/layout/page-header";
-import type { DiagnosticFinding, DiagnosticRun, GrowthObjective, IntelligenceReport } from "@/types";
+import type { DiagnosticFinding, DiagnosticRun, Evidence, GrowthObjective, IntelligenceReport } from "@/types";
 import type { UseApiResult } from "@/hooks/use-api";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +27,19 @@ const PHASES: { key: DiagnosticPhase; title: string; description: string; object
   { key: "retention", title: "Retention", description: "Reducing churn and expanding usage.", objectives: ["retention"] },
   { key: "expansion", title: "Expansion", description: "Growing revenue from existing customers.", objectives: [] },
   { key: "referral", title: "Referral", description: "Generating word-of-mouth and partner growth.", objectives: [] },
+];
+
+const DIMENSIONS: { key: string; label: string }[] = [
+  { key: "icp_segments", label: "ICP & segments" },
+  { key: "positioning", label: "Positioning" },
+  { key: "acquisition", label: "Acquisition" },
+  { key: "conversion", label: "Conversion" },
+  { key: "activation", label: "Activation" },
+  { key: "retention", label: "Retention" },
+  { key: "monetization", label: "Monetization" },
+  { key: "expansion", label: "Expansion" },
+  { key: "sales_gtm", label: "Sales & GTM" },
+  { key: "growth_operations", label: "Growth operations" },
 ];
 
 const DIAGNOSIS_LABELS = [
@@ -72,6 +85,7 @@ export default function DiagnosisPage() {
 
   const objectives = useApi<GrowthObjective[]>(companyId ? () => growthosApi.listGrowthObjectives(companyId) : null, `company-objectives-${companyId}`);
   const findings = useApi<DiagnosticFinding[]>(companyId ? () => growthosApi.listDiagnosticFindings(companyId) : null, `diagnosis-diagnostic-findings-${companyId}-${refreshKey}`);
+  const evidence = useApi<Evidence[]>(companyId ? () => growthosApi.listEvidence(companyId) : null, `diagnosis-evidence-${companyId}-${refreshKey}`);
 
   const counts = useMemo(() => {
     const result: Record<string, number> = {};
@@ -236,7 +250,7 @@ export default function DiagnosisPage() {
             </p>
           </div>
 
-          <DiagnosticsSection companyId={companyId} findings={findings} refreshKey={refreshKey} />
+          <DiagnosticsSection companyId={companyId} findings={findings} evidence={evidence} refreshKey={refreshKey} />
           <IntelligenceReportSection companyId={companyId} />
         </div>
       )}
@@ -244,38 +258,127 @@ export default function DiagnosisPage() {
   );
 }
 
-function DiagnosticsSection({ companyId, findings, refreshKey }: { companyId: string; findings: UseApiResult<DiagnosticFinding[]>; refreshKey: number }) {
+function DiagnosticsSection({
+  companyId,
+  findings,
+  evidence,
+  refreshKey,
+}: {
+  companyId: string;
+  findings: UseApiResult<DiagnosticFinding[]>;
+  evidence: UseApiResult<Evidence[]>;
+  refreshKey: number;
+}) {
   const runs = useApi<DiagnosticRun[]>(() => growthosApi.listDiagnosticRuns(companyId), `diagnosis-diagnostic-runs-${companyId}-${refreshKey}`);
+  const evidenceById = new Map((evidence.data ?? []).map((item) => [item.id, item]));
   if (runs.loading) return <Skeleton className="h-24 w-full" />;
-  const list = findings.data ?? [];
+  const latest = runs.data?.[0];
+  const list = [...(findings.data ?? [])].sort((a, b) => (b.priorityScore ?? 0) - (a.priorityScore ?? 0));
+  const top = list.slice(0, 3);
+  const findingCount =
+    ((latest?.aiUsage as { finding_count?: number } | null)?.finding_count ?? list.length);
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
         <div>
-          <h2 className="font-display text-lg leading-tight text-fg">Diagnostic findings</h2>
-          <p className="mt-1 text-xs leading-relaxed text-fg-muted">Issues, bottlenecks and recommendations from the diagnostic engine — severity and confidence are recorded.</p>
+          <h2 className="font-display text-lg leading-tight text-fg">Growth diagnosis</h2>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-fg-muted">
+            A prioritised read of the growth engine across ten dimensions. Every diagnosis states its evidence basis, what is missing and what to do next.
+          </p>
         </div>
-        {runs.data && runs.data.length > 0 ? (
-          <p className="meta">Latest run: {runs.data[0].runAt.slice(0, 19).replace("T", " ")}</p>
-        ) : null}
+        {latest ? <p className="meta">Latest run: {latest.runAt.slice(0, 19).replace("T", " ")}</p> : null}
       </div>
-      <CardContent className="p-5 sm:p-6">
+      <CardContent className="space-y-5 p-5 sm:p-6">
+        {runs.error ? <p role="alert" className="text-sm text-destructive">Could not load diagnostic runs: {runs.error}</p> : null}
+        {findings.error ? <p role="alert" className="text-sm text-destructive">Could not load diagnostic findings: {findings.error}</p> : null}
+
+        {latest ? (
+          <section className="rounded-md border border-accent/35 bg-accent-soft/25 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="eyebrow">Overall assessment</h3>
+              <span className="meta">
+                confidence {latest.overallConfidence != null ? Math.round(latest.overallConfidence * 100) : "—"}% · {findingCount} diagnoses
+              </span>
+            </div>
+            <p className="mt-2 text-sm leading-relaxed text-fg">{latest.summary || "No overall assessment was recorded for this run."}</p>
+            {top.length > 0 ? (
+              <ol className="mt-3 space-y-1.5">
+                {top.map((item, index) => (
+                  <li key={item.id} className="flex gap-2 text-sm text-fg">
+                    <span className="font-mono text-xs text-accent-text">{index + 1}.</span>
+                    <span>{item.problemStatement || item.description || item.dimension}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+          </section>
+        ) : null}
+
+        <div className="flex flex-wrap gap-1.5" aria-label="Growth dimensions">
+          {DIMENSIONS.map((dimension) => {
+            const count = list.filter((item) => item.dimension === dimension.key).length;
+            return (
+              <span
+                key={dimension.key}
+                className={cn(
+                  "rounded-[3px] border px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.1em]",
+                  count > 0 ? "border-accent/40 bg-accent-soft/30 text-accent-text" : "border-line bg-bg-raised text-fg-subtle"
+                )}
+              >
+                {dimension.label}
+                {count > 0 ? ` · ${count}` : ""}
+              </span>
+            );
+          })}
+        </div>
+
         {list.length === 0 ? (
-          <EmptyState title="No diagnostic findings" description="Generate diagnostics with the Run diagnosis button above, or record evidence on the Opportunities page." />
+          <EmptyState title="No diagnostic findings" description="Generate diagnostics with the Run diagnosis button above. A diagnosis needs Stage 1 research or recorded company evidence." />
         ) : (
           <div className="space-y-2">
-            {list.map((finding) => (
-              <div key={finding.id} className="rounded-md border border-line px-4 py-3">
-                <p className="text-sm font-medium leading-snug text-fg">{finding.problemStatement || finding.description || finding.dimension}</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-subtle">
-                  <span>{finding.category}</span>
-                  <span>severity {finding.severity ?? "—"}</span>
-                  <span>confidence {finding.confidence != null ? Math.round(finding.confidence * 100) : 0}%</span>
-                  {finding.evidenceIds.length > 0 && <span>{finding.evidenceIds.length} evidence</span>}
-                </div>
-                {finding.rootCauseHypothesis && <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">{finding.rootCauseHypothesis}</p>}
-              </div>
-            ))}
+            {list.map((finding) => {
+              const sources = finding.evidenceIds
+                .map((id) => evidenceById.get(id))
+                .filter((item): item is Evidence => Boolean(item));
+              return (
+                <article key={finding.id} className="rounded-md border border-line px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium leading-snug text-fg">{finding.problemStatement || finding.description || finding.dimension}</p>
+                    <span className="rounded-sm border border-line bg-bg-muted px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-muted">
+                      {finding.category.replace(/_/g, " ")}
+                    </span>
+                    {finding.evidenceBasis ? (
+                      <span className="rounded-sm border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-muted">
+                        {finding.evidenceBasis.replace(/_/g, " ")}
+                      </span>
+                    ) : null}
+                    {finding.priorityScore != null ? <span className="meta">priority {finding.priorityScore}</span> : null}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.06em] text-fg-subtle">
+                    <span>impact {finding.impact ?? finding.severity ?? "—"}</span>
+                    <span>urgency {finding.urgency ?? "—"}</span>
+                    <span>effort {finding.effort ?? "—"}</span>
+                    <span>confidence {finding.confidence != null ? Math.round(finding.confidence * 100) : 0}%</span>
+                    {sources.length > 0 ? <span>{sources.length} evidence</span> : null}
+                  </div>
+                  {finding.whyItMatters ? <p className="mt-2 text-xs leading-relaxed text-fg-muted"><span className="text-fg">Why it matters:</span> {finding.whyItMatters}</p> : null}
+                  {finding.description && finding.description !== finding.problemStatement ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">{finding.description}</p> : null}
+                  {finding.confidenceBasis ? <p className="mt-1 text-xs leading-relaxed text-fg-subtle">Confidence: {finding.confidenceBasis}</p> : null}
+                  {finding.rootCauseHypothesis ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">Root cause: {finding.rootCauseHypothesis}</p> : null}
+                  {finding.missingInformation ? <p className="mt-1 text-xs leading-relaxed text-fg-subtle">Missing information: {finding.missingInformation}</p> : null}
+                  {finding.suggestedNextStep ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">Next step: {finding.suggestedNextStep}</p> : null}
+                  {sources.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {sources.map((source) => (
+                        <a key={source.id} href={source.sourceUrl} target="_blank" rel="noreferrer" className="max-w-[18rem] truncate rounded-sm border border-line bg-bg-muted px-1.5 py-0.5 text-[11px] text-fg hover:text-accent">
+                          {source.sourceTitle || source.sourceUrl}
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         )}
       </CardContent>
@@ -286,6 +389,13 @@ function DiagnosticsSection({ companyId, findings, refreshKey }: { companyId: st
 function IntelligenceReportSection({ companyId }: { companyId: string }) {
   const reports = useApi<IntelligenceReport[]>(() => growthosApi.listIntelligenceReports(companyId), `diagnosis-intelligence-reports-${companyId}`);
   if (reports.loading) return null;
+  if (reports.error) {
+    return (
+      <Card className="p-5">
+        <p role="alert" className="text-sm text-destructive">Could not load intelligence reports: {reports.error}</p>
+      </Card>
+    );
+  }
   const report = reports.data?.[0];
   return (
     <Card className="overflow-hidden">

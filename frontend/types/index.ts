@@ -407,8 +407,10 @@ export interface DiagnosticRun {
   companyId: string;
   runAt: string;
   model: string | null;
-  aiUsage: Record<string, number> | null;
+  aiUsage: Record<string, unknown> | null;
   inputSummary: string | null;
+  summary?: string | null;
+  overallConfidence?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -427,6 +429,14 @@ export interface DiagnosticFinding {
   rootCauseHypothesis: string | null;
   validationMethod: string | null;
   suggestedNextStep: string | null;
+  impact?: number | null;
+  urgency?: number | null;
+  effort?: number | null;
+  priorityScore?: number | null;
+  evidenceBasis?: "verified_fact" | "evidence_inference" | "hypothesis" | null;
+  whyItMatters?: string | null;
+  confidenceBasis?: string | null;
+  missingInformation?: string | null;
   createdAt: string;
   updatedAt: string;
 }
