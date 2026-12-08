@@ -40,6 +40,12 @@ OPERATION_AI_REQUEST = "ai_request"
 
 _ACTIVE_RESEARCH_STATUSES = ("pending", "running")
 
+# TEMPORARY (Stage 1 validation): the per-user daily research cap is disabled
+# so Agent Card and Allbirds can both be revalidated in one day. Restore to
+# True once both reports pass. Usage is still recorded, and the workspace,
+# concurrency and AI-request limits remain enforced.
+ENFORCE_USER_RESEARCH_DAILY_CAP = False
+
 
 class LimitExceeded(Exception):
     """A rolling-window limit was hit; carries a user-safe message and retry hint."""
@@ -275,7 +281,11 @@ def enforce_research_start(
             user_id=user_id,
             operation=OPERATION_RESEARCH_RUN,
             workspace_limit=settings.research_runs_per_workspace_per_day,
-            user_limit=settings.research_runs_per_user_per_day,
+            user_limit=(
+                settings.research_runs_per_user_per_day
+                if ENFORCE_USER_RESEARCH_DAILY_CAP
+                else None
+            ),
             quantity=1,
             now=now,
         )
