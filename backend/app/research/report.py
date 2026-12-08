@@ -287,7 +287,7 @@ def generate_run_report(
 
     # Correct unsupported wording deterministically before validating: a
     # repeated "led by" must not fail the same report over and over.
-    corrections = report_validation.repair_lead_wording(draft, evidence_rows)
+    corrections = report_validation.repair_unsupported_wording(draft, evidence_rows)
     for correction in corrections:
         if correction not in draft.evidence_limitations:
             draft.evidence_limitations.append(correction)

@@ -193,24 +193,45 @@ def _lead_investor_issues(claim: str, evidence_text: str, finding_index: int | N
     return []
 
 
-def repair_lead_wording(draft, evidence_rows) -> list[str]:
-    """Rewrite an unsupported 'led by' to the evidence's 'from' wording.
+def repair_unsupported_wording(draft, evidence_rows) -> list[str]:
+    """Correct wording the evidence does not support, keeping every finding.
 
     Rejecting the whole draft made the model repeat the same phrase and burn
-    report attempts. The correction is deterministic, keeps every finding, and
-    is recorded as an explicit limitation rather than silently applied.
+    report attempts. Corrections are deterministic and recorded as explicit
+    limitations rather than silently applied:
+
+    - unsupported "led by" -> the evidence's "from",
+    - "headquartered/based in X" when X is only a registered office in the
+      evidence -> "has a registered office in X".
     """
     evidence_text = _evidence_text(evidence_rows)
-    if re.search(r"\bled by\b", evidence_text, re.I):
-        return []
+    evidence_has_lead = bool(re.search(r"\bled by\b", evidence_text, re.I))
+    evidence_has_hq = bool(re.search(r"headquarter", evidence_text, re.I))
+    registered_office = bool(re.search(r"registered (office|address)", evidence_text, re.I))
 
     corrections: list[str] = []
 
     def repair(text: str | None) -> str:
-        if not text or not re.search(r"\bled by\b", text, re.I):
-            return text or ""
-        corrections.append("Reworded unsupported 'led by' to 'from' (the evidence only lists funding participants).")
-        return re.sub(r"\bled by\b", "from", text, flags=re.I)
+        result = text or ""
+        if not evidence_has_lead and re.search(r"\bled by\b", result, re.I):
+            corrections.append(
+                "Reworded unsupported 'led by' to 'from' (the evidence only lists funding participants)."
+            )
+            result = re.sub(r"\bled by\b", "from", result, flags=re.I)
+        if registered_office and not evidence_has_hq:
+            place = CAPITALISED_TOKEN.search(HQ_PATTERN.search(result).group(0)) if HQ_PATTERN.search(result) else None
+            if place and place.group(1).lower() in evidence_text.lower():
+                corrections.append(
+                    f"Reworded '{place.group(1)}' from a headquarters claim to a registered office (that is what the evidence states)."
+                )
+                result = re.sub(
+                    r"\b(?:is\s+)?(?:headquartered|headquarters|based)\s+(?:in\s+)?",
+                    "has a registered office in ",
+                    result,
+                    count=1,
+                    flags=re.I,
+                )
+        return result
 
     draft.executive_summary = repair(draft.executive_summary)
     for name in draft.sections.model_dump():

@@ -231,7 +231,7 @@ def test_prompt_states_source_diversity_and_independence(db):
     assert "company-published" in prompt
 
 
-def test_registered_office_is_not_accepted_as_headquarters(db):
+def test_registered_office_is_repaired_to_headquarters_claim(db):
     _company, run, rows = make_run_with_evidence(db)
     add_evidence(
         db,
@@ -243,8 +243,13 @@ def test_registered_office_is_not_accepted_as_headquarters(db):
     sections["company_overview"] = "Agentcard is headquartered in Newark, Delaware."
     client = FakeAIClient(draft([rows[0].id], sections=sections))
 
-    with pytest.raises(ReportValidationError, match="registered office"):
-        generate_run_report(db, run, client=client, retries=1)
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert "headquartered" not in report.sections["company_overview"].lower()
+    assert "registered office" in report.sections["company_overview"].lower()
+    assert any(
+        "registered office" in item for item in report.ai_usage_json["evidence_limitations"]
+    )
 
 
 def test_lead_investor_wording_is_repaired_when_unsupported(db):
