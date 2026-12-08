@@ -7,7 +7,12 @@ from sqlalchemy import select
 
 from app.ai.client import AIError, StructuredResult, Usage
 from app.diagnostics import generate_diagnostics
-from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
+from app.diagnostics.schemas import (
+    DiagnosticFindingPayload,
+    DiagnosticsPayload,
+    DimensionAssessmentPayload,
+    SummaryRepairPayload,
+)
 from app.models import DiagnosticFinding
 from tests.helpers import make_company
 
@@ -190,6 +195,52 @@ def test_total_failure_when_no_finding_can_be_grounded(db):
     ):
         with pytest.raises(AIError):
             generate_diagnostics(db, company.id)
+
+
+def test_summary_is_repaired_when_unsupported(db):
+    company = make_company(db)
+    main = DiagnosticsPayload(summary="The company will capture 92% of the market.", findings=[_good_finding()])
+    repair = SummaryRepairPayload(summary="Retention evidence is missing.")
+    with patch("app.diagnostics.run.generate_structured", side_effect=[_result(main), _result(repair)]):
+        run = generate_diagnostics(db, company.id)
+
+    assert run.summary == "Retention evidence is missing."
+    assert not any(item["problem_statement"] == "overall summary" for item in run.ai_usage_json["rejected_findings"])
+
+
+def test_summary_falls_back_when_repair_is_still_unsupported(db):
+    company = make_company(db)
+    main = DiagnosticsPayload(summary="The company will capture 92% of the market.", findings=[_good_finding()])
+    repair = SummaryRepairPayload(summary="It will capture 92% of the market.")
+    with patch("app.diagnostics.run.generate_structured", side_effect=[_result(main), _result(repair)]):
+        run = generate_diagnostics(db, company.id)
+
+    assert "92%" not in run.summary
+    assert any(item["problem_statement"] == "overall summary" for item in run.ai_usage_json["rejected_findings"])
+
+
+def test_every_dimension_has_an_explicit_assessment(db):
+    company = make_company(db)
+    main = DiagnosticsPayload(
+        summary="Conversion needs work.",
+        findings=[finding(dimension="conversion")],
+        dimension_assessments=[
+            DimensionAssessmentPayload(
+                dimension="retention", status="no_substantiated_problem", rationale="No retention problem was supported."
+            ),
+            DimensionAssessmentPayload(dimension="expansion", status="problem_identified", rationale="Unbacked."),
+        ],
+    )
+    with patch("app.diagnostics.run.generate_structured", return_value=_result(main)):
+        run = generate_diagnostics(db, company.id)
+
+    assessments = {item["dimension"]: item for item in run.ai_usage_json["dimension_assessments"]}
+    assert len(assessments) == 10
+    assert assessments["conversion"]["status"] == "problem_identified"
+    assert assessments["retention"]["status"] == "no_substantiated_problem"
+    # A positive status with no supporting finding is never trusted.
+    assert assessments["expansion"]["status"] == "insufficient_evidence"
+    assert assessments["activation"]["status"] == "insufficient_evidence"
 
 
 def test_all_ten_growth_dimensions_are_accepted(db):

@@ -40,7 +40,10 @@ def test_generate_diagnostics_persists_run_and_findings(db):
     # No evidence was cited, so an unverified issue is never persisted as confirmed.
     assert findings[0].category == "potential_bottleneck"
     assert findings[0].severity == 4  # legacy severity maps to impact
-    assert findings[0].confidence == pytest.approx(0.7)
+    # Confidence is deterministic and evidence-based, not the model's number.
+    assert findings[0].confidence == pytest.approx(0.25)
+    assert findings[0].metadata_json["modelConfidence"] == pytest.approx(0.7)
+    assert "No cited evidence" in findings[0].metadata_json["confidenceBasis"]
     assert findings[0].metadata_json["evidenceBasis"] == "hypothesis"
     assert "hypothesis" in findings[0].metadata_json["missingInformation"]
     assert run.summary == "Acquisition is weak."

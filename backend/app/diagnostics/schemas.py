@@ -24,6 +24,29 @@ DiagnosticDimension = Literal[
 
 EvidenceBasis = Literal["verified_fact", "evidence_inference", "hypothesis"]
 
+DimensionStatus = Literal[
+    "problem_identified",
+    "opportunity_identified",
+    "no_substantiated_problem",
+    "insufficient_evidence",
+    "not_applicable",
+]
+
+
+class DimensionAssessmentPayload(BaseModel):
+    """Explicit status for one growth dimension - never silently 'healthy'."""
+
+    dimension: DiagnosticDimension
+    status: DimensionStatus
+    rationale: str = Field(default="", max_length=2000)
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class SummaryRepairPayload(BaseModel):
+    """Corrected overall summary after grounding feedback."""
+
+    summary: str = Field(min_length=1, max_length=5000)
+
 
 class DiagnosticFindingPayload(BaseModel):
     """One evidence-backed diagnostic finding."""
@@ -55,3 +78,6 @@ class DiagnosticsPayload(BaseModel):
     summary: str = Field(default="", max_length=5000)
     overall_confidence: float = Field(ge=0, le=1, default=0.5)
     findings: list[DiagnosticFindingPayload] = Field(default_factory=list)
+    #: One explicit assessment per growth dimension. Missing entries are
+    #: filled deterministically as insufficient evidence.
+    dimension_assessments: list[DimensionAssessmentPayload] = Field(default_factory=list)
