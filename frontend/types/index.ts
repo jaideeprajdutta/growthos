@@ -443,10 +443,24 @@ export interface LinkEvidenceOut {
   linkedEvidenceIds: string[];
 }
 
+export interface AIProviderStatus {
+  name: string;
+  capabilities: string[];
+  circuitOpen: boolean;
+  calls: number;
+  failures: number;
+  lastFailure: string | null;
+  lastLatencyMs: number | null;
+  lastError: string | null;
+}
+
 export interface AIStatus {
   configured: boolean;
   provider: string | null;
   model: string | null;
+  modelSource?: string | null;
+  fallbackOrder?: string[];
+  providers?: AIProviderStatus[];
 }
 
 export type ExperimentStatus = "proposed" | "approved" | "running" | "completed" | "paused" | "cancelled";

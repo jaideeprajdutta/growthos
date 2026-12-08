@@ -374,15 +374,52 @@ class AIClient(Protocol):
         ...
 
 
-class OpenAIClient:
-    """OpenAI client using the Chat Completions API with JSON-schema outputs."""
+class OpenAICompatibleClient:
+    """Chat Completions client shared by OpenAI-compatible providers.
 
-    provider = "openai"
+    ``structured_mode`` reflects what the provider actually supports:
 
-    def __init__(self, api_key: str, model: str, httpx_client: httpx.Client | None = None):
+    - ``json_schema``: strict JSON-schema response format (OpenAI).
+    - ``json_object``: JSON mode only; the schema is appended to the prompt
+      and the output is still validated locally by ``AIService``.
+
+    Never assume a provider supports strict schemas: falling back to JSON mode
+    keeps the same validation without inventing capabilities.
+    """
+
+    provider = "openai-compatible"
+    display_name = "OpenAI-compatible"
+    default_base_url = ""
+    structured_mode = "json_schema"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        httpx_client: httpx.Client | None = None,
+        *,
+        base_url: str | None = None,
+        structured_mode: str | None = None,
+    ):
         self.api_key = api_key
         self.model = model
+        self.base_url = (base_url or self.default_base_url).rstrip("/")
+        # Per-provider override: json_schema | json_object | prompt.
+        self.structured_mode = structured_mode or type(self).structured_mode
         self._httpx = httpx_client or httpx.Client(timeout=60.0)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+
+    def _response_format(self, schema: type[BaseModel]) -> dict[str, Any] | None:
+        if self.structured_mode == "json_schema":
+            return {
+                "type": "json_schema",
+                "json_schema": {"name": schema.__name__, "schema": openai_strict_schema(schema), "strict": True},
+            }
+        if self.structured_mode == "json_object":
+            return {"type": "json_object"}
+        return None  # "prompt": schema only in the prompt, for APIs that reject response_format
 
     def generate_json(
         self,
@@ -393,11 +430,20 @@ class OpenAIClient:
         images: list[ImageInput] | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         prepared = _validated_images(images)
-        user_content: Any = prompt
+        effective_prompt = prompt
+        if self.structured_mode != "json_schema":
+            # JSON mode has no schema enforcement: describe it in the prompt and
+            # rely on the registry's local Pydantic validation.
+            effective_prompt = (
+                prompt
+                + "\n\nReturn one JSON object that matches this JSON schema:\n"
+                + json.dumps(schema.model_json_schema(), separators=(",", ":"))
+            )
+        user_content: Any = effective_prompt
         if prepared:
-            # OpenAI's chat format takes text and image_url parts in one list;
+            # The chat format takes text and image_url parts in one list;
             # inline images are data URLs (the API accepts no raw bytes).
-            user_content = [{"type": "text", "text": prompt}]
+            user_content = [{"type": "text", "text": effective_prompt}]
             user_content += [
                 {"type": "image_url", "image_url": {"url": _image_data_url(image)}} for image in prepared
             ]
@@ -407,32 +453,91 @@ class OpenAIClient:
                 {"role": "system", "content": system_prompt or ""},
                 {"role": "user", "content": user_content},
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": schema.__name__, "schema": openai_strict_schema(schema), "strict": True},
-            },
         }
+        response_format = self._response_format(schema)
+        if response_format is not None:
+            payload["response_format"] = response_format
         response = _post_json(
             self._httpx,
-            "OpenAI",
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            self.display_name,
+            f"{self.base_url}/chat/completions",
+            headers=self._headers(),
             payload=payload,
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"OpenAI API error {response.status_code}: {response.text[:500]}", response.status_code)
+            raise AIError(
+                f"{self.display_name} API error {response.status_code}: {response.text[:500]}",
+                response.status_code,
+            )
         try:
             data = response.json()
             content = data["choices"][0]["message"].get("content") or ""
             parsed = json.loads(content)
         except (KeyError, IndexError, TypeError, ValueError) as exc:
-            raise AIError("OpenAI returned an invalid response.", response.status_code) from exc
+            raise AIError(f"{self.display_name} returned an invalid response.", response.status_code) from exc
         usage = data.get("usage") or {}
         return parsed, Usage(
             input_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
             model=data.get("model", self.model),
+        )
+
+
+class OpenAIClient(OpenAICompatibleClient):
+    """OpenAI client using the Chat Completions API with JSON-schema outputs."""
+
+    provider = "openai"
+    display_name = "OpenAI"
+    default_base_url = "https://api.openai.com/v1"
+    structured_mode = "json_schema"
+
+
+class GroqClient(OpenAICompatibleClient):
+    """Groq's OpenAI-compatible endpoint (JSON mode; models set by env)."""
+
+    provider = "groq"
+    display_name = "Groq"
+    default_base_url = "https://api.groq.com/openai/v1"
+    structured_mode = "json_object"
+
+
+class SambaNovaClient(OpenAICompatibleClient):
+    provider = "sambanova"
+    display_name = "SambaNova"
+    default_base_url = "https://api.sambanova.ai/v1"
+    structured_mode = "json_object"
+
+
+class NvidiaClient(OpenAICompatibleClient):
+    provider = "nvidia"
+    display_name = "NVIDIA NIM"
+    default_base_url = "https://integrate.api.nvidia.com/v1"
+    structured_mode = "json_object"
+
+
+class CloudflareClient(OpenAICompatibleClient):
+    """Cloudflare Workers AI's OpenAI-compatible endpoint."""
+
+    provider = "cloudflare"
+    display_name = "Cloudflare Workers AI"
+    structured_mode = "json_object"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        account_id: str,
+        httpx_client: httpx.Client | None = None,
+        *,
+        structured_mode: str | None = None,
+    ):
+        super().__init__(
+            api_key,
+            model,
+            httpx_client,
+            base_url=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+            structured_mode=structured_mode,
         )
 
 
@@ -579,3 +684,65 @@ class AnthropicClient:
         except (AttributeError, TypeError) as exc:
             raise AIError("Anthropic returned an invalid response.", response.status_code) from exc
         raise AIError("Anthropic API returned no tool_use block.")
+
+
+class CohereClient:
+    """Cohere v2 Chat client with JSON mode and local schema validation."""
+
+    provider = "cohere"
+
+    def __init__(self, api_key: str, model: str, httpx_client: httpx.Client | None = None):
+        self.api_key = api_key
+        self.model = model
+        self._httpx = httpx_client or httpx.Client(timeout=60.0)
+
+    def generate_json(
+        self,
+        schema: type[T],
+        prompt: str,
+        system_prompt: str | None = None,
+        timeout: float = 60.0,
+        images: list[ImageInput] | None = None,
+    ) -> tuple[dict[str, Any], Usage]:
+        prepared = _validated_images(images)
+        if prepared:
+            raise AIError("The configured Cohere model does not accept image input.")
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt or ""},
+                {
+                    "role": "user",
+                    "content": (
+                        prompt
+                        + "\n\nReturn one JSON object that matches this JSON schema:\n"
+                        + json.dumps(schema.model_json_schema(), separators=(",", ":"))
+                    ),
+                },
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 4096,
+        }
+        response = _post_json(
+            self._httpx,
+            "Cohere",
+            "https://api.cohere.com/v2/chat",
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            payload=payload,
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            raise AIError(f"Cohere API error {response.status_code}: {response.text[:500]}", response.status_code)
+        try:
+            data = response.json()
+            parts = data["message"]["content"]
+            text = next(part["text"] for part in parts if part.get("text"))
+            parsed = json.loads(text)
+        except (KeyError, IndexError, StopIteration, TypeError, ValueError) as exc:
+            raise AIError("Cohere returned an invalid response.", response.status_code) from exc
+        tokens = (data.get("usage") or {}).get("tokens") or {}
+        return parsed, Usage(
+            input_tokens=tokens.get("input_tokens", 0),
+            output_tokens=tokens.get("output_tokens", 0),
+            model=data.get("model", self.model),
+        )

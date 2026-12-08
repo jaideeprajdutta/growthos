@@ -113,6 +113,9 @@ class ProviderHealth:
     consecutive_failures: int = 0
     open_until: float = 0.0
     last_kind: str | None = None
+    last_latency_ms: float | None = None
+    #: Short, sanitized failure text (never headers or keys).
+    last_error: str | None = None
 
 
 class AIService:
@@ -162,7 +165,10 @@ class AIService:
                     "calls": state.calls,
                     "failures": state.failures,
                     "circuitOpen": state.open_until > now,
+                    "cooldownSeconds": round(max(0.0, state.open_until - now), 1),
                     "lastFailure": state.last_kind,
+                    "lastLatencyMs": state.last_latency_ms,
+                    "lastError": state.last_error,
                 }
                 for name, state in self._health.items()
             }
@@ -205,6 +211,7 @@ class AIService:
                 if remaining <= 0:
                     failures.append(f"{entry.name}:deadline")
                     break
+                started = self._clock()
                 try:
                     call_kwargs: dict[str, Any] = {}
                     if images:
@@ -226,7 +233,7 @@ class AIService:
                         exc.status_code,
                         str(exc)[:300],
                     )
-                    self._record_failure(entry.name, kind)
+                    self._record_failure(entry.name, kind, str(exc))
                     failures.append(f"{entry.name}:{kind.value}")
                     if kind in (FailureKind.QUOTA, FailureKind.AUTH) or attempt + 1 >= self._max_attempts:
                         break
@@ -245,7 +252,7 @@ class AIService:
                         kind.value,
                         str(exc)[:300],
                     )
-                    self._record_failure(entry.name, kind)
+                    self._record_failure(entry.name, kind, f"{type(exc).__name__}: {exc}")
                     failures.append(f"{entry.name}:{kind.value}")
                     if kind is FailureKind.TRANSIENT and attempt + 1 < self._max_attempts:
                         self._sleep(self._backoff(attempt))
@@ -254,10 +261,12 @@ class AIService:
                 try:
                     validated = schema.model_validate(raw)
                 except ValidationError:
-                    self._record_failure(entry.name, FailureKind.INVALID_OUTPUT)
+                    self._record_failure(
+                        entry.name, FailureKind.INVALID_OUTPUT, "structured output failed validation"
+                    )
                     failures.append(f"{entry.name}:invalid_output")
                     break
-                self._record_success(entry.name)
+                self._record_success(entry.name, latency_ms=(self._clock() - started) * 1000)
                 usage.provider = entry.name
                 logger.info(
                     "AI generation served by %s (%s), tokens=%s",
@@ -281,19 +290,22 @@ class AIService:
         with self._lock:
             return self._health[name].open_until > self._clock()
 
-    def _record_success(self, name: str) -> None:
+    def _record_success(self, name: str, latency_ms: float | None = None) -> None:
         with self._lock:
             state = self._health[name]
             state.calls += 1
             state.consecutive_failures = 0
             state.open_until = 0.0
+            state.last_latency_ms = round(latency_ms, 1) if latency_ms is not None else None
+            state.last_error = None
 
-    def _record_failure(self, name: str, kind: FailureKind) -> None:
+    def _record_failure(self, name: str, kind: FailureKind, error: str | None = None) -> None:
         with self._lock:
             state = self._health[name]
             state.calls += 1
             state.failures += 1
             state.consecutive_failures += 1
             state.last_kind = kind.value
+            state.last_error = (error or kind.value)[:200]
             if state.consecutive_failures >= CIRCUIT_FAILURE_THRESHOLD:
                 state.open_until = self._clock() + CIRCUIT_COOLDOWN_SECONDS
