@@ -184,6 +184,28 @@ class AIError(Exception):
         self.status_code = status_code
 
 
+def _post_json(
+    http: httpx.Client,
+    provider: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    timeout: float,
+) -> httpx.Response:
+    """POST with transport failures turned into classified ``AIError``s.
+
+    A read timeout or dropped connection is transient: without this it escapes
+    as a generic exception, is recorded as ``unknown`` and is never retried.
+    """
+    try:
+        return http.post(url, headers=headers, json=payload, timeout=timeout)
+    except httpx.TimeoutException as exc:
+        raise AIError(f"{provider} request timed out after {timeout:g}s.", 504) from exc
+    except httpx.TransportError as exc:
+        raise AIError(f"{provider} connection failed.", 503) from exc
+
+
 def openai_strict_schema(schema: type[BaseModel]) -> dict[str, Any]:
     """Return a JSON schema OpenAI's strict structured-output mode accepts.
 
@@ -390,10 +412,12 @@ class OpenAIClient:
                 "json_schema": {"name": schema.__name__, "schema": openai_strict_schema(schema), "strict": True},
             },
         }
-        response = self._httpx.post(
+        response = _post_json(
+            self._httpx,
+            "OpenAI",
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-            json=payload,
+            payload=payload,
             timeout=timeout,
         )
         if response.status_code != 200:
@@ -440,10 +464,12 @@ class GeminiClient:
         # Operators may configure either "gemini-3.6-flash" or the fully
         # qualified "models/gemini-3.6-flash"; the URL already supplies models/.
         model_id = self.model.rsplit("/", 1)[-1]
-        response = self._httpx.post(
+        response = _post_json(
+            self._httpx,
+            "Gemini",
             f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
             headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
-            json={
+            payload={
                 "systemInstruction": {"parts": [{"text": system_prompt or ""}]},
                 "contents": [{"role": "user", "parts": parts}],
                 "generationConfig": {
@@ -526,14 +552,16 @@ class AnthropicClient:
             ],
             "tool_choice": {"type": "tool", "name": schema.__name__},
         }
-        response = self._httpx.post(
+        response = _post_json(
+            self._httpx,
+            "Anthropic",
             "https://api.anthropic.com/v1/messages",
             headers={
                 "x-api-key": self.api_key,
                 "anthropic-version": "2023-06-01",
                 "Content-Type": "application/json",
             },
-            json=payload,
+            payload=payload,
             timeout=timeout,
         )
         if response.status_code != 200:

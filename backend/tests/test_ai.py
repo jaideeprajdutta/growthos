@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -192,6 +193,38 @@ def test_get_ai_client_none_when_not_configured(monkeypatch):
         assert get_ai_client() is None
     finally:
         get_ai_client.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda http: OpenAIClient(api_key="k", model="m", httpx_client=http),
+        lambda http: AnthropicClient(api_key="k", model="m", httpx_client=http),
+        lambda http: GeminiClient(api_key="k", model="gemini-3.6-flash", httpx_client=http),
+    ],
+)
+def test_transport_timeouts_become_classified_ai_errors(factory):
+    """A timeout must be transient, not an unclassified provider bug."""
+    http = MagicMock()
+    http.post.side_effect = httpx.ReadTimeout("timed out")
+    client = factory(http)
+
+    with pytest.raises(AIError) as error:
+        client.generate_json(Strict, "prompt")
+
+    assert error.value.status_code == 504
+    assert "timed out" in str(error.value)
+
+
+def test_connection_failures_become_retryable_ai_errors():
+    http = MagicMock()
+    http.post.side_effect = httpx.ConnectError("connection refused")
+    client = OpenAIClient(api_key="k", model="m", httpx_client=http)
+
+    with pytest.raises(AIError) as error:
+        client.generate_json(Strict, "prompt")
+
+    assert error.value.status_code == 503
 
 
 def test_usage_dataclass_defaults():

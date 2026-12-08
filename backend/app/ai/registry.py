@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, TypeVar
 
+import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.ai.client import AIClient, AIError, ImageInput, Usage
@@ -217,15 +218,38 @@ class AIService:
                     )
                 except AIError as exc:
                     kind = classify_failure(exc.status_code, str(exc))
+                    # Keep the reason (never headers or keys) for production diagnosis.
+                    logger.warning(
+                        "AI provider %s failed (%s, status=%s): %s",
+                        entry.name,
+                        kind.value,
+                        exc.status_code,
+                        str(exc)[:300],
+                    )
                     self._record_failure(entry.name, kind)
                     failures.append(f"{entry.name}:{kind.value}")
                     if kind in (FailureKind.QUOTA, FailureKind.AUTH) or attempt + 1 >= self._max_attempts:
                         break
                     self._sleep(self._backoff(attempt))
                     continue
-                except Exception:  # unexpected provider bug: never take the app down
-                    self._record_failure(entry.name, FailureKind.UNKNOWN)
-                    failures.append(f"{entry.name}:unknown")
+                except Exception as exc:  # unexpected provider bug: never take the app down
+                    kind = (
+                        FailureKind.TRANSIENT
+                        if isinstance(exc, (httpx.TimeoutException, httpx.TransportError))
+                        else FailureKind.UNKNOWN
+                    )
+                    logger.warning(
+                        "AI provider %s raised %s (%s): %s",
+                        entry.name,
+                        type(exc).__name__,
+                        kind.value,
+                        str(exc)[:300],
+                    )
+                    self._record_failure(entry.name, kind)
+                    failures.append(f"{entry.name}:{kind.value}")
+                    if kind is FailureKind.TRANSIENT and attempt + 1 < self._max_attempts:
+                        self._sleep(self._backoff(attempt))
+                        continue
                     break
                 try:
                     validated = schema.model_validate(raw)

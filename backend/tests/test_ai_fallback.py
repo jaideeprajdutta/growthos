@@ -1,3 +1,4 @@
+import httpx
 from pydantic import BaseModel
 import pytest
 
@@ -146,6 +147,59 @@ def test_vision_request_is_never_downgraded_to_text():
     with pytest.raises(AIUnavailableError):
         service.generate_json(Answer, "describe this chart", capability=CAPABILITY_VISION)
     assert primary.calls == 0
+
+
+class RaisingClient:
+    provider = "fake"
+
+    def __init__(self, error: Exception):
+        self.error = error
+        self.calls = 0
+
+    def generate_json(self, schema, prompt, system_prompt=None, timeout=60.0, images=None):
+        self.calls += 1
+        raise self.error
+
+
+def test_transport_timeout_is_retried_then_falls_back():
+    timeout_client = RaisingClient(httpx.ReadTimeout("read timed out"))
+    secondary = FakeClient("secondary", [{"value": 9}])
+    service = AIService(
+        [
+            ProviderEntry(name="timeout", client=timeout_client, model="t"),
+            ProviderEntry(name="secondary", client=secondary, model="s"),
+        ],
+        max_attempts_per_provider=2,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    payload, _usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == 9
+    assert timeout_client.calls == 2  # one bounded retry for a transient timeout
+    assert secondary.calls == 1
+
+
+def test_unknown_provider_exception_is_not_retried():
+    broken = RaisingClient(RuntimeError("unexpected bug"))
+    secondary = FakeClient("secondary", [{"value": 10}])
+    service = AIService(
+        [
+            ProviderEntry(name="broken", client=broken, model="b"),
+            ProviderEntry(name="secondary", client=secondary, model="s"),
+        ],
+        max_attempts_per_provider=2,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    payload, _usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == 10
+    assert broken.calls == 1  # unknown bugs are not amplified by retries
 
 
 def test_provider_chain_respects_an_overall_deadline():
