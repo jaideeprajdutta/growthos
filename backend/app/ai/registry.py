@@ -104,6 +104,8 @@ class ProviderEntry:
     client: AIClient
     model: str
     capabilities: frozenset[str] = frozenset({CAPABILITY_TEXT})
+    #: production | development | trial | disabled | paid (see service.py).
+    tier: str = "production"
 
 
 @dataclass
@@ -153,6 +155,10 @@ class AIService:
 
     def capabilities(self) -> dict[str, list[str]]:
         return {entry.name: sorted(entry.capabilities) for entry in self._providers}
+
+    def tiers(self) -> dict[str, str]:
+        """Eligibility tier per provider, for diagnostics only."""
+        return {entry.name: entry.tier for entry in self._providers}
 
     def supports(self, capability: str) -> bool:
         return any(capability in entry.capabilities for entry in self._providers)

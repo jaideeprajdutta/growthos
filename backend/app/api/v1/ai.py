@@ -18,10 +18,12 @@ def ai_status() -> AIStatusOut:
     order = list(capabilities)
     provider = order[0] if order else None
     model = client.model if client is not None else None
+    tiers = client.tiers() if client is not None and hasattr(client, "tiers") else {}
     providers = [
         AIProviderStatusOut(
             name=name,
             capabilities=caps,
+            tier=tiers.get(name),
             circuitOpen=bool(health.get(name, {}).get("circuitOpen")),
             calls=int(health.get(name, {}).get("calls") or 0),
             failures=int(health.get(name, {}).get("failures") or 0),

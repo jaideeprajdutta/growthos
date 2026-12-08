@@ -10,6 +10,8 @@ class AIProviderStatusOut(BaseModel):
 
     name: str
     capabilities: list[str] = []
+    #: production | development | trial | disabled | paid
+    tier: Optional[str] = None
     circuitOpen: bool = False
     calls: int = 0
     failures: int = 0

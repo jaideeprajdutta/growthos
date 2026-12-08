@@ -5,30 +5,53 @@ capability-aware failover. It never claims unlimited free usage: every provider
 is subject to its own quota, and GrowthOS additionally meters AI requests per
 workspace (`AI_REQUESTS_PER_WORKSPACE_PER_DAY`).
 
-## Integrated providers
+## Provider eligibility
 
-| Provider | Adapter | Endpoint | Key variable | Model variable | Structured output | Vision |
+Eligibility is about genuine ongoing no-cost access, not adapter support.
+`AI_FALLBACK_ORDER` defaults to the production pool only:
+`gemini,groq,cloudflare`.
+
+| Provider | Eligibility | Adapter | Endpoint | Key variable | Model variable | Structured output |
 | --- | --- | --- | --- | --- | --- | --- |
-| Google Gemini | `GeminiClient` | `generativelanguage.googleapis.com` | `GEMINI_API_KEY` | `GEMINI_MODEL` | native JSON + response schema | yes (known model families) |
-| Groq | `GroqClient` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `GROQ_MODEL` | JSON mode + local validation | no (conservative) |
-| Cloudflare Workers AI | `CloudflareClient` | `.../accounts/<id>/ai/v1` | `CLOUDFLARE_API_TOKEN` (+ `CLOUDFLARE_ACCOUNT_ID`) | `CLOUDFLARE_MODEL` | JSON mode + local validation | no |
-| SambaNova Cloud | `SambaNovaClient` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | `SAMBANOVA_MODEL` | JSON mode + local validation | no |
-| NVIDIA NIM | `NvidiaClient` | `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | `NVIDIA_MODEL` | JSON mode + local validation | no |
-| Cohere | `CohereClient` | `https://api.cohere.com/v2/chat` | `COHERE_API_KEY` | `COHERE_MODEL` | JSON mode + local validation | no |
-| OpenAI | `OpenAIClient` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | `OPENAI_MODEL` | strict JSON schema | yes (known model families) |
-| Anthropic | `AnthropicClient` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | forced tool use | yes (known model families) |
+| Google Gemini | **production pool** (free-tier limits) | `GeminiClient` | `generativelanguage.googleapis.com` | `GEMINI_API_KEY` | `GEMINI_MODEL` | native JSON + response schema |
+| Groq | **production pool** (free-tier limits) | `GroqClient` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `GROQ_MODEL` | JSON mode + local validation |
+| Cloudflare Workers AI | **production pool** (free daily allocation) | `CloudflareClient` | `.../accounts/<id>/ai/v1` | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_MODEL` | JSON mode/prompt + local validation |
+| NVIDIA NIM | development/prototyping only | `NvidiaClient` | `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | `NVIDIA_MODEL` | JSON mode + local validation |
+| Cohere | trial/testing only (not a production fallback) | `CohereClient` | `https://api.cohere.com/v2/chat` | `COHERE_API_KEY` | `COHERE_MODEL` | JSON mode + local validation |
+| SambaNova Cloud | **disabled** (no confirmed ongoing no-cost access) | `SambaNovaClient` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | `SAMBANOVA_MODEL` | JSON mode + local validation |
+| OpenAI | paid; not in the default pool | `OpenAIClient` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | `OPENAI_MODEL` | strict JSON schema |
+| Anthropic | paid; not in the default pool | `AnthropicClient` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | forced tool use |
 
-Only providers with a key **and** a model are activated. No model ids are
-hardcoded for the new providers: model catalogues change often, and guessing
-one would break silently. Set `<PROVIDER>_MODEL` from the provider's current
-catalogue.
+In **production**, only the production pool is eligible (a paid provider can
+join only when explicitly set as `AI_PROVIDER`). NVIDIA and Cohere are eligible
+only outside production. SambaNova stays disabled unless genuine no-cost access
+is established in code and configuration. Development/trial providers never
+enter the production fallback order by default.
+
+### Model verification
+
+Model catalogues change; ids are environment-driven and never invented.
+
+- **Gemini:** existing default `gemini-3.6-flash` (retired ids are remapped).
+- **Groq:** default `openai/gpt-oss-120b`, verified on Groq's official
+  supported-models page (production text model, 131,072-token context).
+  Groq documents structured outputs; this adapter uses JSON mode plus local
+  validation.
+- **Cloudflare Workers AI:** choose an id from the current
+  [model catalogue](https://developers.cloudflare.com/workers-ai/models/);
+  no default is assumed.
+- **NVIDIA NIM, Cohere, SambaNova:** set `<PROVIDER>_MODEL` from that
+  provider's catalogue.
+
+Only providers with a key **and** a model are activated. Vision routing stays
+conservative: only Gemini/OpenAI are marked vision-capable by the catalogue.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
 | `AI_PROVIDER` | Preferred provider, tried first. |
-| `AI_FALLBACK_ORDER` | Priority order for the rest (default: gemini, groq, cloudflare, sambanova, nvidia, cohere, openai, anthropic). |
+| `AI_FALLBACK_ORDER` | Priority order for the rest (default: `gemini,groq,cloudflare`). |
 | `AI_DISABLED_PROVIDERS` | Comma-separated providers to exclude entirely. |
 | `AI_MODEL` | Model for the preferred provider (existing behaviour). |
 | `<PROVIDER>_MODEL` | Per-provider model override. |
@@ -69,6 +92,16 @@ per-day and token limits. GrowthOS therefore:
 - retries conservatively and fails over instead of hammering;
 - keeps its own workspace AI meter;
 - treats a provider outage as degraded service, not as fabricated output.
+
+Eligibility-specific notes:
+
+- **Gemini, Groq, Cloudflare Workers AI** are used only within their free
+  allowances. Groq publishes paid per-token pricing as well; GrowthOS does not
+  use a paid plan.
+- **NVIDIA NIM** uses available credits for development/prototyping only.
+- **Cohere** trial credits are for testing only and are not a production
+  fallback.
+- **SambaNova** remains disabled until genuine ongoing no-cost access exists.
 
 Check each provider's current pricing/limits before relying on it.
 

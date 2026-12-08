@@ -20,6 +20,9 @@ class FakeStatusClient:
     def capabilities(self):
         return {"gemini": ["text", "vision"], "groq": ["text"]}
 
+    def tiers(self):
+        return {"gemini": "production", "groq": "development"}
+
     def health(self):
         return {
             "gemini": {
@@ -45,6 +48,8 @@ def test_ai_status_exposes_provider_health_without_secrets(client, monkeypatch):
     assert body["providers"][0]["name"] == "gemini"
     assert body["providers"][0]["capabilities"] == ["text", "vision"]
     assert body["providers"][0]["lastError"] == "429 quota exceeded"
+    assert body["providers"][0]["tier"] == "production"
+    assert body["providers"][1]["tier"] == "development"
     assert body["providers"][1]["circuitOpen"] is True
     assert "api_key" not in str(body).lower()
 

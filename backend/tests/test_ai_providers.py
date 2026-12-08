@@ -13,7 +13,11 @@ from app.ai.client import (
     NvidiaClient,
     SambaNovaClient,
 )
-from app.ai.service import get_ai_client
+from app.ai.service import (
+    get_ai_client,
+    provider_eligible,
+    provider_tier,
+)
 from app.core.config import settings
 
 
@@ -115,14 +119,84 @@ def test_cohere_invalid_response_is_an_ai_error():
         client.generate_json(Strict, "prompt")
 
 
-def _clear_caches(monkeypatch, keys: dict[str, str], models: dict[str, str], order: list[str]):
+def _clear_caches(
+    monkeypatch,
+    keys: dict[str, str],
+    models: dict[str, str],
+    order: list[str],
+    environment: str = "development",
+):
     monkeypatch.setattr(settings, "ai_provider", "")
     monkeypatch.setattr(settings, "ai_model", "")
     monkeypatch.setattr(settings, "ai_provider_keys", keys)
     monkeypatch.setattr(settings, "ai_provider_models", models)
     monkeypatch.setattr(settings, "ai_fallback_order", order)
     monkeypatch.setattr(settings, "ai_disabled_providers", frozenset())
+    monkeypatch.setattr(settings, "environment", environment)
+    monkeypatch.setattr(settings, "cloudflare_account_id", "acct-123")
     get_ai_client.cache_clear()
+
+
+def test_provider_tiers_match_current_eligibility():
+    assert provider_tier("gemini") == "production"
+    assert provider_tier("groq") == "production"
+    assert provider_tier("cloudflare") == "production"
+    assert provider_tier("nvidia") == "development"
+    assert provider_tier("cohere") == "trial"
+    assert provider_tier("sambanova") == "disabled"
+    assert provider_tier("openai") == "paid"
+
+
+def test_production_pool_excludes_trial_development_and_paid():
+    assert provider_eligible("gemini", "production")
+    assert provider_eligible("groq", "production")
+    assert provider_eligible("cloudflare", "production")
+    assert not provider_eligible("nvidia", "production")
+    assert not provider_eligible("cohere", "production")
+    assert not provider_eligible("sambanova", "production")
+    assert not provider_eligible("openai", "production")
+    assert provider_eligible("openai", "production", preferred=True)
+    assert provider_eligible("cohere", "development")
+    assert provider_eligible("nvidia", "development")
+    assert not provider_eligible("sambanova", "development")
+
+
+def test_default_fallback_order_is_the_production_pool():
+    assert settings.ai_fallback_order == ["gemini", "groq", "cloudflare"]
+
+
+def test_production_chain_contains_only_the_zero_cost_pool(monkeypatch):
+    _clear_caches(
+        monkeypatch,
+        keys={name: "key" for name in ("gemini", "groq", "cloudflare", "nvidia", "cohere", "sambanova")},
+        models={
+            "groq": "groq-model",
+            "cloudflare": "cf-model",
+            "nvidia": "nvidia-model",
+            "cohere": "cohere-model",
+            "sambanova": "samba-model",
+        },
+        order=["gemini", "groq", "cloudflare", "nvidia", "cohere", "sambanova"],
+        environment="production",
+    )
+    try:
+        assert get_ai_client().providers == ["gemini", "groq", "cloudflare"]
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_development_chain_allows_nvidia_and_cohere_but_not_sambanova(monkeypatch):
+    _clear_caches(
+        monkeypatch,
+        keys={"gemini": "key", "nvidia": "key", "cohere": "key", "sambanova": "key"},
+        models={"nvidia": "nvidia-model", "cohere": "cohere-model", "sambanova": "samba-model"},
+        order=["gemini", "nvidia", "cohere", "sambanova"],
+        environment="development",
+    )
+    try:
+        assert get_ai_client().providers == ["gemini", "nvidia", "cohere"]
+    finally:
+        get_ai_client.cache_clear()
 
 
 def test_configured_providers_keep_priority_order(monkeypatch):
@@ -142,9 +216,9 @@ def test_configured_providers_keep_priority_order(monkeypatch):
 def test_provider_without_model_is_skipped(monkeypatch):
     _clear_caches(
         monkeypatch,
-        keys={"groq": "g", "gemini": "x"},
-        models={},  # Groq has no default model and must not invent one
-        order=["groq", "gemini"],
+        keys={"cloudflare": "token", "gemini": "x"},
+        models={},  # Cloudflare has no default model and must not invent one
+        order=["cloudflare", "gemini"],
     )
     try:
         client = get_ai_client()

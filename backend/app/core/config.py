@@ -122,9 +122,11 @@ class Settings:
         if ai_provider and self.ai_api_key:
             self.ai_provider_keys[ai_provider] = self.ai_provider_keys[ai_provider] or self.ai_api_key
         raw_order = os.getenv("AI_FALLBACK_ORDER", "").strip()
+        # Default production pool only; development/trial providers must be
+        # opted into explicitly (and are filtered out in production anyway).
         self.ai_fallback_order = [
             name.strip().lower() for name in raw_order.split(",") if name.strip()
-        ] or list(self.ai_provider_names)
+        ] or ["gemini", "groq", "cloudflare"]
         try:
             self.ai_max_provider_attempts = int(os.getenv("AI_MAX_PROVIDER_ATTEMPTS", "2").strip() or "2")
         except ValueError as exc:

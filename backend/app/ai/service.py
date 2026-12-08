@@ -19,16 +19,59 @@ from app.core.config import settings
 
 logger = logging.getLogger("growthos.ai")
 
-# OpenAI-compatible providers do not have a hardcoded model: model ids change
-# frequently and inventing one would be worse than requiring <PROVIDER>_MODEL.
-# Gemini keeps a default because it is the existing primary.
+# Eligibility is about genuine ongoing no-cost access, not adapter support.
+# Only these providers may enter the production fallback pool by default.
+PRODUCTION_PROVIDERS = frozenset({"gemini", "groq", "cloudflare"})
+# Optional, non-production tiers.
+DEVELOPMENT_PROVIDERS = frozenset({"nvidia"})
+TRIAL_PROVIDERS = frozenset({"cohere"})
+# No genuine ongoing no-cost API access established: kept off by default.
+SUSPENDED_PROVIDERS = frozenset({"sambanova"})
+
+
+def provider_tier(provider: str) -> str:
+    """production | development | trial | disabled | paid."""
+    if provider in PRODUCTION_PROVIDERS:
+        return "production"
+    if provider in DEVELOPMENT_PROVIDERS:
+        return "development"
+    if provider in TRIAL_PROVIDERS:
+        return "trial"
+    if provider in SUSPENDED_PROVIDERS:
+        return "disabled"
+    return "paid"
+
+
+def provider_eligible(provider: str, environment: str, *, preferred: bool = False) -> bool:
+    """Whether a provider may join the chain in this environment.
+
+    Production defaults to the zero-cost pool. Development/trial providers are
+    allowed outside production; paid providers only when explicitly preferred
+    or outside production. SambaNova stays disabled until no-cost access is real.
+    """
+    tier = provider_tier(provider)
+    if tier == "production":
+        return True
+    if tier in ("development", "trial"):
+        return environment != "production"
+    if tier == "paid":
+        return preferred or environment != "production"
+    return False
+
+
+# Model ids are verified against provider catalogues where possible and are
+# env-overridable. Inventing one is worse than requiring <PROVIDER>_MODEL.
 _DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-20241022",
     # gemini-2.5-flash is retired for new API keys (404). 3.6 Flash is the
     # current production Flash model on the free tier with structured outputs.
     "gemini": "gemini-3.6-flash",
-    "groq": "",
+    # Verified in Groq's supported-models page (2026-12-08): production text
+    # model with a 131,072-token context window.
+    "groq": "openai/gpt-oss-120b",
+    # Cloudflare and the remaining providers require <PROVIDER>_MODEL from
+    # their current catalogue (see docs/AI_PROVIDERS.md).
     "cloudflare": "",
     "sambanova": "",
     "nvidia": "",
@@ -126,6 +169,11 @@ def get_ai_client() -> AIClient | None:
         if provider in settings.ai_disabled_providers:
             logger.info("AI provider %s is disabled by AI_DISABLED_PROVIDERS", provider)
             continue
+        if not provider_eligible(
+            provider, settings.environment, preferred=(provider == settings.ai_provider)
+        ):
+            logger.info("AI provider %s is not eligible in %s", provider, settings.environment)
+            continue
         seen.add(provider)
         api_key = settings.ai_provider_keys.get(provider, "")
         if not api_key:
@@ -143,6 +191,7 @@ def get_ai_client() -> AIClient | None:
                     client=client,
                     model=model,
                     capabilities=model_capabilities(provider, model),
+                    tier=provider_tier(provider),
                 )
             )
     if not entries:
