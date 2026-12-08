@@ -1,3 +1,5 @@
+import threading
+
 import httpx
 from pydantic import BaseModel
 import pytest
@@ -227,6 +229,129 @@ def test_provider_chain_respects_an_overall_deadline():
     # 90s budget: the second attempt ends at 100s, so nothing else is tried.
     assert first.calls == 2
     assert second.calls == 0
+
+
+@pytest.mark.parametrize("target", range(6))
+def test_each_of_the_six_providers_can_serve_independently(target):
+    names = ["gemini", "groq", "cloudflare", "sambanova", "nvidia", "cohere"]
+    clients = []
+    for index, name in enumerate(names):
+        if index < target:
+            clients.append(FakeClient(name, [AIError("429 quota exceeded", 429)]))
+        elif index == target:
+            clients.append(FakeClient(name, [{"value": index}]))
+        else:
+            clients.append(FakeClient(name, [{"value": 999}]))
+    service = AIService(
+        [
+            ProviderEntry(
+                name=client.name,
+                client=client,
+                model=f"{client.name}-model",
+                capabilities=frozenset({CAPABILITY_TEXT}),
+            )
+            for client in clients
+        ],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    payload, usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == target
+    assert usage.provider == names[target]
+    for later in clients[target + 1 :]:
+        assert later.calls == 0
+
+
+def test_auth_failure_is_not_retried():
+    client = RaisingClient(AIError("401 invalid key", 401))
+    service = AIService(
+        [ProviderEntry(name="auth", client=client, model="m")],
+        max_attempts_per_provider=3,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    with pytest.raises(AIUnavailableError):
+        service.generate_json(Answer, "prompt")
+
+    assert client.calls == 1  # bad credentials are not hammered
+
+
+def test_circuit_recovers_after_cooldown():
+    now = [0.0]
+    client = FakeClient(
+        "primary",
+        [
+            AIError("401 bad key", 401),
+            AIError("401 bad key", 401),
+            AIError("401 bad key", 401),
+            {"value": 42},
+        ],
+    )
+    service = AIService(
+        [ProviderEntry(name="primary", client=client, model="m")],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: now[0],
+        rng=lambda: 0.5,
+    )
+    for _ in range(3):
+        with pytest.raises(AIUnavailableError):
+            service.generate_json(Answer, "prompt")
+    assert service.health()["primary"]["circuitOpen"] is True
+
+    now[0] += 61.0  # cooldown elapsed
+
+    payload, _ = service.generate_json(Answer, "prompt")
+    assert payload["value"] == 42
+    assert client.calls == 4
+
+
+def test_concurrent_requests_are_isolated():
+    class ConcurrentClient:
+        provider = "fake"
+
+        def __init__(self):
+            self.calls = 0
+            self.lock = threading.Lock()
+
+        def generate_json(self, schema, prompt, system_prompt=None, timeout=60.0, images=None):
+            with self.lock:
+                self.calls += 1
+                value = self.calls
+            return {"value": value}, Usage(model="m")
+
+    client = ConcurrentClient()
+    service = AIService(
+        [ProviderEntry(name="only", client=client, model="m")],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+    results: list[int] = []
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        try:
+            results.append(service.generate_json(Answer, "prompt")[0]["value"])
+        except Exception as exc:  # pragma: no cover - surfaced by the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert len(results) == 5
+    assert client.calls == 5  # no duplicate or lost calls under concurrency
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,41 @@ def test_ai_status_reports_configuration(client):
     assert body["model_source"] in (None, "env", "default")
 
 
+class FakeStatusClient:
+    model = "gemini-3.6-flash"
+
+    def capabilities(self):
+        return {"gemini": ["text", "vision"], "groq": ["text"]}
+
+    def health(self):
+        return {
+            "gemini": {
+                "circuitOpen": False,
+                "calls": 3,
+                "failures": 1,
+                "lastFailure": "quota",
+                "lastLatencyMs": 120.5,
+                "lastError": "429 quota exceeded",
+            },
+            "groq": {"circuitOpen": True, "calls": 1, "failures": 1},
+        }
+
+
+def test_ai_status_exposes_provider_health_without_secrets(client, monkeypatch):
+    monkeypatch.setattr("app.api.v1.ai.get_ai_client", lambda: FakeStatusClient())
+
+    body = client.get("/api/v1/ai/status").json()
+
+    assert body["configured"] is True
+    assert body["provider"] == "gemini"
+    assert body["fallbackOrder"] == ["gemini", "groq"]
+    assert body["providers"][0]["name"] == "gemini"
+    assert body["providers"][0]["capabilities"] == ["text", "vision"]
+    assert body["providers"][0]["lastError"] == "429 quota exceeded"
+    assert body["providers"][1]["circuitOpen"] is True
+    assert "api_key" not in str(body).lower()
+
+
 def test_resolve_model_prefers_explicit_env_over_default(monkeypatch):
     monkeypatch.setattr(settings, "ai_model", "gemini-3.6-flash")
     assert ai_service.resolve_model("gemini") == ("gemini-3.6-flash", "env")
