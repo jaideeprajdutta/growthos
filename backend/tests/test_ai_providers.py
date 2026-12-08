@@ -282,9 +282,10 @@ def test_configured_providers_keep_priority_order(monkeypatch):
 def test_provider_without_model_is_skipped(monkeypatch):
     _clear_caches(
         monkeypatch,
-        keys={"cloudflare": "token", "gemini": "x"},
-        models={},  # Cloudflare has no default model and must not invent one
-        order=["cloudflare", "gemini"],
+        keys={"nvidia": "key", "gemini": "x"},
+        models={},  # No verified default exists for NVIDIA: never invent one
+        order=["nvidia", "gemini"],
+        environment="development",
     )
     try:
         client = get_ai_client()

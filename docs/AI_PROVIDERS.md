@@ -34,12 +34,11 @@ Model catalogues change; ids are environment-driven and never invented.
 
 - **Gemini:** existing default `gemini-3.6-flash` (retired ids are remapped).
 - **Groq:** default `openai/gpt-oss-120b`, verified on Groq's official
-  supported-models page (production text model, 131,072-token context).
-  Groq documents structured outputs; this adapter uses JSON mode plus local
-  validation.
-- **Cloudflare Workers AI:** choose an id from the current
-  [model catalogue](https://developers.cloudflare.com/workers-ai/models/);
-  no default is assumed.
+  supported-models page (production text model, 131,072-token context) and
+  live-tested through this adapter with JSON output on 2026-12-09.
+- **Cloudflare Workers AI:** default `@cf/openai/gpt-oss-120b`, verified live
+  through this adapter with JSON output on 2026-12-09. Other ids come from the
+  [model catalogue](https://developers.cloudflare.com/workers-ai/models/).
 - **NVIDIA NIM, Cohere, SambaNova:** set `<PROVIDER>_MODEL` from that
   provider's catalogue.
 

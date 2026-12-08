@@ -72,9 +72,8 @@ _DEFAULT_MODELS = {
     # Verified in Groq's supported-models page (2026-12-08): production text
     # model with a 131,072-token context window.
     "groq": "openai/gpt-oss-120b",
-    # Cloudflare and the remaining providers require <PROVIDER>_MODEL from
-    # their current catalogue (see docs/AI_PROVIDERS.md).
-    "cloudflare": "",
+    # Verified live through this adapter on 2026-12-09 (Workers AI catalogue).
+    "cloudflare": "@cf/openai/gpt-oss-120b",
     "sambanova": "",
     "nvidia": "",
     "cohere": "",
