@@ -70,6 +70,8 @@ def _run(db, workspace_id: str, status: str = "running") -> ResearchRun:
 
 
 def test_workspace_research_limit_is_enforced(db, monkeypatch):
+    # Temporarily disabled in production, but the enforcement must stay intact.
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
     monkeypatch.setattr(settings, "research_runs_per_user_per_day", 10)
     workspace, user = _workspace_user(db)
@@ -120,6 +122,7 @@ def test_user_cap_can_be_temporarily_disabled(db, monkeypatch):
 
 def test_workspace_and_concurrency_limits_remain_when_user_cap_disabled(db, monkeypatch):
     monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", False)
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 2)
     monkeypatch.setattr(settings, "max_concurrent_research", 5)
     workspace, user = _workspace_user(db)
@@ -179,6 +182,34 @@ def test_records_expire_after_the_rolling_window(db, monkeypatch):
     assert _usage(db, limits.OPERATION_RESEARCH_RUN) == 2
 
 
+def test_workspace_cap_can_be_temporarily_disabled(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", False)
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", False)
+    monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
+    workspace, user = _workspace_user(db)
+
+    for _ in range(11):  # beyond the old 10-run workspace ceiling
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
+        db.commit()
+
+    assert _usage(db, limits.OPERATION_RESEARCH_RUN) == 11
+
+
+def test_user_cap_still_applies_when_workspace_cap_disabled(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", False)
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    workspace, user = _workspace_user(db)
+
+    limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
+    db.commit()
+    with pytest.raises(limits.LimitExceeded) as error:
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
+    db.rollback()
+
+    assert error.value.scope == "user"
+
+
 def test_concurrency_ceiling_counts_only_active_runs(db, monkeypatch):
     monkeypatch.setattr(settings, "max_concurrent_research", 1)
     workspace, user = _workspace_user(db)
@@ -218,6 +249,7 @@ def test_locked_company_check_rejects_a_second_active_run(db, monkeypatch):
 
 
 def test_persistent_records_survive_a_new_session(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
     workspace, user = _workspace_user(db)
     limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
@@ -301,6 +333,7 @@ def test_resume_respects_the_concurrency_ceiling(db, monkeypatch):
 
 def test_concurrent_research_starts_admit_only_one(tmp_path, monkeypatch):
     """Four threads race the check+insert; the lock admits exactly one."""
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
     monkeypatch.setattr(settings, "research_runs_per_user_per_day", 10)
     engine = create_engine(
@@ -484,6 +517,7 @@ def test_start_job_records_research_usage_and_run_link(db, monkeypatch):
 def test_research_start_returns_429_with_retry_after(client, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     monkeypatch.setattr(jobs, "_execute_run", lambda run_id: None)
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
     monkeypatch.setattr(settings, "research_runs_per_user_per_day", 10)
 

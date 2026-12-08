@@ -111,6 +111,18 @@ Set the environment variables:
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | No | Leave unset. AI features return 503 without credentials. |
 | `<PROVIDER>_API_KEY`, `<PROVIDER>_MODEL` | No | Optional multi-provider failover (Gemini, Groq, Cloudflare, SambaNova, NVIDIA NIM, Cohere, OpenAI, Anthropic). See [AI_PROVIDERS.md](AI_PROVIDERS.md) for priority, limits and setup links. |
 
+### Usage limits
+
+Rolling 24-hour limits are database-backed (`backend/app/services/limits.py`);
+the defaults are `RESEARCH_RUNS_PER_WORKSPACE_PER_DAY=10`,
+`RESEARCH_RUNS_PER_USER_PER_DAY=5` and
+`AI_REQUESTS_PER_WORKSPACE_PER_DAY=100`.
+
+During Stage 1 development the workspace research cap is temporarily disabled
+in code (`ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP = False`); the per-user cap,
+concurrency ceiling and AI-request meter remain enforced. Set it back to `True`
+before public release.
+
 Wait for the deploy to finish, then verify:
 
 ```bash

@@ -45,6 +45,11 @@ _ACTIVE_RESEARCH_STATUSES = ("pending", "running")
 # enforced independently.
 ENFORCE_USER_RESEARCH_DAILY_CAP = True
 
+# TEMPORARY (ongoing development/testing): the workspace-wide 10-runs/day cap
+# is disabled until public release is announced. The per-user cap, concurrency
+# ceiling and AI-request meter stay enforced. Restore to True before launch.
+ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP = False
+
 
 class LimitExceeded(Exception):
     """A rolling-window limit was hit; carries a user-safe message and retry hint."""
@@ -192,22 +197,23 @@ def _check_daily(
     workspace_id: str,
     user_id: str | None,
     operation: str,
-    workspace_limit: int,
+    workspace_limit: int | None,
     user_limit: int | None,
     quantity: int,
     now: datetime,
 ) -> None:
     since = _window_start(now)
-    used = _used(db, UsageRecord.workspace_id, workspace_id, operation, since)
-    if used + quantity > workspace_limit:
-        retry = _retry_after(db, UsageRecord.workspace_id, workspace_id, operation, now)
-        raise LimitExceeded(
-            _window_message(operation, workspace_limit, retry),
-            retry_after=retry,
-            limit=workspace_limit,
-            operation=operation,
-            scope="workspace",
-        )
+    if workspace_limit is not None:
+        used = _used(db, UsageRecord.workspace_id, workspace_id, operation, since)
+        if used + quantity > workspace_limit:
+            retry = _retry_after(db, UsageRecord.workspace_id, workspace_id, operation, now)
+            raise LimitExceeded(
+                _window_message(operation, workspace_limit, retry),
+                retry_after=retry,
+                limit=workspace_limit,
+                operation=operation,
+                scope="workspace",
+            )
     if user_limit is not None and user_id:
         used_by_user = _used(db, UsageRecord.user_id, user_id, operation, since)
         if used_by_user + quantity > user_limit:
@@ -279,7 +285,11 @@ def enforce_research_start(
             workspace_id=workspace_id,
             user_id=user_id,
             operation=OPERATION_RESEARCH_RUN,
-            workspace_limit=settings.research_runs_per_workspace_per_day,
+            workspace_limit=(
+                settings.research_runs_per_workspace_per_day
+                if ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP
+                else None
+            ),
             user_limit=(
                 settings.research_runs_per_user_per_day
                 if ENFORCE_USER_RESEARCH_DAILY_CAP
