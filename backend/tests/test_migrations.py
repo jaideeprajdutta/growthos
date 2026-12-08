@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "20261208_evidence_uniqueness"
+HEAD = "20261209_growth_diagnostics"
 OWNERSHIP = "20261207_research_run_ownership"
 PRIOR = "20261204_fix_report_links"
 
@@ -52,6 +52,10 @@ def test_upgrade_head_creates_usage_table_and_unique_report_index(tmp_path):
         assert "usage_records" in tables
         run_columns = {row[1] for row in conn.execute("PRAGMA table_info('research_runs')")}
         assert {"worker_id", "lease_expires_at"} <= run_columns
+        diagnostic_run_columns = {row[1] for row in conn.execute("PRAGMA table_info('diagnostic_runs')")}
+        diagnostic_finding_columns = {row[1] for row in conn.execute("PRAGMA table_info('diagnostic_findings')")}
+        assert "summary" in diagnostic_run_columns
+        assert "metadata_json" in diagnostic_finding_columns
         indexes = _indexes(conn, "intelligence_reports")
         assert indexes.get("uq_intelligence_reports_run_id") == 1  # unique
         assert "ix_intelligence_reports_run_id" not in indexes

@@ -17,6 +17,8 @@ class DiagnosticRun(Base, TimestampMixin):
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     ai_usage_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     input_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Founder-facing overall assessment of the growth engine.
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DiagnosticFinding(Base, TimestampMixin):
@@ -35,3 +37,7 @@ class DiagnosticFinding(Base, TimestampMixin):
     root_cause_hypothesis: Mapped[str | None] = mapped_column(Text, nullable=True)
     validation_method: Mapped[str | None] = mapped_column(Text, nullable=True)
     suggested_next_step: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Structured diagnosis attributes: impact, urgency, effort, priority,
+    #: evidence basis, why it matters, confidence basis, missing information.
+    #: Kept in JSON so the existing text columns and older rows stay valid.
+    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)

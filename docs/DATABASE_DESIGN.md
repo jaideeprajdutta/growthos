@@ -58,8 +58,9 @@ Alembic revision history:
 | `20261206_report_run_uniqueness` | Unique `intelligence_reports.run_id` (duplicate legacy reports keep their rows with a null run link) |
 | `20261207_research_run_ownership` | Worker ownership lease columns (`worker_id`, `lease_expires_at`) on `research_runs` |
 | `20261208_evidence_uniqueness` | Unique `(evidence.run_id, evidence.source_url)`; duplicate rows are kept and re-addressed as `#legacy-<id>` |
+| `20261209_growth_diagnostics` | Persisted growth assessment on `diagnostic_runs` and structured diagnosis attributes on `diagnostic_findings` |
 
-The Alembic head is `20261208_evidence_uniqueness`; apply it with `alembic upgrade head` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation"). The revisions were verified against temporary SQLite databases (`backend/tests/test_migrations.py`) and a disposable PostgreSQL 18 cluster (`backend/tests/test_postgres_integration.py`, run with `TEST_POSTGRES_URL`); they have not been applied to the deployed Supabase database from this environment.
+The Alembic head is `20261209_growth_diagnostics`; apply it with `alembic upgrade head` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` → "Migrations and data preservation"). The revisions were verified against temporary SQLite databases (`backend/tests/test_migrations.py`) and a disposable PostgreSQL 18 cluster (`backend/tests/test_postgres_integration.py`, run with `TEST_POSTGRES_URL`); they have not been applied to the deployed Supabase database from this environment.
 
 ## Conventions
 

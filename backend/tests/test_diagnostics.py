@@ -37,8 +37,12 @@ def test_generate_diagnostics_persists_run_and_findings(db):
     findings = db.execute(select(DiagnosticFinding).where(DiagnosticFinding.company_id == company.id)).scalars().all()
     assert len(findings) == 1
     assert findings[0].dimension == "acquisition"
-    assert findings[0].category == "confirmed_issue"
-    assert findings[0].severity == 4
+    # No evidence was cited, so an unverified issue is never persisted as confirmed.
+    assert findings[0].category == "potential_bottleneck"
+    assert findings[0].severity == 4  # legacy severity maps to impact
     assert findings[0].confidence == pytest.approx(0.7)
+    assert findings[0].metadata_json["evidenceBasis"] == "hypothesis"
+    assert "hypothesis" in findings[0].metadata_json["missingInformation"]
+    assert run.summary == "Acquisition is weak."
     other_findings = db.execute(select(DiagnosticFinding).where(DiagnosticFinding.company_id == other.id)).scalars().all()
     assert other_findings == []

@@ -22,14 +22,15 @@ router = APIRouter(tags=["diagnostics"])
 @router.post("/companies/{company_id}/diagnostics/generate", response_model=DiagnosticRunOut)
 def generate_diagnostic(
     company_id: str,
+    force: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     workspace: Workspace = Depends(get_workspace),
 ) -> DiagnosticRunOut:
-    """Run the diagnostic engine for a company."""
+    """Run the diagnostic engine for a company (repeat clicks reuse the run)."""
     company_repository.require_company(db, company_id, workspace.id)
     with usage_scope(workspace.id, current_user.id):
-        run = generate_diagnostics(db, company_id)
+        run = generate_diagnostics(db, company_id, force=force)
     metadata = {"companyId": company_id, "diagnosticRunId": run.id}
     analytics_service.track_record(db, current_user, workspace.id, "diagnosis_started", run.id, metadata)
     analytics_service.track_record(db, current_user, workspace.id, "diagnosis_completed", run.id, metadata)

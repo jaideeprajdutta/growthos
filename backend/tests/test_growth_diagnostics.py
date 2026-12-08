@@ -1,0 +1,146 @@
+"""Stage 2 growth diagnostics: prioritisation, dedupe, persistence, idempotency."""
+
+from unittest.mock import patch
+
+from sqlalchemy import select
+
+from app.ai.client import StructuredResult, Usage
+from app.diagnostics import generate_diagnostics
+from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
+from app.models import DiagnosticFinding
+from tests.helpers import make_company
+
+
+def finding(**overrides) -> DiagnosticFindingPayload:
+    values = dict(
+        dimension="positioning",
+        problem_statement="Value proposition is unclear.",
+        description="The homepage lists features without naming an audience.",
+        category="potential_bottleneck",
+        confidence=0.6,
+        impact=4,
+        urgency=3,
+        effort=2,
+    )
+    values.update(overrides)
+    return DiagnosticFindingPayload(**values)
+
+
+def payload(findings) -> DiagnosticsPayload:
+    return DiagnosticsPayload(
+        summary="Positioning and conversion are the main constraints.",
+        overall_confidence=0.65,
+        findings=findings,
+    )
+
+
+def generate(db, company, data, *, force=False):
+    result = StructuredResult(data, Usage(10, 5, "test-model"), "test-model")
+    with patch("app.diagnostics.run.generate_structured", return_value=result) as mocked:
+        run = generate_diagnostics(db, company.id, force=force)
+    return run, mocked
+
+
+def findings_for(db, run_id):
+    return db.execute(
+        select(DiagnosticFinding)
+        .where(DiagnosticFinding.run_id == run_id)
+        .order_by(DiagnosticFinding.created_at, DiagnosticFinding.id)
+    ).scalars().all()
+
+
+def test_prioritises_by_impact_urgency_confidence_and_effort(db):
+    company = make_company(db)
+    high = finding(
+        dimension="conversion",
+        problem_statement="Checkout friction is high.",
+        impact=5,
+        urgency=5,
+        confidence=0.9,
+        effort=1,
+    )
+    low = finding(
+        dimension="retention",
+        problem_statement="Onboarding email cadence is unknown.",
+        impact=2,
+        urgency=2,
+        confidence=0.4,
+        effort=4,
+    )
+
+    run, _ = generate(db, company, payload([low, high]))
+
+    by_dimension = {row.dimension: row for row in findings_for(db, run.id)}
+    assert (
+        by_dimension["conversion"].metadata_json["priority"]
+        > by_dimension["retention"].metadata_json["priority"]
+    )
+
+
+def test_duplicate_diagnoses_are_merged_keeping_the_stronger_one(db):
+    company = make_company(db)
+    first = finding(problem_statement="Value proposition is unclear.", impact=5)
+    duplicate = finding(problem_statement="Value proposition is unclear!", impact=2)
+
+    run, _ = generate(db, company, payload([first, duplicate]))
+
+    rows = findings_for(db, run.id)
+    assert len(rows) == 1
+    assert rows[0].metadata_json["impact"] == 5
+
+
+def test_summary_and_confidence_are_persisted(db):
+    company = make_company(db)
+
+    run, _ = generate(db, company, payload([finding()]))
+
+    assert run.summary == "Positioning and conversion are the main constraints."
+    assert run.ai_usage_json["overall_confidence"] == 0.65
+    assert run.ai_usage_json["dimension_counts"] == {"positioning": 1}
+    assert run.ai_usage_json["source_diversity"]["totalRecords"] == 0
+
+
+def test_repeated_request_reuses_the_persisted_run(db):
+    company = make_company(db)
+    first, _ = generate(db, company, payload([finding()]))
+
+    second = generate_diagnostics(db, company.id)
+
+    assert second.id == first.id
+
+
+def test_force_generates_a_new_run(db):
+    company = make_company(db)
+    first, _ = generate(db, company, payload([finding()]))
+
+    second, _ = generate(db, company, payload([finding()]), force=True)
+
+    assert second.id != first.id
+
+
+def test_all_ten_growth_dimensions_are_accepted(db):
+    company = make_company(db)
+    dimensions = [
+        "icp_segments",
+        "positioning",
+        "acquisition",
+        "conversion",
+        "activation",
+        "retention",
+        "monetization",
+        "expansion",
+        "sales_gtm",
+        "growth_operations",
+    ]
+    findings = [
+        finding(
+            dimension=dimension,
+            problem_statement=f"Distinct problem for {dimension}.",
+            description=f"Evidence-backed observation for {dimension}.",
+        )
+        for dimension in dimensions
+    ]
+
+    run, _ = generate(db, company, payload(findings))
+
+    assert {row.dimension for row in findings_for(db, run.id)} == set(dimensions)

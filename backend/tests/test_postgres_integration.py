@@ -66,6 +66,9 @@ def _workspace(session) -> Workspace:
 def test_advisory_lock_admits_exactly_one_research_start(pg_session, monkeypatch):
     """The real pg_advisory_xact_lock path, with independent connections."""
     _session, factory = pg_session
+    # The workspace cap is disabled during development; enable it here so the
+    # advisory-lock admission path is actually observable.
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
     monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
     monkeypatch.setattr(settings, "research_runs_per_user_per_day", 10)
 
