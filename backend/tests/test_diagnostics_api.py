@@ -25,6 +25,8 @@ def test_generate_diagnostics_endpoint(client):
     with patch("app.diagnostics.run.generate_structured", return_value=result):
         response = client.post(f"/api/v1/companies/{company['id']}/diagnostics/generate")
     assert response.status_code == 200
+    # Explicit ten-dimension assessments are part of the public contract.
+    assert len(response.json()["dimensionAssessments"]) == 10
     assert response.json()["companyId"] == company["id"]
 
     findings = client.get(f"/api/v1/companies/{company['id']}/diagnostic-findings").json()

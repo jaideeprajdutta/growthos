@@ -411,6 +411,7 @@ export interface DiagnosticRun {
   inputSummary: string | null;
   summary?: string | null;
   overallConfidence?: number | null;
+  dimensionAssessments?: { dimension: string; status: string; rationale: string }[];
   createdAt: string;
   updatedAt: string;
 }

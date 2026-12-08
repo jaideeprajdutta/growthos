@@ -42,6 +42,14 @@ const DIMENSIONS: { key: string; label: string }[] = [
   { key: "growth_operations", label: "Growth operations" },
 ];
 
+const DIMENSION_STATUS_LABELS: Record<string, string> = {
+  problem_identified: "problem found",
+  opportunity_identified: "opportunity",
+  no_substantiated_problem: "no issue found",
+  insufficient_evidence: "insufficient evidence",
+  not_applicable: "not applicable",
+};
+
 const DIAGNOSIS_LABELS = [
   { label: "Confirmed issues", message: "No confirmed issues recorded yet." },
   { label: "Potential bottlenecks", message: "No bottlenecks identified yet." },
@@ -317,16 +325,25 @@ function DiagnosticsSection({
         <div className="flex flex-wrap gap-1.5" aria-label="Growth dimensions">
           {DIMENSIONS.map((dimension) => {
             const count = list.filter((item) => item.dimension === dimension.key).length;
+            const assessment = latest?.dimensionAssessments?.find((item) => item.dimension === dimension.key);
+            const status = assessment?.status ?? (count > 0 ? "problem_identified" : "insufficient_evidence");
+            const label = DIMENSION_STATUS_LABELS[status] ?? status.replace(/_/g, " ");
+            const positive = status === "problem_identified" || status === "opportunity_identified";
             return (
               <span
                 key={dimension.key}
+                title={assessment?.rationale ?? undefined}
                 className={cn(
                   "rounded-[3px] border px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.1em]",
-                  count > 0 ? "border-accent/40 bg-accent-soft/30 text-accent-text" : "border-line bg-bg-raised text-fg-subtle"
+                  positive
+                    ? "border-accent/40 bg-accent-soft/30 text-accent-text"
+                    : status === "insufficient_evidence"
+                      ? "border-line bg-bg-muted text-fg-subtle"
+                      : "border-line bg-bg-raised text-fg-muted"
                 )}
               >
-                {dimension.label}
-                {count > 0 ? ` · ${count}` : ""}
+                {dimension.label} · {label}
+                {count > 0 ? ` (${count})` : ""}
               </span>
             );
           })}

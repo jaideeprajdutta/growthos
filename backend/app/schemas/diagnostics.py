@@ -17,6 +17,8 @@ class DiagnosticRunOut(BaseModel):
     inputSummary: Optional[str]
     summary: Optional[str] = None
     overallConfidence: Optional[float] = None
+    #: Explicit status for all ten dimensions (not hidden in ai_usage).
+    dimensionAssessments: list[dict] = []
     createdAt: datetime
     updatedAt: datetime
 
@@ -32,6 +34,7 @@ def diagnostic_run_out(run: DiagnosticRun) -> DiagnosticRunOut:
         inputSummary=run.input_summary,
         summary=run.summary,
         overallConfidence=usage.get("overall_confidence"),
+        dimensionAssessments=usage.get("dimension_assessments") or [],
         createdAt=run.created_at,
         updatedAt=run.updated_at,
     )
