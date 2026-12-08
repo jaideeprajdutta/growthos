@@ -7,6 +7,7 @@ from app.ai.client import AIError, Usage
 from app.models import Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
 from app.research.report import (
     MAX_EVIDENCE_RECORDS,
+    REPORT_AI_TIMEOUT_SECONDS,
     ReportGenerationError,
     ReportValidationError,
     SECTION_NAMES,
@@ -23,9 +24,11 @@ class FakeAIClient:
     def __init__(self, payload):
         self.payload = payload
         self.calls = 0
+        self.timeouts: list[float] = []
 
     def generate_json(self, schema, prompt, system_prompt=None, timeout=60.0):
         self.calls += 1
+        self.timeouts.append(timeout)
         if isinstance(self.payload, Exception):
             raise self.payload
         return self.payload, Usage(input_tokens=10, output_tokens=20, model="fake-model")
@@ -92,6 +95,15 @@ def add_evidence(db, run, url, statement, *, excerpt="Acme excerpt " * 20, relia
     db.commit()
     db.refresh(row)
     return row
+
+
+def test_report_generation_uses_the_long_background_timeout(db):
+    _company, run, rows = make_run_with_evidence(db)
+    client = FakeAIClient(draft([rows[0].id]))
+
+    generate_run_report(db, run, client=client, retries=1)
+
+    assert client.timeouts == [REPORT_AI_TIMEOUT_SECONDS]
 
 
 def test_single_domain_evidence_caps_confidence(db):

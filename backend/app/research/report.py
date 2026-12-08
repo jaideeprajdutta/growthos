@@ -236,6 +236,12 @@ def _next_version(db: Session, company_id: str) -> int:
     return (latest.version + 1) if latest is not None else 1
 
 
+# A 12-section report with findings is a long generation. The generic 60 s AI
+# timeout is tuned for interactive calls and expired on this prompt in
+# production; background report generation gets a bounded, longer window.
+REPORT_AI_TIMEOUT_SECONDS = 180.0
+
+
 def generate_run_report(
     db: Session,
     run: ResearchRun,
@@ -243,6 +249,7 @@ def generate_run_report(
     client=None,
     retries: int = 3,
     usage_guard=None,
+    timeout: float = REPORT_AI_TIMEOUT_SECONDS,
 ) -> IntelligenceReport:
     """Generate and persist one report for ``run`` (idempotent per run).
 
@@ -267,6 +274,7 @@ def generate_run_report(
         client=client,
         retries=retries,
         usage_guard=usage_guard,
+        timeout=timeout,
     )
     draft = result.result
     usage = result.usage
