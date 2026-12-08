@@ -155,10 +155,76 @@ def test_production_pool_excludes_trial_development_and_paid():
     assert not provider_eligible("cohere", "production")
     assert not provider_eligible("sambanova", "production")
     assert not provider_eligible("openai", "production")
-    assert provider_eligible("openai", "production", preferred=True)
+    assert not provider_eligible("anthropic", "production")
+    assert not provider_eligible("cohere", "production")
+    assert not provider_eligible("nvidia", "production")
+    assert provider_eligible("openai", "development")
     assert provider_eligible("cohere", "development")
     assert provider_eligible("nvidia", "development")
     assert not provider_eligible("sambanova", "development")
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "cohere", "nvidia", "sambanova"])
+def test_non_pool_providers_cannot_enter_production_through_any_override(monkeypatch, provider):
+    """AI_PROVIDER + AI_FALLBACK_ORDER + key + model must not activate them."""
+    _clear_caches(
+        monkeypatch,
+        keys={provider: "key", "gemini": "key"},
+        models={provider: "some-model"},
+        order=[provider, "gemini"],
+        environment="production",
+    )
+    monkeypatch.setattr(settings, "ai_provider", provider)  # AI_PROVIDER override
+    try:
+        assert get_ai_client().providers == ["gemini"]
+    finally:
+        get_ai_client.cache_clear()
+
+
+@pytest.mark.parametrize("provider", ["openai", "cohere", "nvidia", "sambanova"])
+def test_production_with_only_a_non_pool_provider_fails_closed(monkeypatch, provider):
+    _clear_caches(
+        monkeypatch,
+        keys={provider: "key"},
+        models={provider: "some-model"},
+        order=[provider],
+        environment="production",
+    )
+    monkeypatch.setattr(settings, "ai_provider", provider)
+    try:
+        assert get_ai_client() is None
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_ai_model_and_legacy_key_cannot_activate_a_paid_provider(monkeypatch):
+    _clear_caches(
+        monkeypatch,
+        keys={"openai": "legacy-key"},
+        models={},
+        order=["openai"],
+        environment="production",
+    )
+    monkeypatch.setattr(settings, "ai_provider", "openai")
+    monkeypatch.setattr(settings, "ai_model", "gpt-4o-mini")
+    try:
+        assert get_ai_client() is None
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_paid_and_trial_providers_remain_available_in_development(monkeypatch):
+    _clear_caches(
+        monkeypatch,
+        keys={"openai": "key", "cohere": "key", "nvidia": "key"},
+        models={"cohere": "cohere-model", "nvidia": "nvidia-model"},
+        order=["openai", "cohere", "nvidia"],
+        environment="development",
+    )
+    try:
+        assert get_ai_client().providers == ["openai", "cohere", "nvidia"]
+    finally:
+        get_ai_client.cache_clear()
 
 
 def test_default_fallback_order_is_the_production_pool():

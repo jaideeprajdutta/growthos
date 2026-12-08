@@ -42,20 +42,22 @@ def provider_tier(provider: str) -> str:
     return "paid"
 
 
-def provider_eligible(provider: str, environment: str, *, preferred: bool = False) -> bool:
+def provider_eligible(provider: str, environment: str) -> bool:
     """Whether a provider may join the chain in this environment.
 
-    Production defaults to the zero-cost pool. Development/trial providers are
-    allowed outside production; paid providers only when explicitly preferred
-    or outside production. SambaNova stays disabled until no-cost access is real.
+    Production fails closed to the zero-cost pool: no environment override
+    (AI_PROVIDER, AI_FALLBACK_ORDER, model or key variables) can activate a
+    trial, development, paid or disabled provider there. Outside production all
+    adapters remain available for local development and testing. SambaNova
+    stays disabled everywhere until no-cost access is real.
     """
     tier = provider_tier(provider)
     if tier == "production":
         return True
-    if tier in ("development", "trial"):
-        return environment != "production"
-    if tier == "paid":
-        return preferred or environment != "production"
+    if environment == "production":
+        return False
+    if tier in ("development", "trial", "paid"):
+        return True
     return False
 
 
@@ -169,9 +171,7 @@ def get_ai_client() -> AIClient | None:
         if provider in settings.ai_disabled_providers:
             logger.info("AI provider %s is disabled by AI_DISABLED_PROVIDERS", provider)
             continue
-        if not provider_eligible(
-            provider, settings.environment, preferred=(provider == settings.ai_provider)
-        ):
+        if not provider_eligible(provider, settings.environment):
             logger.info("AI provider %s is not eligible in %s", provider, settings.environment)
             continue
         seen.add(provider)

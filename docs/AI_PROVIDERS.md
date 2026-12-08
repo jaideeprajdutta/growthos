@@ -22,11 +22,11 @@ Eligibility is about genuine ongoing no-cost access, not adapter support.
 | OpenAI | paid; not in the default pool | `OpenAIClient` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | `OPENAI_MODEL` | strict JSON schema |
 | Anthropic | paid; not in the default pool | `AnthropicClient` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | forced tool use |
 
-In **production**, only the production pool is eligible (a paid provider can
-join only when explicitly set as `AI_PROVIDER`). NVIDIA and Cohere are eligible
-only outside production. SambaNova stays disabled unless genuine no-cost access
-is established in code and configuration. Development/trial providers never
-enter the production fallback order by default.
+In **production**, only the production pool is eligible and the chain fails
+closed: no environment override (`AI_PROVIDER`, `AI_FALLBACK_ORDER`, model or
+key variables) can activate a trial, development or paid provider. NVIDIA and
+Cohere are eligible only outside production. SambaNova stays disabled unless
+genuine no-cost access is established in code and configuration.
 
 ### Model verification
 
