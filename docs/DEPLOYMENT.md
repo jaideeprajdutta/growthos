@@ -109,6 +109,7 @@ Set the environment variables:
 | `ADMIN_EMAILS` | No | Comma-separated product-owner emails allowed to use `/admin` analytics/feedback. Leave unset until a real admin account exists. |
 | `ENABLE_API_DOCS` | No | `false` (default in production). Set `true` only if API docs must be public. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | No | Leave unset. AI features return 503 without credentials. |
+| `<PROVIDER>_API_KEY`, `<PROVIDER>_MODEL` | No | Optional multi-provider failover (Gemini, Groq, Cloudflare, SambaNova, NVIDIA NIM, Cohere, OpenAI, Anthropic). See [AI_PROVIDERS.md](AI_PROVIDERS.md) for priority, limits and setup links. |
 
 Wait for the deploy to finish, then verify:
 
