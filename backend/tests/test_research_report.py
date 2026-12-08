@@ -97,6 +97,55 @@ def add_evidence(db, run, url, statement, *, excerpt="Acme excerpt " * 20, relia
     return row
 
 
+def test_unsupported_led_by_is_repaired_not_rejected(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    funding = add_evidence(db, run, "https://acme.test/blog", "We raised an $8M seed round from Peak XV.")
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["company_overview"] = "The $8M round was led by Peak XV."
+    client = FakeAIClient(draft([funding.id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.sections["company_overview"] == "The $8M round was from Peak XV."
+    assert any(
+        "Reworded unsupported 'led by'" in item for item in report.ai_usage_json["evidence_limitations"]
+    )
+
+
+def test_led_by_is_kept_when_the_evidence_states_it(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    funding = add_evidence(db, run, "https://acme.test/blog", "The round was led by Peak XV.")
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["company_overview"] = "The round was led by Peak XV."
+    client = FakeAIClient(draft([funding.id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert "led by" in report.sections["company_overview"]
+
+
+def test_typical_run_evidence_fits_the_context_budget(db):
+    company = make_company(db)
+    run = ResearchRun(company_id=company.id, source_url="https://acme.test/", status="completed")
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    for index in range(28):
+        add_evidence(
+            db,
+            run,
+            f"https://acme.test/page-{index}",
+            f"Statement {index} " + "x" * 80,
+            excerpt="y" * 400,
+            reliability={"category": "product"},
+        )
+
+    rows, truncated = collect_evidence(db, run)
+
+    assert len(rows) == 28  # a full pilot run is no longer cut off
+    assert truncated is False
+
+
 def test_report_generation_uses_the_long_background_timeout(db):
     _company, run, rows = make_run_with_evidence(db)
     client = FakeAIClient(draft([rows[0].id]))
@@ -198,7 +247,7 @@ def test_registered_office_is_not_accepted_as_headquarters(db):
         generate_run_report(db, run, client=client, retries=1)
 
 
-def test_lead_investor_wording_requires_source_support(db):
+def test_lead_investor_wording_is_repaired_when_unsupported(db):
     _company, run, _rows = make_run_with_evidence(db)
     funding = add_evidence(
         db,
@@ -211,8 +260,14 @@ def test_lead_investor_wording_requires_source_support(db):
     payload["findings"][0]["description"] = "The $8M round was led by Peak XV."
     client = FakeAIClient(payload)
 
-    with pytest.raises(ReportValidationError, match="led by"):
-        generate_run_report(db, run, client=client, retries=1)
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    stored = db.execute(
+        select(IntelligenceFinding).where(IntelligenceFinding.report_id == report.id)
+    ).scalars().one()
+    assert "led by" not in (stored.description or "")
+    assert "from Peak XV" in (stored.description or "")
+    assert any("Reworded unsupported 'led by'" in item for item in report.ai_usage_json["evidence_limitations"])
 
 
 def test_role_contradiction_is_rejected(db):

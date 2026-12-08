@@ -21,7 +21,7 @@ from app.models import (
 )
 from app.repositories import company_repository
 from app.research import jobs
-from app.research.agents import ResearchOutcome
+from app.research.agents import AgentOutcome, ResearchOutcome
 from app.research.discovery import DiscoveryResult
 from app.research.report import SECTION_NAMES, generate_run_report
 from tests.conftest import TestSessionLocal
@@ -140,6 +140,44 @@ def test_agent_checkpoints_survive_the_final_run_commit(db, monkeypatch):
         assert entries["competitors"]["status"] == "failed"
         assert "worker ended" in entries["competitors"]["detail"]
         assert stored.config_json["discovery"]["providers"][0]["provider"] == "company-sitemap"
+    finally:
+        session.close()
+
+
+def test_execute_run_reconciles_missing_agent_checkpoints(db, monkeypatch):
+    """A lost mid-run checkpoint is repaired from the actual agent outcome."""
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    company = make_company(db)
+    db.close()
+    session = TestSessionLocal()
+    run = ResearchRun(company_id=company.id, source_url="https://8.8.8.8/")
+    session.add(run)
+    session.commit()
+    run_id = run.id
+    session.close()
+
+    outcome = ResearchOutcome(
+        pages=[],
+        agents=[
+            AgentOutcome(
+                key="competitors",
+                label="Competitors",
+                status="skipped",
+                detail="No competitor sources were discoverable.",
+            )
+        ],
+    )
+    monkeypatch.setattr(jobs, "run_research", lambda url, **kwargs: outcome)
+    monkeypatch.setattr(jobs, "get_ai_client", lambda: None)
+
+    jobs._execute_run(run_id)
+
+    session = TestSessionLocal()
+    try:
+        stored = session.get(ResearchRun, run_id)
+        entry = next(item for item in stored.config_json["agents"] if item["key"] == "competitors")
+        assert entry["status"] == "skipped"
+        assert "No competitor sources" in entry["detail"]
     finally:
         session.close()
 

@@ -373,6 +373,10 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 # configured models can see images. Text research continues.
                 vision_analyzer=build_vision_analyzer(get_ai_client(), usage_guard=ai_guard),
             )
+            # Reconcile with the actual outcomes: a checkpoint write can fail
+            # mid-run, and the run must still end with the true agent statuses.
+            for agent_outcome in outcome.agents:
+                checkpoint(agent_outcome)
             finalize_agent_states()
             pages = [page for page, _agent in outcome.pages]
             agent_by_url = {page.url: agent for page, agent in outcome.pages}

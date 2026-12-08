@@ -177,7 +177,9 @@ def _hq_issues(claim: str, evidence_text: str, finding_index: int | None) -> lis
 def _lead_investor_issues(claim: str, evidence_text: str, finding_index: int | None) -> list[ValidationIssue]:
     if not re.search(r"\bled by\b", claim, re.I):
         return []
-    if re.search(r"\bled\b", evidence_text, re.I):
+    # Only the exact claim wording in the evidence establishes a lead investor;
+    # an unrelated "led to" must not make "led by" pass.
+    if re.search(r"\bled by\b", evidence_text, re.I):
         return []
     if re.search(r"\b(raised|round|funding|investors?|backed)\b", evidence_text, re.I):
         return [
@@ -189,6 +191,33 @@ def _lead_investor_issues(claim: str, evidence_text: str, finding_index: int | N
             )
         ]
     return []
+
+
+def repair_lead_wording(draft, evidence_rows) -> list[str]:
+    """Rewrite an unsupported 'led by' to the evidence's 'from' wording.
+
+    Rejecting the whole draft made the model repeat the same phrase and burn
+    report attempts. The correction is deterministic, keeps every finding, and
+    is recorded as an explicit limitation rather than silently applied.
+    """
+    evidence_text = _evidence_text(evidence_rows)
+    if re.search(r"\bled by\b", evidence_text, re.I):
+        return []
+
+    corrections: list[str] = []
+
+    def repair(text: str | None) -> str:
+        if not text or not re.search(r"\bled by\b", text, re.I):
+            return text or ""
+        corrections.append("Reworded unsupported 'led by' to 'from' (the evidence only lists funding participants).")
+        return re.sub(r"\bled by\b", "from", text, flags=re.I)
+
+    draft.executive_summary = repair(draft.executive_summary)
+    for name in draft.sections.model_dump():
+        setattr(draft.sections, name, repair(getattr(draft.sections, name)))
+    for finding in draft.findings:
+        finding.description = repair(finding.description)
+    return list(dict.fromkeys(corrections))
 
 
 def _pricing_warnings(claim: str, evidence_text: str) -> list[str]:

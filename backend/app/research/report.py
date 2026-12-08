@@ -26,8 +26,11 @@ from app.research import evidence_quality, report_validation
 
 logger = logging.getLogger("growthos.research.report")
 
-MAX_EVIDENCE_RECORDS = 40
-MAX_EVIDENCE_CHARS = 20_000
+# Gemini's context is far larger than the old 20k budget; 40k keeps a full
+# pilot run's evidence (product, pricing, news, legal) instead of dropping the
+# tail after ranking.
+MAX_EVIDENCE_RECORDS = 60
+MAX_EVIDENCE_CHARS = 40_000
 MAX_EXCERPT_CHARS = 800
 
 SECTION_NAMES = (
@@ -281,6 +284,13 @@ def generate_run_report(
     usage = result.usage
     evidence_by_id = {row.id: row for row in evidence_rows}
     validate_draft(draft, evidence_by_id)
+
+    # Correct unsupported wording deterministically before validating: a
+    # repeated "led by" must not fail the same report over and over.
+    corrections = report_validation.repair_lead_wording(draft, evidence_rows)
+    for correction in corrections:
+        if correction not in draft.evidence_limitations:
+            draft.evidence_limitations.append(correction)
 
     # Claim-level checks beyond numeric grounding: contradictions, unsupported
     # wording, incomplete pricing and low-support "facts" (downgraded, not
