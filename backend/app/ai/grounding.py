@@ -82,6 +82,8 @@ _NEGATED_EXISTENCE_RE = re.compile(
 )
 
 _NUMBER_RE = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)*")
+# Longest/most specific forms first. Aliases on both sides map to one code so
+# "per year" and "yearly" agree, while a different value or unit still fails.
 _UNIT_WORDS: tuple[tuple[str, str], ...] = (
     ("million", "m"),
     ("billions", "b"),
@@ -91,13 +93,45 @@ _UNIT_WORDS: tuple[tuple[str, str], ...] = (
     ("mil", "m"),
     ("mm", "m"),
     ("thousand", "k"),
-    ("months", "mo"),
-    ("month", "mo"),
+    ("per annum", "yr"),
+    ("annually", "yr"),
+    ("annual", "yr"),
+    ("yearly", "yr"),
     ("years", "yr"),
     ("year", "yr"),
+    ("quarterly", "qtr"),
+    ("quarters", "qtr"),
+    ("quarter", "qtr"),
+    ("months", "mo"),
+    ("monthly", "mo"),
+    ("month", "mo"),
+    ("weekly", "wk"),
+    ("weeks", "wk"),
+    ("week", "wk"),
+    ("daily", "day"),
+    ("days", "day"),
+    ("day", "day"),
+    ("hourly", "hr"),
+    ("hours", "hr"),
+    ("hour", "hr"),
     ("m", "m"),
     ("b", "b"),
 )
+
+# Structured annotations are metadata, not factual claims:
+#   Confidence: 0.40 · Severity: high · Confidence score = 0.8
+# A separator is required so ordinary prose ("customer confidence rose 92%")
+# is still validated.
+_METADATA_ANNOTATION_RE = re.compile(
+    r"\b(?:confidence|severity)(?:\s+(?:score|level|rating))?\s*[:=]\s*"
+    r"(?:\d+(?:\.\d+)?\s*%?|high|medium|low|critical|info|warning|error)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_metadata_annotations(text: str) -> str:
+    """Remove confidence/severity labels while keeping the surrounding claim."""
+    return _METADATA_ANNOTATION_RE.sub(" ", text or "")
 
 
 def numeric_tokens(text: str) -> set[str]:
@@ -145,6 +179,16 @@ def _sentences(text: str) -> list[str]:
     return [part.strip() for part in parts if len(part.strip()) > 0]
 
 
+def _claim_sentences(text: str) -> list[str]:
+    """Sentences with metadata annotations removed, ready for claim checks."""
+    sentences = []
+    for sentence in _sentences(_clean(text)):
+        stripped = strip_metadata_annotations(sentence).strip()
+        if stripped:
+            sentences.append(stripped)
+    return sentences
+
+
 def _is_qualified(sentence: str) -> bool:
     lowered = sentence.lower()
     return any(marker in lowered for marker in _UNCERTAINTY_MARKERS)
@@ -168,11 +212,11 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
         unsupported.append(cleaned)
 
     supported = supporting_tokens(supporting_statements)
-    for sentence in _sentences(_clean(text)):
+    for sentence in _claim_sentences(text):
         if numeric_tokens(sentence) - supported:
             _flag(sentence)
 
-    for sentence in _sentences(_clean(text)):
+    for sentence in _claim_sentences(text):
         lowered = sentence.lower()
         if _ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)

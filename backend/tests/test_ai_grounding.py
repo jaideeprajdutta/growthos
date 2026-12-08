@@ -70,6 +70,35 @@ def test_numeric_tokens_are_canonicalized():
     assert numeric_tokens("under 20 seconds") == {"20|"}
 
 
+def test_yearly_and_per_year_are_equivalent():
+    assert numeric_tokens("$1,000 yearly") == numeric_tokens("$1,000 per year") == {"1000|yr"}
+
+
+@pytest.mark.parametrize("alias", ["yearly", "annual", "annually", "per year", "a year"])
+def test_year_aliases_normalize(alias):
+    assert numeric_tokens(f"$1,000 {alias}") == {"1000|yr"}
+
+
+def test_mismatched_amount_or_unit_is_still_rejected():
+    assert find_unsupported_claims("The cap is $2,000 yearly.", ["The cap is $1,000 per year."]) != []
+    assert find_unsupported_claims("The fee is $1,000 monthly.", ["The fee is $1,000 per year."]) != []
+
+
+def test_confidence_and_severity_annotations_are_ignored():
+    assert find_unsupported_claims("Confidence: 0.40.", []) == []
+    assert find_unsupported_claims("Severity: high.", []) == []
+    assert find_unsupported_claims("Finding summary. Confidence: 0.4. Severity: medium.", []) == []
+
+
+def test_real_claims_next_to_metadata_are_still_validated():
+    assert find_unsupported_claims("Confidence: 0.40. The platform raised $8M.", ["Unrelated."]) != []
+    assert find_unsupported_claims("Confidence: 0.40. The platform raised $8M.", ["The platform raised $8M."]) == []
+
+
+def test_prose_containing_confidence_is_not_treated_as_metadata():
+    assert find_unsupported_claims("Customer confidence rose 92%.", ["No numbers here."]) != []
+
+
 def test_supported_numeric_claim_has_no_unsupported_flags():
     assert find_unsupported_claims("Agentcard raised $8M in seed funding.", ["The company raised $8M in seed funding from Peak XV."]) == []
 

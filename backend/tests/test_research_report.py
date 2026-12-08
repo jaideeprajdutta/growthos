@@ -243,6 +243,35 @@ def test_invented_investor_name_is_recorded_as_a_limitation(db):
     assert any("Sequoia" in item for item in report.ai_usage_json["evidence_limitations"])
 
 
+def test_report_accepts_yearly_as_equivalent_to_per_year(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    coverage = add_evidence(
+        db,
+        run,
+        "https://acme.test/vault",
+        "You can be reimbursed up to $250 per item and $1,000 per year.",
+    )
+    payload = draft([coverage.id])
+    payload["findings"][0]["title"] = "Return protection"
+    payload["findings"][0]["description"] = "Return protection covers up to $250 per item ($1,000 yearly max)."
+    client = FakeAIClient(payload)
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.id
+
+
+def test_report_ignores_confidence_annotations_when_grounding(db):
+    _company, run, rows = make_run_with_evidence(db)
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["risks_and_unknowns"] = "Confidence: 0.40."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.id
+
+
 def test_generic_market_filler_is_recorded_as_a_limitation(db):
     _company, run, rows = make_run_with_evidence(db)
     sections = {name: "Covered by evidence." for name in SECTION_NAMES}
