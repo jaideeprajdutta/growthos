@@ -40,11 +40,10 @@ OPERATION_AI_REQUEST = "ai_request"
 
 _ACTIVE_RESEARCH_STATUSES = ("pending", "running")
 
-# TEMPORARY (Stage 1 validation): the per-user daily research cap is disabled
-# so Agent Card and Allbirds can both be revalidated in one day. Restore to
-# True once both reports pass. Usage is still recorded, and the workspace,
-# concurrency and AI-request limits remain enforced.
-ENFORCE_USER_RESEARCH_DAILY_CAP = False
+# The per-user daily research cap is enforced again after Stage 1 validation.
+# Usage is recorded, and the workspace, concurrency and AI-request limits are
+# enforced independently.
+ENFORCE_USER_RESEARCH_DAILY_CAP = True
 
 
 class LimitExceeded(Exception):
