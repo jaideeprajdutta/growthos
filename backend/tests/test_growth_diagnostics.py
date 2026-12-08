@@ -2,9 +2,10 @@
 
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import select
 
-from app.ai.client import StructuredResult, Usage
+from app.ai.client import AIError, StructuredResult, Usage
 from app.diagnostics import generate_diagnostics
 from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
 from app.models import DiagnosticFinding
@@ -116,6 +117,79 @@ def test_force_generates_a_new_run(db):
     second, _ = generate(db, company, payload([finding()]), force=True)
 
     assert second.id != first.id
+
+
+def _result(data):
+    return StructuredResult(data, Usage(5, 5, "test-model"), "test-model")
+
+
+def _bad_finding():
+    return finding(
+        problem_statement="Enterprise pricing is steep.",
+        description="The $60,000 annual commitment blocks seed startups.",
+    )
+
+
+def _good_finding():
+    return finding(
+        dimension="retention",
+        problem_statement="Retention data is missing.",
+        description="No retention evidence is recorded, so this stays unknown.",
+        category="unknown_area",
+    )
+
+
+def test_unsupported_finding_is_repaired_and_kept(db):
+    company = make_company(db)
+    repaired = finding(
+        problem_statement="Enterprise pricing is steep.",
+        description="The published Issuing plan has a monthly subscription fee.",
+    )
+    with patch(
+        "app.diagnostics.run.generate_structured",
+        side_effect=[_result(payload([_bad_finding(), _good_finding()])), _result(repaired)],
+    ):
+        run = generate_diagnostics(db, company.id)
+
+    assert len(findings_for(db, run.id)) == 2
+    assert run.ai_usage_json["rejected_findings"] == []
+
+
+def test_finding_is_rejected_when_repair_is_still_unsupported(db):
+    company = make_company(db)
+    with patch(
+        "app.diagnostics.run.generate_structured",
+        side_effect=[_result(payload([_bad_finding(), _good_finding()])), _result(_bad_finding())],
+    ):
+        run = generate_diagnostics(db, company.id)
+
+    rows = findings_for(db, run.id)
+    assert len(rows) == 1
+    assert rows[0].dimension == "retention"
+    assert len(run.ai_usage_json["rejected_findings"]) == 1
+    assert "$60,000" in run.ai_usage_json["rejected_findings"][0]["reason"]
+
+
+def test_repair_exception_drops_only_the_unsupported_finding(db):
+    company = make_company(db)
+    with patch(
+        "app.diagnostics.run.generate_structured",
+        side_effect=[_result(payload([_bad_finding(), _good_finding()])), AIError("provider down")],
+    ):
+        run = generate_diagnostics(db, company.id)
+
+    assert len(findings_for(db, run.id)) == 1
+    assert len(run.ai_usage_json["rejected_findings"]) == 1
+
+
+def test_total_failure_when_no_finding_can_be_grounded(db):
+    company = make_company(db)
+    with patch(
+        "app.diagnostics.run.generate_structured",
+        side_effect=[_result(payload([_bad_finding()])), _result(_bad_finding())],
+    ):
+        with pytest.raises(AIError):
+            generate_diagnostics(db, company.id)
 
 
 def test_all_ten_growth_dimensions_are_accepted(db):

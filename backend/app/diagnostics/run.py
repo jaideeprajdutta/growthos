@@ -21,7 +21,7 @@ from app.ai.grounding import find_unsupported_claims
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.core.exceptions import DomainValidationError
-from app.diagnostics.schemas import DiagnosticsPayload
+from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
 from app.models import (
     Company,
     CompanyIntelligenceProfile,
@@ -83,6 +83,8 @@ GROWTH_DIMENSIONS = {
 MAX_EVIDENCE_RECORDS = 40
 MAX_EVIDENCE_CHARS = 30_000
 MAX_FINDINGS = 12
+# Repairs are extra AI calls: bound them per run.
+MAX_REPAIR_ATTEMPTS = 3
 # A repeated request inside this window reuses the persisted run instead of
 # paying for another AI generation.
 IDEMPOTENCY_SECONDS = 120
@@ -237,6 +239,49 @@ def _post_process(payload: DiagnosticsPayload, valid_ids: set[str]) -> tuple[lis
     return prepared, sorted(set(invalid_references))
 
 
+def _item_blocks(item: dict) -> list[str]:
+    return [
+        item.get("problem_statement"),
+        item.get("description"),
+        item.get("why_it_matters"),
+        item.get("root_cause_hypothesis"),
+        item.get("suggested_next_step"),
+    ]
+
+
+def _unsupported_blocks(blocks: list[str], statements: list[str]) -> list[str]:
+    return [text for text in blocks if text and find_unsupported_claims(text, statements)]
+
+
+def _repair_prompt(item: dict, evidence_rows: list, feedback: str) -> str:
+    cited = [evidence for evidence in evidence_rows if evidence.id in item["evidence_ids"]]
+    lines = [
+        "Your previous growth-diagnosis finding was rejected by the evidence validator.",
+        f"Validator feedback: {feedback}",
+        "",
+        "Rejected finding:",
+        f"- dimension: {item['dimension']}",
+        f"- problem: {item['problem_statement']}",
+        f"- description: {item['description']}",
+        f"- why it matters: {item['why_it_matters']}",
+        f"- root cause: {item['root_cause_hypothesis']}",
+        f"- next step: {item['suggested_next_step']}",
+        "",
+        "Evidence you may cite (use only these ids):",
+    ]
+    lines += [
+        f"- {evidence.id} | {evidence.source_url} | {evidence.extracted_statement or ''} | {(evidence.supporting_excerpt or '')[:500]}"
+        for evidence in cited
+    ]
+    lines += [
+        "",
+        "Return one corrected finding. Remove or rephrase every claim the evidence does not support.",
+        "Never invent numbers. Keep the same dimension and cite only the evidence ids above.",
+        "If nothing can be supported, use category 'unknown_area' and explain what evidence is missing.",
+    ]
+    return "\n".join(lines)
+
+
 def _fallback_summary(prepared: list[dict]) -> str:
     if not prepared:
         return "No growth diagnosis could be produced from the available evidence."
@@ -318,27 +363,60 @@ def generate_diagnostics(db: Session, company_id: str, force: bool = False) -> D
 
     prepared, invalid_references = _post_process(payload, valid_ids)
 
-    # Numeric/absolute grounding gate over everything the founder will read.
-    cited_statements = [evidence.extracted_statement or "" for evidence in evidence_rows]
-    unsupported: list[str] = []
-    blocks = [payload.summary] if payload.summary else []
+    # Per-finding grounding gate: repair once where possible, then reject only
+    # the unsupported finding. Never discard every valid diagnosis, and never
+    # turn an unsupported number into a fact.
+    kept: list[dict] = []
+    rejected: list[dict] = []
+    repairs = 0
     for item in prepared:
-        blocks += [
-            item["problem_statement"],
-            item["description"],
-            item["why_it_matters"],
-            item["root_cause_hypothesis"],
-            item["suggested_next_step"],
-        ]
-    for text in blocks:
-        if text and find_unsupported_claims(text, cited_statements):
-            unsupported.append(text)
-    if unsupported:
-        raise AIError(
-            "Diagnostics generation rejected: unsupported claims detected. " + "; ".join(unsupported[:5])
-        )
+        statements = [evidence.extracted_statement or "" for evidence in evidence_rows if evidence.id in item["evidence_ids"]]
+        unsupported = _unsupported_blocks(_item_blocks(item), statements)
+        if unsupported and repairs < MAX_REPAIR_ATTEMPTS:
+            repairs += 1
+            try:
+                repaired_result = generate_structured(
+                    DiagnosticFindingPayload,
+                    _repair_prompt(item, evidence_rows, unsupported[0]),
+                    system_prompt=(
+                        "You repair a diagnostic finding so every claim is supported by the cited "
+                        "evidence. Never invent numbers and never upgrade an inference into a fact."
+                    ),
+                )
+                repaired_payload = DiagnosticsPayload(summary="", findings=[repaired_result.result])
+                repaired_items, _ = _post_process(repaired_payload, valid_ids)
+                if repaired_items:
+                    repaired = repaired_items[0]
+                    repaired["dimension"] = item["dimension"]
+                    repaired_statements = [
+                        evidence.extracted_statement or ""
+                        for evidence in evidence_rows
+                        if evidence.id in repaired["evidence_ids"]
+                    ]
+                    if not _unsupported_blocks(_item_blocks(repaired), repaired_statements):
+                        item = repaired
+                        unsupported = []
+            except Exception as exc:  # a failed repair must not abort the run
+                logger.warning("Diagnosis repair failed: %s", exc)
+        if unsupported:
+            rejected.append(
+                {"problem_statement": item["problem_statement"][:200], "reason": unsupported[0][:300]}
+            )
+            continue
+        kept.append(item)
 
-    summary = (payload.summary or "").strip() or _fallback_summary(prepared)
+    if not kept:
+        raise AIError(
+            "Diagnostics generation failed: no finding could be grounded in the available evidence."
+        )
+    prepared = sorted(kept, key=lambda item: (-item["priority"], item["dimension"]))[:MAX_FINDINGS]
+
+    summary = (payload.summary or "").strip()
+    all_statements = [evidence.extracted_statement or "" for evidence in evidence_rows]
+    if summary and find_unsupported_claims(summary, all_statements):
+        rejected.append({"problem_statement": "overall summary", "reason": "unsupported numeric or absolute claim"})
+        summary = ""
+    summary = summary or _fallback_summary(prepared)
     overall_confidence = round(
         payload.overall_confidence
         if payload.findings
@@ -365,6 +443,8 @@ def generate_diagnostics(db: Session, company_id: str, force: bool = False) -> D
             "business_model": company.business_model,
             "source_diversity": evidence_quality.diversity_summary(evidence_rows, company.website),
             "invalid_evidence_references": invalid_references,
+            # Findings excluded after a failed repair, with the exact reason.
+            "rejected_findings": rejected,
         },
         input_summary=prompt[:4000] or None,
     )
