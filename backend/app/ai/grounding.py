@@ -80,6 +80,16 @@ _NEGATED_EXISTENCE_RE = re.compile(
     r"\bno\b[^.;]{0,90}\b(exists|programme|program|feature|integration|option|tool|alternative|support|capability|product|service|market)\b",
     re.IGNORECASE,
 )
+# "The evidence contains no market share data" is a limitation statement, not
+# a negative claim about the company. Genuine "no X exists" claims do not
+# mention evidence/data and are still flagged.
+_EVIDENCE_LIMITATION_RE = re.compile(
+    r"\b(no|not|none|absent|unavailable|insufficient|lacks?|missing)\b[^.]{0,120}"
+    r"\b(evidence|data|metrics?|information|disclosure|sources?|reports?)\b"
+    r"|\b(evidence|data|information|sources?)\b[^.]{0,120}"
+    r"\b(no|not|none|absent|unavailable|insufficient|lacks?|missing)\b",
+    re.IGNORECASE,
+)
 
 _NUMBER_RE = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)*")
 # Longest/most specific forms first. Aliases on both sides map to one code so
@@ -217,6 +227,10 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
             _flag(sentence)
 
     for sentence in _claim_sentences(text):
+        if _EVIDENCE_LIMITATION_RE.search(sentence):
+            # Honest statement about what the evidence lacks; numeric claims
+            # were already checked in the loop above.
+            continue
         lowered = sentence.lower()
         if _ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)

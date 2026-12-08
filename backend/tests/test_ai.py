@@ -169,6 +169,11 @@ def test_generate_structured_validates_and_retries(monkeypatch):
     assert result.result.answer == 5
     assert result.model == "test-model"
     assert client.generate_json.call_count == 2
+    prompts = [call.args[1] for call in client.generate_json.call_args_list]
+    assert "rejected" not in prompts[0]
+    # The retry carries the rejection forward instead of repeating the prompt.
+    assert "rejected" in prompts[1]
+    assert "corrected JSON" in prompts[1]
 
 
 def test_generate_structured_raises_without_client(monkeypatch):

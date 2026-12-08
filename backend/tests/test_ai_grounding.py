@@ -118,6 +118,15 @@ def test_negated_existence_claim_is_flagged():
     assert find_unsupported_claims("No product in the market provides this today.", []) != []
 
 
+def test_evidence_limitation_statements_are_not_negative_claims():
+    text = "The evidence contains no explicit comparative metrics, market share data, or named competitors."
+    assert find_unsupported_claims(text, []) == []
+
+
+def test_numeric_claims_inside_limitation_statements_are_still_checked():
+    assert find_unsupported_claims("The evidence contains no $92B market estimate.", []) != []
+
+
 def test_evidence_reference_markers_are_not_treated_as_numeric_claims():
     """Regression: bracketed evidence IDs like ``[uuid]`` must not be read as numbers."""
     text = "Agentcard is a fintech startup backed by $8M in seed funding. [2998c439-e7b8-4245-ad05-197330e21f02]"

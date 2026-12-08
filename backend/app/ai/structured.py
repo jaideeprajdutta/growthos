@@ -36,8 +36,17 @@ def generate_structured(
     for attempt in range(1, retries + 1):
         try:
             guard_kwargs = {"usage_guard": usage_guard} if usage_guard is not None else {}
+            # Feed the previous rejection back: retrying the identical prompt
+            # just reproduces the same mistake.
+            attempt_prompt = prompt
+            if last_error is not None:
+                attempt_prompt += (
+                    "\n\nYour previous response was rejected: "
+                    + str(last_error)[:500]
+                    + "\nReturn the complete corrected JSON."
+                )
             raw, usage = client.generate_json(
-                schema, prompt, system_prompt=system_prompt, timeout=timeout, **guard_kwargs
+                schema, attempt_prompt, system_prompt=system_prompt, timeout=timeout, **guard_kwargs
             )
             result = schema.model_validate(raw)
             total_tokens = usage.input_tokens + usage.output_tokens
