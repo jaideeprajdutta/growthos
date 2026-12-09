@@ -236,6 +236,7 @@ def _design_json(item: ExperimentDesignPayload, evidence_ids: list[str]) -> dict
         "inconclusiveCriteria": item.inconclusive_criteria.strip(),
         "evidenceIds": evidence_ids,
         "reasoning": item.reasoning.strip(),
+        "baselineGuidance": "",
     }
 
 
@@ -816,6 +817,13 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
             experiment_key = _generation_key(key, hypothesis_key)
             existing_experiment = experiments_by_key.get(experiment_key)
             design_json = _design_json(design, design_cited)
+            # A baseline is a recorded value, never a description. Qualitative
+            # guidance moves to the design so the experiment never implies a
+            # baseline that was not measured.
+            baseline_text = design.baseline_notes.strip()
+            if baseline_text and not re.search(r"\d", baseline_text):
+                design_json["baselineGuidance"] = baseline_text
+                baseline_text = ""
             experiment_priority = scoring.score_experiment(
                 strategy_priority=priority,
                 effort=design_json["effortLevel"],
@@ -873,7 +881,7 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
             experiment.action = (design.intervention or design.execution_method)[:2000]
             experiment.target_audience = design.target_segment[:2000]
             experiment.success_metric = design.primary_metric[:2000]
-            experiment.baseline = design.baseline_notes[:2000]
+            experiment.baseline = baseline_text[:2000]
             experiment.target = design.target_notes[:2000]
             experiment.guardrail_metrics = _clean_list(design.guardrail_metrics, limit=20)
             experiment.owner = ""

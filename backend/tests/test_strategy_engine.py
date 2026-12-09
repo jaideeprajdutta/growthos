@@ -373,6 +373,23 @@ def test_unsupported_experiment_is_repaired(db):
     assert "50%" not in experiment.hypothesis
 
 
+def test_qualitative_baseline_is_guidance_not_a_baseline_value(db):
+    company = make_company(db)
+    evidence, finding = stage_inputs(db, company)
+    qualitative = design(
+        baseline_notes="Measure the current conversion rate before launch.",
+        evidence_ids=[evidence.id],
+    )
+    payload = StrategiesPayload(strategies=[strategy(finding, evidence, experiments=[qualitative])])
+
+    outcome, _ = generate(db, company, payload)
+
+    assert outcome.experiments_created == 1
+    experiment = db.execute(select(Experiment)).scalars().one()
+    assert experiment.baseline == ""
+    assert experiment.design_json["baselineGuidance"] == "Measure the current conversion rate before launch."
+
+
 def test_partial_experiment_failure_keeps_the_strategy_and_valid_experiment(db):
     company = make_company(db)
     evidence, finding = stage_inputs(db, company)

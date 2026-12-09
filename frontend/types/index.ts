@@ -380,6 +380,7 @@ export interface ExperimentDesign {
   inconclusiveCriteria: string;
   evidenceIds: string[];
   reasoning: string;
+  baselineGuidance?: string;
   priorityBreakdown?: Record<string, unknown> | null;
 }
 

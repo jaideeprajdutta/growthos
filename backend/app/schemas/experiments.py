@@ -75,6 +75,7 @@ class ExperimentDesignOut(BaseModel):
     inconclusiveCriteria: str = ""
     evidenceIds: list[str] = []
     reasoning: str = ""
+    baselineGuidance: str = ""
     priorityBreakdown: dict | None = None
 
 
@@ -139,6 +140,7 @@ def _design_out(design: dict | None) -> ExperimentDesignOut | None:
         inconclusiveCriteria=design.get("inconclusiveCriteria", ""),
         evidenceIds=design.get("evidenceIds") or [],
         reasoning=design.get("reasoning", ""),
+        baselineGuidance=design.get("baselineGuidance", ""),
         priorityBreakdown=design.get("priorityBreakdown"),
     )
 
