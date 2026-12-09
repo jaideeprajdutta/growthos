@@ -56,7 +56,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **475 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 suites: deterministic scoring, strategy/experiment generation (grounding, bounded repair, partial failure, dedupe, force regeneration and version snapshots), strategy APIs (company scoping, version history, experiment handoff and safe deletion), migration head, and the existing functional/AI-grounding regressions.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **476 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 suites: deterministic scoring, strategy/experiment generation (grounding, bounded repair, partial failure, dedupe, force regeneration and version snapshots), strategy APIs (company scoping, version history, experiment handoff and safe deletion), migration head, and the existing functional/AI-grounding regressions.
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds.
 
