@@ -304,6 +304,7 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
             <DetailRow label="Evidence links" value={experiment.design.evidenceIds.length ? `${experiment.design.evidenceIds.length} record(s)` : "None"} />
             <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Measurement methodology" value={experiment.design.measurementMethodology} /></div>
             <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Baseline guidance" value={experiment.design.baselineGuidance} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Baseline context" value={experiment.design.baselineContext} /></div>
             <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Success criteria" value={experiment.design.successCriteria} /></div>
             <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Failure criteria" value={experiment.design.failureCriteria} /></div>
             <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Inconclusive criteria" value={experiment.design.inconclusiveCriteria} /></div>

@@ -574,6 +574,7 @@ export function StrategyWorkbench({ companyId }: { companyId: string }) {
                         <DesignRow label="Measurement" value={experiment.design?.measurementMethodology} />
                         <DesignRow label="Baseline" value={experiment.baseline || "Not recorded yet"} />
                         <DesignRow label="Baseline guidance" value={experiment.design?.baselineGuidance} />
+                        <DesignRow label="Baseline context" value={experiment.design?.baselineContext} />
                         <DesignRow label="Target (not a guarantee)" value={experiment.target} />
                         <DesignRow label="Guardrails" value={(experiment.guardrailMetrics ?? []).join(", ")} />
                         <DesignRow label="Secondary metrics" value={(experiment.design?.secondaryMetrics ?? []).join(", ")} />
