@@ -109,6 +109,7 @@ export function StrategyWorkbench({ companyId }: { companyId: string }) {
   const [statusNote, setStatusNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [experimentError, setExperimentError] = useState<string | null>(null);
+  const [converting, setConverting] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -196,6 +197,28 @@ export function StrategyWorkbench({ companyId }: { companyId: string }) {
       setExperimentError(errorMessage(error, "Could not create the experiment."));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function createExecutionTask() {
+    if (!detail || converting) return;
+    setConverting(true);
+    try {
+      const result = await growthosApi.createExecutionTaskFromSource(companyId, {
+        sourceType: "strategy",
+        sourceId: detail.strategy.id,
+      });
+      toast.success(
+        result.created
+          ? "Execution work item created from the strategy."
+          : "An execution work item already exists for this strategy."
+      );
+      await reloadDetail(detail.strategy.id);
+      refresh();
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not create the execution work item."));
+    } finally {
+      setConverting(false);
     }
   }
 
@@ -376,6 +399,7 @@ export function StrategyWorkbench({ companyId }: { companyId: string }) {
                         <span>Effort {strategy.effort}/5</span>
                         <span>Learn in {strategy.timeToLearnDays}d</span>
                         <span>{strategy.experimentCount} experiment{strategy.experimentCount === 1 ? "" : "s"}</span>
+                        <span>{strategy.executionTaskCount ?? 0} execution task{(strategy.executionTaskCount ?? 0) === 1 ? "" : "s"}</span>
                         <span>{strategy.evidenceIds.length} evidence link{strategy.evidenceIds.length === 1 ? "" : "s"}</span>
                       </div>
                     </div>
@@ -551,9 +575,22 @@ export function StrategyWorkbench({ companyId }: { companyId: string }) {
             <div className="border-t border-line pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="eyebrow">Experiments ({detail.experiments.length})</h4>
-                <Button variant="primary" size="sm" onClick={() => void createExperiment()} disabled={busy}>
-                  <Plus className="h-4 w-4" aria-hidden="true" /> Create experiment
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(detail.strategy.executionTaskCount ?? 0) > 0 ? (
+                    <Link href="/execution" className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted transition-colors hover:text-accent">
+                      {detail.strategy.executionTaskCount} execution task{(detail.strategy.executionTaskCount ?? 0) === 1 ? "" : "s"}
+                      {detail.strategy.openExecutionTaskCount ? ` · ${detail.strategy.openExecutionTaskCount} open` : ""}
+                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <Button variant="secondary" size="sm" onClick={() => void createExecutionTask()} disabled={converting}>
+                      {converting ? "Creating…" : "Create execution task"}
+                    </Button>
+                  )}
+                  <Button variant="primary" size="sm" onClick={() => void createExperiment()} disabled={busy}>
+                    <Plus className="h-4 w-4" aria-hidden="true" /> Create experiment
+                  </Button>
+                </div>
               </div>
               {experimentError ? <p role="alert" className="mt-2 text-sm text-destructive">{experimentError}</p> : null}
               {detail.experiments.length === 0 ? (

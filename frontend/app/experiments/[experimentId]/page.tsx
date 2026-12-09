@@ -125,6 +125,7 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
   const [deletingResult, setDeletingResult] = useState(false);
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
+  const [convertingExecution, setConvertingExecution] = useState(false);
 
   const refresh = () => setRefreshKey((key) => key + 1);
   const experiment = detail.data?.experiment;
@@ -149,6 +150,27 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
       toast.error(err instanceof Error ? err.message : "The status could not be changed.");
     } finally {
       setStatusBusy(false);
+    }
+  }
+
+  async function createExecutionTask() {
+    if (!companyId || convertingExecution) return;
+    setConvertingExecution(true);
+    try {
+      const result = await growthosApi.createExecutionTaskFromSource(companyId, {
+        sourceType: "experiment",
+        sourceId: experimentId,
+      });
+      toast.success(
+        result.created
+          ? "Execution work item created from the experiment."
+          : "An execution work item already exists for this experiment."
+      );
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create the execution work item.");
+    } finally {
+      setConvertingExecution(false);
     }
   }
 
@@ -233,6 +255,15 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
               );
             })}
             <Button size="sm" variant="secondary" aria-label="Edit experiment details" onClick={() => setEditOpen(true)}>Edit</Button>
+            {(experiment.executionTaskCount ?? 0) > 0 ? (
+              <Link href="/execution">
+                <Button size="sm" variant="secondary">Execution ({experiment.executionTaskCount})</Button>
+              </Link>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => void createExecutionTask()} disabled={convertingExecution}>
+                {convertingExecution ? "Creating…" : "Create execution task"}
+              </Button>
+            )}
           </div>
         }
       />

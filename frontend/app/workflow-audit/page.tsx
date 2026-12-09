@@ -287,6 +287,7 @@ export default function WorkflowAuditPage() {
   const [findingDetail, setFindingDetail] = useState<WorkflowFinding | null>(null);
   const [findingStatusDraft, setFindingStatusDraft] = useState("proposed");
   const [updatingFinding, setUpdatingFinding] = useState(false);
+  const [convertingSource, setConvertingSource] = useState<string | null>(null);
 
   async function runAudit(force: boolean) {
     if (!companyId || generating) return;
@@ -317,6 +318,28 @@ export default function WorkflowAuditPage() {
   function openFinding(finding: WorkflowFinding) {
     setFindingDetail(finding);
     setFindingStatusDraft(finding.status);
+  }
+
+  async function convertSource(
+    sourceType: "workflow_finding" | "workflow_improvement",
+    sourceId: string
+  ) {
+    if (convertingSource) return;
+    const key = `${sourceType}:${sourceId}`;
+    setConvertingSource(key);
+    try {
+      const result = await growthosApi.createExecutionTaskFromSource(companyId, { sourceType, sourceId });
+      toast.success(
+        result.created
+          ? "Execution work item created."
+          : "An execution work item already exists for this source."
+      );
+      setDetailKey((value) => value + 1);
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not create the execution work item."));
+    } finally {
+      setConvertingSource(null);
+    }
   }
 
   async function saveFindingStatus() {
@@ -546,6 +569,25 @@ export default function WorkflowAuditPage() {
               <span className="meta">Impact {findingDetail.impact}/5 · Urgency {findingDetail.urgency}/5 · Frequency {findingDetail.frequencyScale}/5 · Effort {findingDetail.effort}/5 · Validate in {findingDetail.timeToValidateDays}d</span>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              {(findingDetail.executionTaskCount ?? 0) > 0 ? (
+                <Link href="/execution" className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted transition-colors hover:text-accent">
+                  {findingDetail.executionTaskCount} execution task{(findingDetail.executionTaskCount ?? 0) === 1 ? "" : "s"}
+                  {findingDetail.openExecutionTaskCount ? ` · ${findingDetail.openExecutionTaskCount} open` : ""}
+                  <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void convertSource("workflow_finding", findingDetail.id)}
+                  disabled={convertingSource !== null}
+                >
+                  {convertingSource === `workflow_finding:${findingDetail.id}` ? "Creating…" : "Create execution task"}
+                </Button>
+              )}
+            </div>
+
             <div className="space-y-4">
               <div><p className="eyebrow">Problem</p><p className="mt-1 text-sm leading-relaxed text-fg">{findingDetail.problem}</p></div>
               <div><p className="eyebrow">Business impact</p><p className="mt-1 text-sm leading-relaxed text-fg">{findingDetail.businessImpact || "Not recorded."}</p></div>
@@ -582,6 +624,16 @@ export default function WorkflowAuditPage() {
                       <div><dt className="text-fg-subtle">Risks</dt><dd className="text-fg-muted">{improvement.risks.join(", ") || "None"}</dd></div>
                       <div><dt className="text-fg-subtle">Success measure</dt><dd className="text-fg-muted">{improvement.successMeasure || "Not recorded"}</dd></div>
                     </dl>
+                    <div className="mt-2 border-t border-line pt-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void convertSource("workflow_improvement", improvement.id)}
+                        disabled={convertingSource !== null}
+                      >
+                        {convertingSource === `workflow_improvement:${improvement.id}` ? "Creating…" : "Convert to execution task"}
+                      </Button>
+                    </div>
                   </article>
                 ))}
               </div>

@@ -24,6 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/components/ui/toast";
 import { TaskActions } from "@/components/growth/task-actions";
 import { TaskFormDialog } from "@/components/growth/task-form-dialog";
+import { ExecutionWorkbench } from "@/components/execution/execution-workbench";
 import { formatDate, formatTimestamp, humanLabel } from "@/lib/utils";
 import type {
   ExecutionAction,
@@ -248,6 +249,8 @@ export default function ExecutionPage() {
           </div>
         }
       />
+
+      {companyId ? <ExecutionWorkbench companyId={companyId} /> : null}
 
       <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-2xl text-xs leading-relaxed text-fg-muted">

@@ -309,6 +309,8 @@ export interface GrowthStrategy {
   version: number;
   evidenceIds: string[];
   experimentCount: number;
+  executionTaskCount?: number;
+  openExecutionTaskCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -496,6 +498,8 @@ export interface WorkflowFinding {
   evidenceIds: string[];
   metadata: Record<string, unknown> | null;
   improvements: WorkflowImprovement[];
+  executionTaskCount?: number;
+  openExecutionTaskCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -881,6 +885,8 @@ export interface Experiment {
   actualOutcome: string | null;
   source: string;
   priorityScore: number | null;
+  executionTaskCount?: number;
+  openExecutionTaskCount?: number;
   design: ExperimentDesign | null;
   createdAt: string;
   updatedAt: string;
@@ -1098,4 +1104,166 @@ export interface ExperimentDetail {
   tasks: ExperimentTask[];
   results: ExperimentResult[];
   learning: ExperimentLearning | null;
+}
+
+// -- Stage 5: execution -------------------------------------------------------
+
+export type ExecutionTaskStatus = "backlog" | "ready" | "in_progress" | "blocked" | "completed" | "cancelled";
+export type ExecutionSourceType = "manual" | "strategy" | "experiment" | "workflow_finding" | "workflow_improvement";
+
+export interface EvidenceItem {
+  reference: string;
+  url?: string | null;
+  note?: string | null;
+}
+
+export interface ExecutionActivity {
+  id: string;
+  taskId: string;
+  actorName: string;
+  kind: string;
+  message: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ExecutionDependencySummary {
+  id: string;
+  title: string;
+  status: ExecutionTaskStatus;
+}
+
+export interface ExecutionSourceReference {
+  type: ExecutionSourceType;
+  id: string | null;
+  label: string;
+  context: Record<string, unknown> | null;
+  available: boolean;
+}
+
+export interface ExecutionTask {
+  id: string;
+  companyId: string;
+  title: string;
+  description: string;
+  objective: string;
+  expectedDeliverable: string;
+  ownerUserId: string | null;
+  ownerName: string;
+  status: ExecutionTaskStatus;
+  priority: number;
+  priorityRationale: string;
+  startDate: string | null;
+  dueDate: string | null;
+  estimatedEffortHours: number | null;
+  actualEffortHours: number | null;
+  acceptanceCriteria: string;
+  progressPercent: number;
+  blockerReason: string;
+  completionNotes: string;
+  evidence: EvidenceItem[];
+  source: ExecutionSourceReference;
+  dependencyIds: string[];
+  dependencies: ExecutionDependencySummary[];
+  dependenciesSatisfied: boolean;
+  blockedBy: ExecutionDependencySummary[];
+  isOverdue: boolean;
+  version: number;
+  createdByName: string;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExecutionTaskDetail {
+  task: ExecutionTask;
+  activity: ExecutionActivity[];
+}
+
+export interface ExecutionCounts {
+  total: number;
+  open: number;
+  overdue: number;
+  byStatus: Record<string, number>;
+}
+
+export interface ExecutionConversion {
+  task: ExecutionTask;
+  created: boolean;
+}
+
+export interface WorkspaceMember {
+  id: string;
+  displayName: string;
+  isActive: boolean;
+}
+
+export interface ExecutionTaskCreate {
+  title: string;
+  description?: string;
+  objective?: string;
+  expectedDeliverable?: string;
+  ownerUserId?: string | null;
+  status?: "backlog" | "blocked";
+  priority?: number;
+  priorityRationale?: string;
+  startDate?: string;
+  dueDate?: string;
+  estimatedEffortHours?: number | null;
+  acceptanceCriteria?: string;
+  dependencyIds?: string[];
+}
+
+export interface ExecutionTaskUpdate {
+  title?: string;
+  description?: string;
+  objective?: string;
+  expectedDeliverable?: string;
+  ownerUserId?: string | null;
+  priority?: number;
+  priorityRationale?: string;
+  startDate?: string;
+  dueDate?: string;
+  estimatedEffortHours?: number | null;
+  acceptanceCriteria?: string;
+  expectedVersion?: number;
+}
+
+export interface SourceTaskCreate {
+  sourceType: Exclude<ExecutionSourceType, "manual">;
+  sourceId: string;
+  title?: string;
+  description?: string;
+  objective?: string;
+  expectedDeliverable?: string;
+  ownerUserId?: string | null;
+  startDate?: string;
+  dueDate?: string;
+  estimatedEffortHours?: number;
+  acceptanceCriteria?: string;
+  priority?: number;
+}
+
+export interface ExecutionStatusChange {
+  status: ExecutionTaskStatus;
+  note?: string;
+  blockerReason?: string;
+  expectedVersion?: number;
+}
+
+export interface ExecutionProgressCreate {
+  kind?: "progress" | "blocker" | "note";
+  message: string;
+  progressPercent?: number;
+  actualEffortHours?: number;
+  evidence?: EvidenceItem[];
+  expectedVersion?: number;
+}
+
+export interface ExecutionCompletionCreate {
+  completionNotes: string;
+  actualEffortHours?: number;
+  evidence?: EvidenceItem[];
+  expectedVersion?: number;
 }

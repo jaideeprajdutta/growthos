@@ -36,6 +36,9 @@ const COLORS: Record<string, "default" | "blue" | "green" | "amber" | "red"> = {
   skipped: "default",
   empty: "default",
   not_started: "default",
+  backlog: "default",
+  ready: "blue",
+  blocked: "red",
 };
 
 export function StatusBadge({ status, className }: { status: string; className?: string }) {

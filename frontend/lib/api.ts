@@ -23,6 +23,15 @@ import type {
   ExecutionAction,
   ExecutionActionCreate,
   ExecutionActionUpdate,
+  ExecutionCompletionCreate,
+  ExecutionConversion,
+  ExecutionCounts,
+  ExecutionProgressCreate,
+  ExecutionStatusChange,
+  ExecutionTask,
+  ExecutionTaskCreate,
+  ExecutionTaskDetail,
+  ExecutionTaskUpdate,
   CsvPreview,
   Experiment,
   ExperimentCreate,
@@ -56,6 +65,7 @@ import type {
   RegisterInput,
   ResearchPage,
   ResearchRun,
+  SourceTaskCreate,
   StrategyCreate,
   StrategyDetail,
   StrategyGenerationResult,
@@ -68,6 +78,7 @@ import type {
   WorkflowAuditGeneration,
   WorkflowFinding,
   WorkflowMap,
+  WorkspaceMember,
 } from "@/types";
 
 import { clearToken, getToken, UNAUTHORIZED_EVENT } from "@/lib/auth-token";
@@ -489,6 +500,88 @@ export const growthosApi = {
       method: "PUT",
       body: JSON.stringify({ status }),
     }),
+
+  listWorkspaceMembers: (): Promise<WorkspaceMember[]> => request("/workspace/members"),
+
+  listExecutionTasks: (
+    companyId: string,
+    filters: { status?: string; ownerUserId?: string; sourceType?: string; sourceId?: string; overdue?: boolean; search?: string } = {}
+  ): Promise<ExecutionTask[]> => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set("status", filters.status);
+    if (filters.ownerUserId) params.set("owner_user_id", filters.ownerUserId);
+    if (filters.sourceType) params.set("source_type", filters.sourceType);
+    if (filters.sourceId) params.set("source_id", filters.sourceId);
+    if (filters.overdue) params.set("overdue", "true");
+    if (filters.search) params.set("search", filters.search);
+    const query = params.toString();
+    return request(`/companies/${encodeURIComponent(companyId)}/execution-tasks${query ? `?${query}` : ""}`);
+  },
+  getExecutionSummary: (companyId: string): Promise<ExecutionCounts> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/summary`),
+  createExecutionTask: (companyId: string, task: ExecutionTaskCreate): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks`, { method: "POST", body: JSON.stringify(task) }),
+  createExecutionTaskFromSource: (companyId: string, data: SourceTaskCreate): Promise<ExecutionConversion> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/from-source`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  getExecutionTask: (companyId: string, taskId: string): Promise<ExecutionTaskDetail> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}`),
+  updateExecutionTask: (companyId: string, taskId: string, task: ExecutionTaskUpdate): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}`, {
+      method: "PUT",
+      body: JSON.stringify(task),
+    }),
+  changeExecutionTaskStatus: (
+    companyId: string,
+    taskId: string,
+    change: ExecutionStatusChange
+  ): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}/status`, {
+      method: "POST",
+      body: JSON.stringify(change),
+    }),
+  recordExecutionProgress: (
+    companyId: string,
+    taskId: string,
+    progress: ExecutionProgressCreate
+  ): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}/progress`, {
+      method: "POST",
+      body: JSON.stringify(progress),
+    }),
+  completeExecutionTask: (
+    companyId: string,
+    taskId: string,
+    completion: ExecutionCompletionCreate
+  ): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}/complete`, {
+      method: "POST",
+      body: JSON.stringify(completion),
+    }),
+  addExecutionDependency: (
+    companyId: string,
+    taskId: string,
+    dependsOnTaskId: string,
+    expectedVersion?: number
+  ): Promise<ExecutionTask> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}/dependencies`, {
+      method: "POST",
+      body: JSON.stringify({ dependsOnTaskId, expectedVersion }),
+    }),
+  removeExecutionDependency: (
+    companyId: string,
+    taskId: string,
+    dependsOnTaskId: string,
+    expectedVersion?: number
+  ): Promise<ExecutionTask> =>
+    request(
+      `/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}/dependencies/${encodeURIComponent(dependsOnTaskId)}${expectedVersion !== undefined ? `?expected_version=${expectedVersion}` : ""}`,
+      { method: "DELETE" }
+    ),
+  deleteExecutionTask: (companyId: string, taskId: string): Promise<void> =>
+    request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" }),
 
   recordProductEvent: (
     eventType: ProductEventType,
