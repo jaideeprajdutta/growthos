@@ -14,6 +14,7 @@ from app.models import (
     ExperimentLearning,
     ExperimentResult,
     ExperimentTask,
+    GrowthStrategy,
     Opportunity,
 )
 from app.models.base import as_utc, utc_now
@@ -62,11 +63,18 @@ def _validate_links(
     company_id: str,
     opportunity_id: str | None,
     diagnostic_finding_id: str | None,
+    strategy_id: str | None = None,
 ) -> None:
     if opportunity_id and db.execute(
         select(Opportunity.id).where(Opportunity.id == opportunity_id, Opportunity.company_id == company_id)
     ).scalar_one_or_none() is None:
         raise DomainValidationError("The linked opportunity does not exist for this company.")
+    if strategy_id and db.execute(
+        select(GrowthStrategy.id).where(
+            GrowthStrategy.id == strategy_id, GrowthStrategy.company_id == company_id
+        )
+    ).scalar_one_or_none() is None:
+        raise DomainValidationError("The linked strategy does not exist for this company.")
     if diagnostic_finding_id and db.execute(
         select(DiagnosticFinding.id).where(
             DiagnosticFinding.id == diagnostic_finding_id, DiagnosticFinding.company_id == company_id
@@ -99,7 +107,7 @@ def create_experiment(db: Session, company_id: str, data: ExperimentCreate) -> E
             "New experiments must start as proposed or approved. "
             "Use the status endpoint to start or complete an experiment."
         )
-    _validate_links(db, company_id, data.opportunityId, data.diagnosticFindingId)
+    _validate_links(db, company_id, data.opportunityId, data.diagnosticFindingId, data.strategyId)
     _validate_dates(data.startDate, data.endDate)
     now = utc_now()
     experiment = Experiment(
@@ -119,7 +127,9 @@ def create_experiment(db: Session, company_id: str, data: ExperimentCreate) -> E
         owner=data.owner or "",
         status=data.status,
         opportunity_id=data.opportunityId,
+        strategy_id=data.strategyId,
         diagnostic_finding_id=data.diagnosticFindingId,
+        source="manual",
         decision_history=[_history_entry(None, data.status, "Experiment created.", now)],
         actual_outcome=None,
     )
@@ -184,12 +194,13 @@ def change_status(
 
 def update_experiment(db: Session, experiment_id: str, company_id: str, data: ExperimentUpdate) -> Experiment:
     experiment = require_experiment(db, experiment_id, company_id)
-    if data.opportunityId is not None or data.diagnosticFindingId is not None:
+    if data.opportunityId is not None or data.diagnosticFindingId is not None or data.strategyId is not None:
         _validate_links(
             db,
             company_id,
             data.opportunityId if data.opportunityId is not None else experiment.opportunity_id,
             data.diagnosticFindingId if data.diagnosticFindingId is not None else experiment.diagnostic_finding_id,
+            data.strategyId if data.strategyId is not None else experiment.strategy_id,
         )
     _validate_dates(data.startDate or experiment.start_date, data.endDate or experiment.end_date)
 
@@ -208,6 +219,7 @@ def update_experiment(db: Session, experiment_id: str, company_id: str, data: Ex
         ("end_date", data.endDate),
         ("owner", data.owner),
         ("opportunity_id", data.opportunityId),
+        ("strategy_id", data.strategyId),
         ("diagnostic_finding_id", data.diagnosticFindingId),
         ("actual_outcome", data.actualOutcome),
     ):

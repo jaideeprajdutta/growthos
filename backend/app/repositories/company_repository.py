@@ -25,6 +25,7 @@ from app.models import (
     ExperimentTask,
     ExecutionAction,
     GrowthObjective,
+    GrowthStrategy,
     Integration,
     IntelligenceFinding,
     IntelligenceReport,
@@ -32,6 +33,7 @@ from app.models import (
     OpportunityEvidence,
     ResearchPage,
     ResearchRun,
+    StrategyVersion,
     UsageRecord,
 )
 from app.schemas.companies import CompanyCreate, CompanyUpdate
@@ -163,6 +165,8 @@ def delete_company(db: Session, company_id: str, workspace_id: str) -> None:
     db.execute(delete(ExperimentResult).where(ExperimentResult.company_id == company_id))
     db.execute(delete(ExperimentTask).where(ExperimentTask.company_id == company_id))
     db.execute(delete(Experiment).where(Experiment.company_id == company_id))
+    db.execute(delete(StrategyVersion).where(StrategyVersion.company_id == company_id))
+    db.execute(delete(GrowthStrategy).where(GrowthStrategy.company_id == company_id))
     db.execute(delete(Opportunity).where(Opportunity.company_id == company_id))
     db.execute(delete(DiagnosticFinding).where(DiagnosticFinding.company_id == company_id))
     db.execute(delete(DiagnosticRun).where(DiagnosticRun.company_id == company_id))

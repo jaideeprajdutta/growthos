@@ -27,6 +27,7 @@ class ExperimentCreate(BaseModel):
     owner: str | None = Field(default=None, max_length=200)
     status: ExperimentStatus = "proposed"
     opportunityId: str | None = Field(default=None, max_length=36)
+    strategyId: str | None = Field(default=None, max_length=36)
     diagnosticFindingId: str | None = Field(default=None, max_length=36)
 
 
@@ -46,6 +47,7 @@ class ExperimentUpdate(BaseModel):
     owner: str | None = Field(default=None, max_length=200)
     status: ExperimentStatus | None = None
     opportunityId: str | None = Field(default=None, max_length=36)
+    strategyId: str | None = Field(default=None, max_length=36)
     diagnosticFindingId: str | None = Field(default=None, max_length=36)
     actualOutcome: str | None = Field(default=None, max_length=2000)
 
@@ -55,10 +57,32 @@ class ExperimentStatusUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class ExperimentDesignOut(BaseModel):
+    """Stage 3 experiment design detail, stored in ``design_json``."""
+
+    primaryMetric: str = ""
+    secondaryMetrics: list[str] = []
+    measurementMethodology: str = ""
+    durationDays: int | None = None
+    effortLevel: int | None = None
+    costLevel: int | None = None
+    timeToLearnDays: int | None = None
+    dependencies: list[str] = []
+    risks: list[str] = []
+    assumptions: list[str] = []
+    successCriteria: str = ""
+    failureCriteria: str = ""
+    inconclusiveCriteria: str = ""
+    evidenceIds: list[str] = []
+    reasoning: str = ""
+    priorityBreakdown: dict | None = None
+
+
 class ExperimentOut(BaseModel):
     id: str
     companyId: str
     opportunityId: str | None
+    strategyId: str | None = None
     diagnosticFindingId: str | None
     name: str
     description: str
@@ -80,6 +104,9 @@ class ExperimentOut(BaseModel):
     completedAt: datetime | None
     outcome: str | None
     actualOutcome: str | None
+    source: str = "manual"
+    priorityScore: int | None = None
+    design: ExperimentDesignOut | None = None
     createdAt: datetime
     updatedAt: datetime
 
@@ -93,11 +120,35 @@ class ExperimentDetailOut(BaseModel):
     learning: LearningOut | None
 
 
+def _design_out(design: dict | None) -> ExperimentDesignOut | None:
+    if not design:
+        return None
+    return ExperimentDesignOut(
+        primaryMetric=design.get("primaryMetric", ""),
+        secondaryMetrics=design.get("secondaryMetrics") or [],
+        measurementMethodology=design.get("measurementMethodology", ""),
+        durationDays=design.get("durationDays"),
+        effortLevel=design.get("effortLevel"),
+        costLevel=design.get("costLevel"),
+        timeToLearnDays=design.get("timeToLearnDays"),
+        dependencies=design.get("dependencies") or [],
+        risks=design.get("risks") or [],
+        assumptions=design.get("assumptions") or [],
+        successCriteria=design.get("successCriteria", ""),
+        failureCriteria=design.get("failureCriteria", ""),
+        inconclusiveCriteria=design.get("inconclusiveCriteria", ""),
+        evidenceIds=design.get("evidenceIds") or [],
+        reasoning=design.get("reasoning", ""),
+        priorityBreakdown=design.get("priorityBreakdown"),
+    )
+
+
 def experiment_out(experiment: Experiment) -> ExperimentOut:
     return ExperimentOut(
         id=experiment.id,
         companyId=experiment.company_id,
         opportunityId=experiment.opportunity_id,
+        strategyId=experiment.strategy_id,
         diagnosticFindingId=experiment.diagnostic_finding_id,
         name=experiment.name or experiment.hypothesis[:200],
         description=experiment.description or "",
@@ -119,6 +170,9 @@ def experiment_out(experiment: Experiment) -> ExperimentOut:
         completedAt=experiment.completed_at,
         outcome=experiment.outcome,
         actualOutcome=experiment.actual_outcome,
+        source=experiment.source or "manual",
+        priorityScore=experiment.priority_score,
+        design=_design_out(experiment.design_json),
         createdAt=experiment.created_at,
         updatedAt=experiment.updated_at,
     )

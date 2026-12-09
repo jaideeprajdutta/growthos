@@ -23,6 +23,7 @@ from app.api.v1.integrations import router as integrations_router
 from app.api.v1.opportunities import router as opportunities_router
 from app.api.v1.product_events import router as product_events_router
 from app.api.v1.research import router as research_router
+from app.api.v1.strategies import router as strategies_router
 
 router = APIRouter()
 router.include_router(health_router)
@@ -34,6 +35,7 @@ router.include_router(research_router)
 router.include_router(evidence_router)
 router.include_router(intelligence_router)
 router.include_router(diagnostics_router)
+router.include_router(strategies_router)
 router.include_router(growth_objectives_router)
 router.include_router(opportunities_router)
 router.include_router(experiments_router)

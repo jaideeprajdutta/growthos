@@ -22,6 +22,7 @@ from app.models.opportunity_evidence import OpportunityEvidence
 from app.models.product_events import ProductEvent
 from app.models.research_pages import ResearchPage
 from app.models.research_runs import ResearchRun
+from app.models.strategies import GrowthStrategy, StrategyVersion
 from app.models.usage_records import UsageRecord
 from app.models.workspaces import AuthSession, User, Workspace
 
@@ -42,6 +43,7 @@ __all__ = [
     "ExecutionAction",
     "Feedback",
     "GrowthObjective",
+    "GrowthStrategy",
     "Integration",
     "IntelligenceFinding",
     "IntelligenceReport",
@@ -50,6 +52,7 @@ __all__ = [
     "ProductEvent",
     "ResearchPage",
     "ResearchRun",
+    "StrategyVersion",
     "TimestampMixin",
     "UsageRecord",
     "User",

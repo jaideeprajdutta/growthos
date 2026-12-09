@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, new_id
@@ -29,9 +29,20 @@ class Experiment(Base, TimestampMixin):
     owner: Mapped[str | None] = mapped_column(String(200), nullable=True, default="")
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="proposed")
     opportunity_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("opportunities.id"), nullable=True, index=True)
+    # Stage 3: a strategy can be the origin of the experiment.
+    strategy_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("growth_strategies.id"), nullable=True, index=True
+    )
     diagnostic_finding_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("diagnostic_findings.id"), nullable=True, index=True
     )
+    # Stage 3 design detail (metrics split, methodology, duration, effort, cost,
+    # criteria, assumptions, risks, evidence). Kept in JSON so existing rows and
+    # clients stay valid while the API exposes a typed shape.
+    design_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    generation_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    priority_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     decision_history: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str | None] = mapped_column(String(200), nullable=True)

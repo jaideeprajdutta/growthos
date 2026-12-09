@@ -35,6 +35,7 @@ ALLOWED_METADATA_KEYS = frozenset(
         "researchRunId",
         "diagnosticRunId",
         "opportunityId",
+        "strategyId",
         "experimentId",
         "taskId",
         "resultId",
