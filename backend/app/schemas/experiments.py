@@ -112,6 +112,8 @@ class ExperimentOut(BaseModel):
     actualOutcome: str | None
     source: str = "manual"
     priorityScore: int | None = None
+    executionTaskCount: int = 0
+    openExecutionTaskCount: int = 0
     design: ExperimentDesignOut | None = None
     createdAt: datetime
     updatedAt: datetime
@@ -155,7 +157,8 @@ def _design_out(design: dict | None) -> ExperimentDesignOut | None:
     )
 
 
-def experiment_out(experiment: Experiment) -> ExperimentOut:
+def experiment_out(experiment: Experiment, execution_counts: dict | None = None) -> ExperimentOut:
+    execution_counts = execution_counts or {}
     return ExperimentOut(
         id=experiment.id,
         companyId=experiment.company_id,
@@ -184,6 +187,8 @@ def experiment_out(experiment: Experiment) -> ExperimentOut:
         actualOutcome=experiment.actual_outcome,
         source=experiment.source or "manual",
         priorityScore=experiment.priority_score,
+        executionTaskCount=execution_counts.get("total", 0),
+        openExecutionTaskCount=execution_counts.get("open", 0),
         design=_design_out(experiment.design_json),
         createdAt=experiment.created_at,
         updatedAt=experiment.updated_at,

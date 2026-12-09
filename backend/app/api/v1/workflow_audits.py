@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies import get_current_user, get_workspace
 from app.db.session import get_db
 from app.models.workspaces import User, Workspace
-from app.repositories import activity_log_repository, company_repository, workflow_repository
+from app.repositories import (
+    activity_log_repository,
+    company_repository,
+    execution_task_repository,
+    workflow_repository,
+)
 from app.schemas.workflows import (
     AuditCounts,
     FindingUpdate,
@@ -101,13 +106,17 @@ def get_audit_detail(
     finding_counts = workflow_repository.finding_counts_by_workflow(db, audit_id)
     findings = workflow_repository.list_findings(db, audit_id, company_id)
     improvements = workflow_repository.improvements_by_finding(db, audit_id)
+    execution_counts = execution_task_repository.source_counts(db, company_id, "workflow_finding")
     return WorkflowAuditDetailOut(
         audit=audit_out(audit, _counts(db, audit.id)),
         workflows=[
             workflow_out(workflow, steps.get(workflow.id, []), finding_counts.get(workflow.id, 0))
             for workflow in workflows
         ],
-        findings=[finding_out(finding, improvements.get(finding.id, [])) for finding in findings],
+        findings=[
+            finding_out(finding, improvements.get(finding.id, []), execution_counts.get(finding.id))
+            for finding in findings
+        ],
     )
 
 
@@ -146,7 +155,11 @@ def list_audit_findings(
     workflow_repository.require_audit(db, audit_id, company_id)
     findings = workflow_repository.list_findings(db, audit_id, company_id)
     improvements = workflow_repository.improvements_by_finding(db, audit_id)
-    return [finding_out(finding, improvements.get(finding.id, [])) for finding in findings]
+    execution_counts = execution_task_repository.source_counts(db, company_id, "workflow_finding")
+    return [
+        finding_out(finding, improvements.get(finding.id, []), execution_counts.get(finding.id))
+        for finding in findings
+    ]
 
 
 @router.get(
@@ -164,7 +177,8 @@ def get_audit_finding(
     workflow_repository.require_audit(db, audit_id, company_id)
     finding = workflow_repository.require_finding(db, finding_id, audit_id, company_id)
     improvements = workflow_repository.improvements_by_finding(db, audit_id)
-    return finding_out(finding, improvements.get(finding.id, []))
+    execution_counts = execution_task_repository.source_counts(db, company_id, "workflow_finding")
+    return finding_out(finding, improvements.get(finding.id, []), execution_counts.get(finding.id))
 
 
 @router.put(
@@ -194,4 +208,5 @@ def update_finding(
     )
     db.commit()
     improvements = workflow_repository.improvements_by_finding(db, audit_id)
-    return finding_out(finding, improvements.get(finding.id, []))
+    execution_counts = execution_task_repository.source_counts(db, company_id, "workflow_finding")
+    return finding_out(finding, improvements.get(finding.id, []), execution_counts.get(finding.id))

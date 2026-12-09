@@ -96,6 +96,8 @@ class StrategyOut(BaseModel):
     version: int
     evidenceIds: list[str]
     experimentCount: int = 0
+    executionTaskCount: int = 0
+    openExecutionTaskCount: int = 0
     createdAt: datetime
     updatedAt: datetime
 
@@ -155,7 +157,12 @@ class StrategyExperimentCreate(BaseModel):
     owner: str | None = Field(default=None, max_length=200)
 
 
-def strategy_out(strategy: GrowthStrategy, experiment_count: int = 0) -> StrategyOut:
+def strategy_out(
+    strategy: GrowthStrategy,
+    experiment_count: int = 0,
+    execution_counts: dict | None = None,
+) -> StrategyOut:
+    execution_counts = execution_counts or {}
     return StrategyOut(
         id=strategy.id,
         companyId=strategy.company_id,
@@ -183,6 +190,8 @@ def strategy_out(strategy: GrowthStrategy, experiment_count: int = 0) -> Strateg
         version=strategy.version,
         evidenceIds=strategy.evidence_ids or [],
         experimentCount=experiment_count,
+        executionTaskCount=execution_counts.get("total", 0),
+        openExecutionTaskCount=execution_counts.get("open", 0),
         createdAt=strategy.created_at,
         updatedAt=strategy.updated_at,
     )

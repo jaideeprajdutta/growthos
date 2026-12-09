@@ -89,7 +89,7 @@ IMPROVEMENT_TYPES = (
 )
 FINDING_STATUSES = ("proposed", "accepted", "rejected", "deferred")
 
-MAX_WORKFLOWS = len(WORKFLOW_CATEGORIES)
+MAX_WORKFLOW_ITEMS = 20
 MAX_STEPS = 12
 MAX_FINDINGS_PER_WORKFLOW = 5
 MAX_IMPROVEMENTS = 3
@@ -602,7 +602,7 @@ def generate_workflow_audit(db: Session, company_id: str, force: bool = False) -
     improvement_count = 0
 
     try:
-        for item in payload.workflows:
+        for item in payload.workflows[:MAX_WORKFLOW_ITEMS]:
             category = (item.category or "").strip()
             if category not in WORKFLOW_CATEGORIES:
                 rejected.append(

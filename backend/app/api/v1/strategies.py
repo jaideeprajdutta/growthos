@@ -9,6 +9,7 @@ from app.models.workspaces import User, Workspace
 from app.repositories import (
     activity_log_repository,
     company_repository,
+    execution_task_repository,
     strategy_repository,
 )
 from app.schemas.experiments import ExperimentOut, experiment_out
@@ -60,8 +61,9 @@ def list_strategies(
 ) -> list[StrategyOut]:
     company_repository.require_company(db, company_id, workspace.id)
     counts = strategy_repository.experiment_counts(db, company_id)
+    execution_counts = execution_task_repository.source_counts(db, company_id, "strategy")
     return [
-        strategy_out(strategy, counts.get(strategy.id, 0))
+        strategy_out(strategy, counts.get(strategy.id, 0), execution_counts.get(strategy.id))
         for strategy in strategy_repository.list_strategies(db, company_id)
     ]
 
@@ -83,6 +85,7 @@ def generate_strategies_route(
     with usage_scope(workspace.id, current_user.id):
         outcome = generate_strategies(db, company_id, force=force)
     counts = strategy_repository.experiment_counts(db, company_id)
+    execution_counts = execution_task_repository.source_counts(db, company_id, "strategy")
     if outcome.status != "reused":
         activity_log_repository.log_activity(
             db,
@@ -105,7 +108,8 @@ def generate_strategies_route(
         experimentsUpdated=outcome.experiments_updated,
         rejected=[RejectedGenerationItem(**item) for item in outcome.rejected],
         strategies=[
-            strategy_out(strategy, counts.get(strategy.id, 0)) for strategy in outcome.strategies
+            strategy_out(strategy, counts.get(strategy.id, 0), execution_counts.get(strategy.id))
+            for strategy in outcome.strategies
         ],
         model=outcome.model,
     )
@@ -122,8 +126,9 @@ def get_strategy_detail(
     strategy = strategy_repository.require_strategy(db, strategy_id, company_id)
     experiments = strategy_repository.list_strategy_experiments(db, strategy_id, company_id)
     versions = strategy_repository.list_versions(db, strategy_id, company_id)
+    execution_counts = execution_task_repository.source_counts(db, company_id, "strategy")
     return StrategyDetailOut(
-        strategy=strategy_out(strategy, len(experiments)),
+        strategy=strategy_out(strategy, len(experiments), execution_counts.get(strategy.id)),
         experiments=[experiment_out(experiment) for experiment in experiments],
         versions=[strategy_version_out(version) for version in versions],
     )
@@ -140,7 +145,8 @@ def update_strategy(
     company_repository.require_company(db, company_id, workspace.id)
     strategy = strategy_repository.update_strategy(db, strategy_id, company_id, data)
     counts = strategy_repository.experiment_counts(db, company_id)
-    return strategy_out(strategy, counts.get(strategy.id, 0))
+    execution_counts = execution_task_repository.source_counts(db, company_id, "strategy")
+    return strategy_out(strategy, counts.get(strategy.id, 0), execution_counts.get(strategy.id))
 
 
 @router.delete("/companies/{company_id}/strategies/{strategy_id}", status_code=204)

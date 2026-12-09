@@ -79,6 +79,8 @@ class WorkflowFindingOut(BaseModel):
     evidenceIds: list[str]
     metadata: dict | None
     improvements: list[WorkflowImprovementOut]
+    executionTaskCount: int = 0
+    openExecutionTaskCount: int = 0
     createdAt: datetime
     updatedAt: datetime
 
@@ -189,8 +191,11 @@ def step_out(step: WorkflowStep) -> WorkflowStepOut:
 
 
 def finding_out(
-    finding: WorkflowFinding, improvements: list[WorkflowImprovement] | None = None
+    finding: WorkflowFinding,
+    improvements: list[WorkflowImprovement] | None = None,
+    execution_counts: dict | None = None,
 ) -> WorkflowFindingOut:
+    execution_counts = execution_counts or {}
     return WorkflowFindingOut(
         id=finding.id,
         auditId=finding.audit_id,
@@ -219,6 +224,8 @@ def finding_out(
         evidenceIds=finding.evidence_ids or [],
         metadata=finding.metadata_json,
         improvements=[improvement_out(item) for item in improvements or []],
+        executionTaskCount=execution_counts.get("total", 0),
+        openExecutionTaskCount=execution_counts.get("open", 0),
         createdAt=finding.created_at,
         updatedAt=finding.updated_at,
     )
