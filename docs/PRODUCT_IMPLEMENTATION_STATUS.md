@@ -36,7 +36,11 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ✅ Strategy generation from real Stage 1 intelligence and the latest Stage 2 diagnosis: each strategy names its objective, target segment, growth mechanism, growth lever, supporting diagnosis, assumptions, dependencies, risks, expected impact and priority inputs, and links to the exact diagnostic finding it answers.
 
-✅ Experiment design linked to strategies: testable hypothesis, segment, intervention, execution method, primary/secondary/guardrail metrics, evidence-only baselines, labelled targets, measurement methodology, duration/effort/cost/time to learn, dependencies, risks, assumptions, success/failure/inconclusive criteria, evidence traceability and reasoning.
+✅ Experiment design linked to strategies: testable hypothesis, segment, intervention, execution method, primary/secondary/guardrail metrics, measured baselines only, labelled targets, measurement methodology, duration/effort/cost/time to learn, dependencies, risks, assumptions, success/failure/inconclusive criteria, evidence traceability and reasoning.
+
+✅ Calibrated strategy inputs (`backend/app/strategies/calibration.py`): impact/urgency/effort are anchored to Stage 2 finding metadata (or documented category defaults), cost is an ordinal derived from effort and dependencies, and confidence is evidence-weighted and capped at 0.90. The model's proposed values are preserved for comparison but never override the evidence anchor.
+
+✅ Baseline semantics: a measured baseline is accepted only when it is numeric, matches the experiment's primary metric, cites a real evidence id and that evidence states the same number. Evidence context and instructions to establish a baseline are stored separately and never rendered as a company KPI.
 
 ✅ Deterministic, explainable prioritisation (`backend/app/strategies/scoring.py`): impact, confidence, urgency, effort, time to learn, cost and dependencies with a persisted per-factor breakdown. The AI never supplies the final score, and no revenue projection is produced.
 
@@ -44,7 +48,9 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ✅ Frontend workflow on the Opportunities and Experiments pages: strategy generation/regeneration with partial-success reporting, manual strategy entry, priority explanation, status changes, version history, experiment handoff, full experiment design view and side-by-side comparison.
 
-⚠️ Real-company validation for Agent Card and Allbirds: the harness (`backend/scripts/validate_stage3.py`) is implemented, but this environment has no Stage 1/2 records for either company (and no local database containing them), so a real-data run could not be performed here. It must be run where those records and the AI provider are configured; it never repeats research.
+✅ Production validation (2026-12-09): the Agentcard company (`560909f1-…`) generated 3 strategies and 3 experiments with 0 rejected items; all diagnosis links and evidence ids were valid, stored priorities matched the recomputed formula, versioning was verified with reversible edits, and no duplicates or cross-company leakage were found. The existing production strategies were not regenerated afterwards.
+
+⚠️ Remaining validation gaps: the active “Agent Card” company (`c6a2f8d1-…`) has evidence but no Stage 1 intelligence report and no Stage 2 diagnostic run, so Stage 3 cannot run without earlier stages; Allbirds is not present in the authenticated workspace. Both need the missing Stage 1/2 records (or an authenticated workspace containing them) before they can be validated; no data was invented.
 
 ## Phase 5 — product analytics, feedback, and admin
 
@@ -56,7 +62,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **476 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 suites: deterministic scoring, strategy/experiment generation (grounding, bounded repair, partial failure, dedupe, force regeneration and version snapshots), strategy APIs (company scoping, version history, experiment handoff and safe deletion), migration head, and the existing functional/AI-grounding regressions.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **489 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 suites: deterministic scoring, strategy/experiment generation (grounding, bounded repair, partial failure, dedupe, force regeneration and version snapshots), strategy APIs (company scoping, version history, experiment handoff and safe deletion), migration head, and the existing functional/AI-grounding regressions.
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds.
 
@@ -85,7 +91,7 @@ AI output quality is grounded in the evidence store and deterministic validation
 
 - **AI quality** — intelligence summaries and diagnoses may still contain absolute financial/research claims not fully supported by cited evidence (e.g. `$8M` seed funding, `92%`, `$5,000/mo`, `1%`, "first native billing integration" overclaims); since the final hardening pass these are caught by the deterministic grounding gate, persisted outputs with unsupported claims are rejected, and misleading opportunities are marked `invalid` pending review. Older AI-generated opportunities with invented figures (`ebd61319…`, `fa6d7ff0…`) were marked `invalid` and are blocked from execution workflows until reviewed; their history is preserved.
 - **Free-tier AI throughput** — Stage 3 generations are token-heavy. Groq's free tier enforces an 8,000 tokens-per-minute window, and Cloudflare's reasoning model can exceed the 60-second request timeout on the largest prompts. Fallback, bounded repair and partial-success handling keep the result honest (a clear 503 or a partial result, never fabricated output), but a retry may be needed at peak usage. The prompt was tightened and the OpenAI-compatible adapters now request a bounded 8,192 completion tokens and tolerate fenced/prose-wrapped JSON.
-- **Stage 3 real-company validation** — the validation harness is implemented, but Agent Card and Allbirds Stage 1/2 records are not present in this environment, so the real-data run remains outstanding; it must be executed where those records and the AI provider are configured.
+- **Stage 3 validation gaps** — Agentcard is validated in production. The active “Agent Card” record still needs a Stage 1 intelligence report and a Stage 2 diagnostic run (it has evidence only), and Allbirds is absent from the authenticated workspace. Both remain unvalidated until those records exist; no data was recreated or invented.
 - **Render cold starts** — the free backend sleeps after inactivity; the first request can take about a minute.
 - **Research queue** — jobs run in-process, not through a durable queue. Interrupted runs are marked failed so the UI can offer a retry.
 - **Integrations** — the provider list is an honest manual catalog for this deployment; OAuth connection flows are not implemented.

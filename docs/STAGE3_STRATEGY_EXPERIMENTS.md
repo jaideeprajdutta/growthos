@@ -33,6 +33,41 @@ Each linked experiment records:
 - a deterministic priority score inherited from the strategy and adjusted for
   the experiment's effort, cost and time to learn.
 
+## Calibrated inputs
+
+The model proposes impact, urgency, effort, cost and confidence, but those
+proposals are not trusted blindly (`backend/app/strategies/calibration.py`):
+
+- **Impact / urgency / effort** come from the linked Stage 2 finding's
+  structured metadata. When an older diagnosis has no metadata, a documented
+  category default applies (`confirmed_issue` 4/4/3, `potential_bottleneck`
+  3/3/3, `recommendation` 3/2/2, `unknown_area` 2/2/2).
+- **Cost** is an ordinal derived from execution effort plus the number of
+  declared dependencies. It is never a currency amount.
+- **Confidence** is the diagnosis confidence adjusted for independent evidence
+  domains, multiple cited records and confirmed-issue status, then capped at
+  **0.90** because a strategy is never a certainty.
+
+The model's original values are preserved under
+`priorityBreakdown.calibration.modelInputs` for comparison. They never
+override the evidence anchor.
+
+## Baseline semantics
+
+An experiment baseline is a measured value, not a sentence. The design keeps
+four things separate:
+
+- `baselineMetric` + `baselineValue` + `baselineEvidenceId` — the only path to
+  `Experiment.baseline`;
+- `baselineContext` — evidence and market context;
+- `baselineGuidance` (`baselineInstruction`) — how the founder will establish
+  the baseline.
+
+A baseline value is accepted only when it is numeric, names the experiment's
+primary metric, cites a real evidence record, and that evidence states the same
+number. Market facts, qualitative evidence and plans are moved to context with
+a labelled rejection reason; they are never rendered as a company KPI.
+
 ## Deterministic prioritisation
 
 `backend/app/strategies/scoring.py` owns all arithmetic:
@@ -128,6 +163,23 @@ cd backend
 It refuses to create research or diagnosis and prints the exact missing input
 instead. Validation requires the real Stage 1/2 records and a configured AI
 provider; it cannot be faked with an empty database.
+
+Production validation (2026-12-09, authenticated application session):
+
+- **Agentcard** (`560909f1-…`, agentcard.com): completed. 3 strategies and 3
+  experiments persisted, 0 rejected. All three strategies referenced findings
+  from the latest diagnostic run and cited only real evidence ids. Stored
+  priorities matched the recomputed formula for all strategies and experiments.
+  Version history was verified with two reversible status edits (v1→v2→v3,
+  final status restored). No duplicate strategy per finding, no duplicate
+  experiment hypothesis, and 0 strategies leaked to the other company.
+- **Agent Card** (`c6a2f8d1-…`, active): blocked. It has evidence but no Stage 1
+  intelligence report and no Stage 2 diagnostic run, so Stage 3 cannot start
+  without running earlier stages (out of scope).
+- **Allbirds**: blocked. No Allbirds company exists in the authenticated
+  workspace, so there are no Stage 1/2 records to use.
+
+The existing production strategies were not regenerated after validation.
 
 ## Known limitations
 
