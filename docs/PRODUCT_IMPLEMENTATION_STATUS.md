@@ -114,7 +114,7 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **551 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes Stage 3-6 suites: strategy generation and calibration, workflow audit mapping and scoring, execution integrity and concurrency, metric/observation validation and corrections, deterministic experiment outcomes, dashboard aggregation and insights, plus all earlier regressions.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **560 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes Stage 3-6 suites: strategy generation and calibration, workflow audit mapping and scoring, execution integrity and concurrency, metric/observation validation and corrections, deterministic experiment outcomes, dashboard aggregation and insights, plus all earlier regressions.
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with the `/workflow-audit` route.
 
