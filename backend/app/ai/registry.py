@@ -17,6 +17,7 @@ text-only model.
 
 import logging
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ from typing import Any, Callable, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.ai.client import AIClient, AIError, ImageInput, Usage
+from app.ai.client import AIClient, AIError, ImageInput, Usage, sanitize_provider_error
 from app.services.limits import LimitExceeded, record_ai_usage_if_scoped
 
 logger = logging.getLogger("growthos.ai")
@@ -38,6 +39,14 @@ CAPABILITY_VISION = "vision"
 
 CIRCUIT_FAILURE_THRESHOLD = 3
 CIRCUIT_COOLDOWN_SECONDS = 60.0
+MIN_COOLDOWN_SECONDS = 2.0
+MAX_COOLDOWN_SECONDS = 900.0
+
+# Providers often include a retry hint (Retry-After text, "try again in 10s").
+_RETRY_HINT_RE = re.compile(
+    r"(?:try again in|retry after|retry-in|reset in)\s*([\d.]+)\s*(ms|milliseconds?|s|seconds?|m|minutes?)?",
+    re.IGNORECASE,
+)
 
 # Conservative per-model capability catalog. A model only advertises vision
 # when its family is known to accept image input; anything unrecognised stays
@@ -72,6 +81,13 @@ class AIUnavailableError(AIError):
     """No eligible provider could answer; the message is safe to show users."""
 
 
+class AIUsageLimitError(AIError):
+    """The workspace AI request limit was reached; the message is user-safe."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 429)
+
+
 class FailureKind(str, Enum):
     QUOTA = "quota"
     RATE_LIMIT = "rate_limit"
@@ -96,6 +112,51 @@ def classify_failure(status_code: int | None, message: str) -> FailureKind:
     if status_code is None or status_code >= 500 or status_code in (408, 409, 425):
         return FailureKind.TRANSIENT
     return FailureKind.UNKNOWN
+
+
+# Failure-specific cooldowns: a quota window or bad key will not recover in the
+# same time as a transient 500. Every cooldown is temporary - the provider is
+# always retried first after it expires, on a legitimate request.
+FAILURE_COOLDOWNS: dict[str, float] = {
+    FailureKind.QUOTA.value: 300.0,
+    FailureKind.RATE_LIMIT.value: 60.0,
+    FailureKind.AUTH.value: 600.0,
+    FailureKind.TRANSIENT.value: 30.0,
+    FailureKind.INVALID_OUTPUT.value: 120.0,
+    FailureKind.UNKNOWN.value: 60.0,
+}
+# These failures are very likely to repeat immediately; open the circuit on the
+# first occurrence instead of hammering the provider two more times.
+IMMEDIATE_OPEN_KINDS = frozenset(
+    {FailureKind.QUOTA, FailureKind.RATE_LIMIT, FailureKind.AUTH}
+)
+
+
+def retry_hint_seconds(message: str | None) -> float | None:
+    """Read a provider's retry hint ("try again in 10s") when present."""
+    match = _RETRY_HINT_RE.search(message or "")
+    if not match:
+        return None
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    unit = (match.group(2) or "s").lower()
+    if unit.startswith("ms") or unit.startswith("millisecond"):
+        value /= 1000
+    elif unit.startswith("m"):
+        value *= 60
+    return value if value >= 0 else None
+
+
+def cooldown_for(kind: FailureKind, message: str | None = None) -> float:
+    """Bounded cooldown, preferring the provider's own retry hint."""
+    hinted = retry_hint_seconds(message)
+    base = FAILURE_COOLDOWNS.get(kind.value, CIRCUIT_COOLDOWN_SECONDS)
+    if hinted is not None:
+        # Small buffer so the next legitimate request is after the window.
+        base = hinted + 1.0
+    return max(MIN_COOLDOWN_SECONDS, min(MAX_COOLDOWN_SECONDS, base))
 
 
 @dataclass
@@ -202,7 +263,7 @@ class AIService:
         try:
             (usage_guard or record_ai_usage_if_scoped)()
         except LimitExceeded as exc:
-            raise AIError(str(exc), 429) from exc
+            raise AIUsageLimitError(str(exc)) from exc
 
         # One logical request must finish well inside the client's patience:
         # cap the whole provider walk, not just each HTTP call.
@@ -237,11 +298,13 @@ class AIService:
                         entry.name,
                         kind.value,
                         exc.status_code,
-                        str(exc)[:300],
+                        sanitize_provider_error(str(exc)),
                     )
                     self._record_failure(entry.name, kind, str(exc))
                     failures.append(f"{entry.name}:{kind.value}")
-                    if kind in (FailureKind.QUOTA, FailureKind.AUTH) or attempt + 1 >= self._max_attempts:
+                    if kind in (FailureKind.QUOTA, FailureKind.RATE_LIMIT, FailureKind.AUTH) or attempt + 1 >= self._max_attempts:
+                        # The circuit now has a cooldown: do not hammer a
+                        # still-limited provider inside this request.
                         break
                     self._sleep(self._backoff(attempt))
                     continue
@@ -256,7 +319,7 @@ class AIService:
                         entry.name,
                         type(exc).__name__,
                         kind.value,
-                        str(exc)[:300],
+                        sanitize_provider_error(str(exc)),
                     )
                     self._record_failure(entry.name, kind, f"{type(exc).__name__}: {exc}")
                     failures.append(f"{entry.name}:{kind.value}")
@@ -312,6 +375,9 @@ class AIService:
             state.failures += 1
             state.consecutive_failures += 1
             state.last_kind = kind.value
-            state.last_error = (error or kind.value)[:200]
-            if state.consecutive_failures >= CIRCUIT_FAILURE_THRESHOLD:
-                state.open_until = self._clock() + CIRCUIT_COOLDOWN_SECONDS
+            state.last_error = sanitize_provider_error(error or kind.value, limit=200)
+            if kind in IMMEDIATE_OPEN_KINDS or state.consecutive_failures >= CIRCUIT_FAILURE_THRESHOLD:
+                # Temporary, bounded cooldown. The provider stays first in the
+                # chain and is retried on the next request after it expires.
+                cooldown = cooldown_for(kind, error)
+                state.open_until = max(state.open_until, self._clock() + cooldown)

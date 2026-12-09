@@ -13,6 +13,7 @@ from app.ai.registry import (
     FailureKind,
     ProviderEntry,
     classify_failure,
+    cooldown_for,
 )
 
 
@@ -90,16 +91,17 @@ def test_transient_failure_is_retried_before_fallback():
     assert len(sleeps) == 1
 
 
-def test_rate_limit_is_retried_and_then_falls_back():
+def test_rate_limit_opens_cooldown_and_falls_back():
     primary = FakeClient("primary", [AIError("429 rate limit", 429)])
     secondary = FakeClient("secondary", [{"value": 5}])
-    service, _ = make_service(primary, secondary, max_attempts=2)
+    service, sleeps = make_service(primary, secondary, max_attempts=2)
 
     payload, _ = service.generate_json(Answer, "prompt")
 
     assert payload["value"] == 5
-    assert primary.calls == 2  # one retry for the rate limit
+    assert primary.calls == 1  # a limited provider is not retried immediately
     assert secondary.calls == 1
+    assert sleeps == []
 
 
 def test_invalid_structured_output_falls_back():
@@ -126,18 +128,19 @@ def test_all_providers_unavailable_raises_user_safe_error():
     assert service.health()["primary"]["lastFailure"] == "quota"
 
 
-def test_circuit_breaker_skips_a_failing_provider():
+def test_auth_failure_opens_the_circuit_immediately():
     primary = FakeClient("primary", [AIError("401 invalid key", 401)])
     secondary = FakeClient("secondary", [{"value": 7}])
     service, _ = make_service(primary, secondary)
 
-    for _ in range(4):
+    for _ in range(3):
         payload, _ = service.generate_json(Answer, "prompt")
         assert payload["value"] == 7
 
-    # Three failures open the circuit; the fourth call skips the provider.
-    assert primary.calls == 3
+    # A bad key is not hammered: one call opens the temporary circuit.
+    assert primary.calls == 1
     assert service.health()["primary"]["circuitOpen"] is True
+    assert service.health()["primary"]["cooldownSeconds"] > 0
 
 
 def test_vision_request_is_never_downgraded_to_text():
@@ -287,9 +290,9 @@ def test_circuit_recovers_after_cooldown():
     client = FakeClient(
         "primary",
         [
-            AIError("401 bad key", 401),
-            AIError("401 bad key", 401),
-            AIError("401 bad key", 401),
+            AIError("500 boom", 500),
+            AIError("500 boom", 500),
+            AIError("500 boom", 500),
             {"value": 42},
         ],
     )
@@ -305,11 +308,74 @@ def test_circuit_recovers_after_cooldown():
             service.generate_json(Answer, "prompt")
     assert service.health()["primary"]["circuitOpen"] is True
 
-    now[0] += 61.0  # cooldown elapsed
+    now[0] += 31.0  # transient cooldown elapsed
 
     payload, _ = service.generate_json(Answer, "prompt")
     assert payload["value"] == 42
     assert client.calls == 4
+    assert service.health()["primary"]["circuitOpen"] is False
+
+
+def test_preferred_provider_returns_after_cooldown():
+    now = [0.0]
+    primary = FakeClient("primary", [AIError("429 quota exceeded", 429), {"value": 1}])
+    secondary = FakeClient("secondary", [{"value": 2}])
+    service = AIService(
+        [
+            ProviderEntry(name="primary", client=primary, model="p"),
+            ProviderEntry(name="secondary", client=secondary, model="s"),
+        ],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: now[0],
+        rng=lambda: 0.5,
+    )
+
+    first, _ = service.generate_json(Answer, "prompt")
+    assert first["value"] == 2  # fallback while the preferred provider cools down
+    assert (primary.calls, secondary.calls) == (1, 1)
+
+    now[0] += 10
+    second, _ = service.generate_json(Answer, "prompt")
+    assert second["value"] == 2
+    assert (primary.calls, secondary.calls) == (1, 2)  # not hammered during cooldown
+
+    now[0] += 301  # quota cooldown expired
+    third, usage = service.generate_json(Answer, "prompt")
+    assert third["value"] == 1
+    assert usage.provider == "primary"
+    assert (primary.calls, secondary.calls) == (2, 2)  # traffic returned to preferred
+
+
+def test_rate_limit_cooldown_uses_the_provider_retry_hint():
+    now = [0.0]
+    primary = FakeClient("primary", [AIError("429 rate limit; try again in 5s", 429), {"value": 3}])
+    secondary = FakeClient("secondary", [{"value": 4}])
+    service = AIService(
+        [
+            ProviderEntry(name="primary", client=primary, model="p"),
+            ProviderEntry(name="secondary", client=secondary, model="s"),
+        ],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: now[0],
+        rng=lambda: 0.5,
+    )
+
+    service.generate_json(Answer, "prompt")
+    cooldown = service.health()["primary"]["cooldownSeconds"]
+    assert 5 <= cooldown <= 7  # provider hint (5s) plus a small buffer
+
+    now[0] += 7
+    payload, usage = service.generate_json(Answer, "prompt")
+    assert payload["value"] == 3
+    assert usage.provider == "primary"
+
+
+def test_cooldown_hints_are_bounded():
+    assert cooldown_for(FailureKind.QUOTA) == 300.0
+    assert cooldown_for(FailureKind.QUOTA, "try again in 5000s") == 900.0
+    assert cooldown_for(FailureKind.RATE_LIMIT, "retry after 2s") == 3.0
 
 
 def test_concurrent_requests_are_isolated():

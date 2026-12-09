@@ -73,6 +73,23 @@ def _png_dimensions(data: bytes) -> tuple[int, int] | None:
 
 _JPEG_SOF_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bgsk_[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9._-]+", re.IGNORECASE),
+    re.compile(r"(?i)\b(api[_-]?key|token|authorization|secret)\b\s*[:=]\s*[\"']?[^\s\"',}]+"),
+)
+
+
+def sanitize_provider_error(text: str | None, limit: int = 300) -> str:
+    """Redact credential-shaped text from a provider error before logging it."""
+    cleaned = str(text or "")
+    for pattern in _SECRET_PATTERNS:
+        cleaned = pattern.sub("[redacted]", cleaned)
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:limit]
+
 
 def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
     position = 2
@@ -499,7 +516,7 @@ class OpenAICompatibleClient:
         )
         if response.status_code != 200:
             raise AIError(
-                f"{self.display_name} API error {response.status_code}: {response.text[:500]}",
+                f"{self.display_name} API error {response.status_code}: {sanitize_provider_error(response.text)}",
                 response.status_code,
             )
         try:
@@ -628,7 +645,7 @@ class GeminiClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"Gemini API error {response.status_code}: {response.text[:500]}", response.status_code)
+            raise AIError(f"Gemini API error {response.status_code}: {sanitize_provider_error(response.text)}", response.status_code)
         data = response.json()
         parts = data.get("candidates") or [{}]
         text = ""
@@ -713,7 +730,7 @@ class AnthropicClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"Anthropic API error {response.status_code}: {response.text[:500]}", response.status_code)
+            raise AIError(f"Anthropic API error {response.status_code}: {sanitize_provider_error(response.text)}", response.status_code)
         try:
             data = response.json()
             for block in data.get("content", []) or []:
@@ -775,7 +792,7 @@ class CohereClient:
             timeout=timeout,
         )
         if response.status_code != 200:
-            raise AIError(f"Cohere API error {response.status_code}: {response.text[:500]}", response.status_code)
+            raise AIError(f"Cohere API error {response.status_code}: {sanitize_provider_error(response.text)}", response.status_code)
         try:
             data = response.json()
             parts = data["message"]["content"]
