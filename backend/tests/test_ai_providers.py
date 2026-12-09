@@ -12,6 +12,7 @@ from app.ai.client import (
     GroqClient,
     NvidiaClient,
     SambaNovaClient,
+    parse_json_content,
 )
 from app.ai.service import (
     get_ai_client,
@@ -320,3 +321,14 @@ def test_cloudflare_requires_account_id(monkeypatch):
         assert get_ai_client() is None
     finally:
         get_ai_client.cache_clear()
+
+
+def test_parse_json_content_accepts_plain_fenced_and_prose_wrapped_objects():
+    assert parse_json_content('{"answer": 1}') == {"answer": 1}
+    assert parse_json_content('```json\n{"answer": 2}\n```') == {"answer": 2}
+    assert parse_json_content('Here is the result:\n{"answer": 3}\nThanks') == {"answer": 3}
+
+
+def test_parse_json_content_rejects_non_json():
+    with pytest.raises(ValueError):
+        parse_json_content("not json at all")

@@ -227,3 +227,19 @@ def test_diagnostics_generation_rejects_unsupported_claims(db):
     with patch("app.diagnostics.run.generate_structured", return_value=result):
         with pytest.raises(AIError):
             generate_diagnostics(db, company.id)
+
+
+def test_temporal_first_is_not_treated_as_an_absolute_claim():
+    assert find_unsupported_claims("Measure activation in the first session.", []) == []
+    assert find_unsupported_claims("Use the first 30 days as the baseline window.", ["The baseline window is 30 days."]) == []
+    assert find_unsupported_claims("Review the first dashboard visit.", []) == []
+
+
+def test_market_uniqueness_first_claim_is_still_flagged():
+    unsupported = find_unsupported_claims("We are the first native billing integration.", [])
+    assert unsupported == ["We are the first native billing integration."]
+
+
+def test_temporal_first_still_checks_numbers():
+    # The ordinal exemption is about absolutes; an unsupported number is still rejected.
+    assert find_unsupported_claims("In the first session, 40% of users churn.", []) != []

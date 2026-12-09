@@ -76,6 +76,55 @@ _UNCERTAINTY_MARKERS: tuple[str, ...] = (
 )
 
 _ABSOLUTE_RE = re.compile(r"\bthe\s+(first|only|sole|largest|biggest|best|cheapest|fastest|most[a-z]*)\b", re.IGNORECASE)
+
+# "The first session/dashboard/30 days" is an ordinal in a sequence, not a
+# market-uniqueness claim. "The first native billing integration" stays
+# absolute. Only clearly temporal/experimental nouns are exempted.
+_TEMPORAL_FIRST_FOLLOWERS = frozenset(
+    {
+        "time",
+        "session",
+        "week",
+        "month",
+        "day",
+        "year",
+        "quarter",
+        "hour",
+        "minute",
+        "visit",
+        "interaction",
+        "login",
+        "purchase",
+        "dashboard",
+        "cohort",
+        "iteration",
+        "touchpoint",
+        "call",
+        "email",
+        "step",
+        "run",
+        "test",
+        "experiment",
+        "version",
+    }
+)
+
+
+def _next_token(text: str) -> str:
+    match = re.match(r"[^A-Za-z0-9]*([A-Za-z0-9]+)", text or "")
+    return (match.group(1) if match else "").lower()
+
+
+def _has_absolute_claim(sentence: str) -> bool:
+    """True when the sentence asserts an absolute, ignoring temporal ordinals."""
+    for match in _ABSOLUTE_RE.finditer(sentence):
+        if match.group(1).lower() == "first":
+            follower = _next_token(sentence[match.end() :])
+            if follower.isdigit() or follower in _TEMPORAL_FIRST_FOLLOWERS:
+                continue
+        return True
+    return False
+
 _NEGATED_EXISTENCE_RE = re.compile(
     r"\bno\b[^.;]{0,90}\b(exists|programme|program|feature|integration|option|tool|alternative|support|capability|product|service|market)\b",
     re.IGNORECASE,
@@ -232,7 +281,7 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
             # were already checked in the loop above.
             continue
         lowered = sentence.lower()
-        if _ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
+        if _has_absolute_claim(lowered) and not _is_qualified(lowered):
             _flag(sentence)
         if _NEGATED_EXISTENCE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)

@@ -11,6 +11,7 @@ Both return ``dict`` payloads plus token usage for transparency and logging.
 
 import base64
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypeVar
 
@@ -18,6 +19,11 @@ import httpx
 from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
+
+# A strategy generation returns several nested objects; a small provider default
+# truncates reasoning models before their final answer. 8192 matches the
+# Anthropic adapter and is accepted by the free-tier providers used here.
+MAX_COMPLETION_TOKENS = 8192
 
 # -- Image input -------------------------------------------------------------
 #
@@ -172,6 +178,31 @@ def _image_base64(image: ImageInput) -> str:
 
 def _image_data_url(image: ImageInput) -> str:
     return f"data:{image.mime_type};base64,{_image_base64(image)}"
+
+
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+def parse_json_content(content: str):
+    """Parse JSON from a model response, tolerating markdown fences or prose.
+
+    Some providers ignore JSON mode and wrap the object in ```json fences or a
+    short preface. Extracting the object is a format repair, not a content
+    change: the caller still validates it against the Pydantic schema.
+    """
+    text = (content or "").strip()
+    if not text:
+        raise ValueError("empty JSON content")
+    fence = _JSON_FENCE_RE.search(text)
+    if fence:
+        text = fence.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(text[start : end + 1])
+        raise
 
 
 class AIError(Exception):
@@ -453,6 +484,7 @@ class OpenAICompatibleClient:
                 {"role": "system", "content": system_prompt or ""},
                 {"role": "user", "content": user_content},
             ],
+            "max_tokens": MAX_COMPLETION_TOKENS,
         }
         response_format = self._response_format(schema)
         if response_format is not None:
@@ -472,10 +504,21 @@ class OpenAICompatibleClient:
             )
         try:
             data = response.json()
-            content = data["choices"][0]["message"].get("content") or ""
-            parsed = json.loads(content)
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            message = data["choices"][0]["message"]
+            content = message.get("content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise AIError(f"{self.display_name} returned an invalid response.", response.status_code) from exc
+        if not content:
+            reasoning = message.get("reasoning") or message.get("reasoning_content") or ""
+            raise AIError(
+                f"{self.display_name} returned no final answer"
+                + (" because its reasoning was truncated." if reasoning else "."),
+                response.status_code,
+            )
+        try:
+            parsed = parse_json_content(content)
+        except ValueError as exc:
+            raise AIError(f"{self.display_name} returned invalid JSON content.", response.status_code) from exc
         usage = data.get("usage") or {}
         return parsed, Usage(
             input_tokens=usage.get("prompt_tokens", 0),
@@ -597,7 +640,7 @@ class GeminiClient:
         if not text:
             raise AIError("Gemini API returned no JSON content.")
         try:
-            parsed = json.loads(text)
+            parsed = parse_json_content(text)
         except ValueError as exc:
             raise AIError("Gemini API returned invalid JSON content.", response.status_code) from exc
         usage_meta = data.get("usageMetadata") or {}
@@ -737,7 +780,7 @@ class CohereClient:
             data = response.json()
             parts = data["message"]["content"]
             text = next(part["text"] for part in parts if part.get("text"))
-            parsed = json.loads(text)
+            parsed = parse_json_content(text)
         except (KeyError, IndexError, StopIteration, TypeError, ValueError) as exc:
             raise AIError("Cohere returned an invalid response.", response.status_code) from exc
         tokens = (data.get("usage") or {}).get("tokens") or {}
