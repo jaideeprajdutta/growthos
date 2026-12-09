@@ -8,17 +8,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# GrowthOS, Phase 5 — public product + pilot readiness
+# GrowthOS, Stage 6 complete — analytics and release hardening
 
 ## State of this repo
 
-- GrowthOS Phase 5: the Next.js App Router app lives in `frontend/`; the FastAPI backend lives in `backend/`; product and deployment docs live in `docs/` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` for the feature status and `docs/DEPLOYMENT.md` for live URLs).
+- GrowthOS is a six-stage product: Business Intelligence, Growth Diagnostics, Strategy & Experiments, Workflow Audit, Execution and Analytics. The Next.js App Router app lives in `frontend/`; the FastAPI backend lives in `backend/`; product and deployment docs live in `docs/` (see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` for the feature status and `docs/DEPLOYMENT.md` for live URLs).
 
 ## Commands
 
 From `backend/`:
 
-- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (148 passing after the intelligence report-scoping fixes).
+- `.venv/Scripts/python.exe -m pytest tests/ -q` — backend tests (run the suite for the current count; PostgreSQL integration runs when `TEST_POSTGRES_URL` points at a disposable database).
 - `.venv/Scripts/alembic upgrade head` — apply migrations.
 - `.venv/Scripts/uvicorn app.main:app --reload --host 127.0.0.1 --port 8300` — start the API (dev backend on `http://localhost:8300`).
 - `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` — first-time setup.

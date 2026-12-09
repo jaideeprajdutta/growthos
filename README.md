@@ -25,7 +25,7 @@ growthos/
 
 - Node.js >= 20.9 (the Next.js engines requirement; v22.14.0 used in development).
 - Python 3.11+ (backend and Alembic migrations).
-- PostgreSQL for the backend. No paid infrastructure is required.
+- PostgreSQL for the production backend; SQLite is supported for local development and the automated test suite. No paid infrastructure is required.
 - Chromium browser for Playwright E2E (installed by `npm run e2e:install`).
 
 ## Installation
@@ -52,7 +52,7 @@ npx playwright install chromium
 - `DATABASE_URL` — required. With the development PostgreSQL from `docker-compose.yml` (open the repo root with `docker compose up db`): `postgresql+psycopg://postgres:postgres@localhost:5432/growthos`. SQLite works for local development too, e.g. `sqlite:///growthos_dev.db`.
 - `CORS_ORIGINS` — optional, defaults to `http://localhost:3000`.
 - `LOG_LEVEL` — optional, defaults to `INFO`.
-- `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` — optional. AI-dependent features (intelligence reports, diagnostics, opportunity generation) require a provider; see [AI configuration](docs/API.md#ai-configuration) for details and honest degradation behaviour.
+- `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` — optional. AI-dependent features (intelligence reports, diagnostics, opportunities, strategies, workflow audits) require a provider; see [AI configuration](docs/API.md#ai-configuration) for details and honest degradation behaviour.
 - `ADMIN_EMAILS` — optional comma-separated allowlist of product-owner accounts for the internal analytics/feedback views. Leave unset until a real admin account exists; see [Product analytics and feedback](docs/PRODUCT_ANALYTICS.md).
 
 ### Frontend
