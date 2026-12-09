@@ -70,6 +70,22 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ✅ Documentation: [STAGE4_WORKFLOW_AUDIT.md](STAGE4_WORKFLOW_AUDIT.md).
 
+## Stage 5 — execution
+
+✅ Execution tasks from strategies, experiments, workflow findings, improvements or manual entry. Source type/id/label/context are preserved, conversion is idempotent (`source_key` unique), and deleted sources are reported unavailable instead of breaking the task.
+
+✅ Full task model: owner (real active workspace user or unassigned), status, priority/rationale, dates, estimated/actual effort, acceptance criteria, progress, blocker, completion notes, evidence, version and immutable activity history.
+
+✅ Dependency integrity: self and circular dependencies rejected, incomplete dependencies block Ready/In progress/Completed with an explanation, upstream completion notifies dependents without silently changing their status, and dependency changes are recorded.
+
+✅ Execution planning UI on `/execution`: overview counts, queue and board views, filters, search, overdue indicators, manual creation, task detail, assignment, scheduling, dependency management, progress/blocker/evidence recording, completion, activity history and responsive layouts. Existing experiment-task and recorded-action surfaces are preserved.
+
+✅ Source integration: strategy, experiment, workflow finding and improvement pages create linked execution work and show its status/count.
+
+✅ Concurrency and safety: optimistic version checks return 409 instead of overwriting, terminal tasks are read-only, deletion is refused once history exists (cancel instead), and all reads/writes are company-scoped with assignee membership validated.
+
+✅ Documentation: [STAGE5_EXECUTION.md](STAGE5_EXECUTION.md).
+
 ## Phase 5 — product analytics, feedback, and admin
 
 ✅ First-party product events are persisted with UTC timestamps, authenticated user, and workspace. Event metadata is allowlisted to identifiers and workflow states; no emails, form contents, URLs, credentials, or customer business data are accepted. Duplicate event IDs are acknowledged without a second write. See [PRODUCT_ANALYTICS.md](PRODUCT_ANALYTICS.md).
@@ -80,11 +96,11 @@ The API health endpoints are public: `/api/v1/health` → `{"status":"ok","commi
 
 ## Verification
 
-✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **519 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 strategy suites and the Stage 4 workflow suites: extraction/mapping, evidence traceability, unsupported claims and repair, partial/failed audits, calibration, deterministic prioritisation, duplicate prevention and regeneration, workspace isolation, API validation and persistence.
+✅ Backend: `.venv/Scripts/python.exe -m pytest tests/ -q` — **529 passed** (SQLite plus the PostgreSQL integration suite against a disposable local PostgreSQL 18 cluster). Includes the Stage 3 strategy suites, Stage 4 workflow suites and Stage 5 execution suites: lifecycle, source conversion and duplicate prevention, assignment authorization, transitions, dependency blocking/cycles, activity history, completion evidence, workspace isolation, optimistic concurrency and the migration.
 
 ✅ Frontend: `npm run typecheck` passes; `npx eslint app components lib hooks types` reports **0 errors** (9 non-blocking React Compiler/Hook warnings from React Hook Form `watch()` and one `useApi` dependency warning); `npm run build` succeeds with the `/workflow-audit` route.
 
-✅ Playwright E2E: `npm run e2e` — **56 passed** against an isolated `backend/e2e.db` on ports 8301/3101. Suites cover auth/redirects, shell navigation, onboarding, research, diagnosis, opportunities, the Stage 3 strategy workflow, experiment comparison, the Stage 4 workflow audit (process map, finding status persistence, AI-unavailable disclosure, company isolation), growth loop, feedback, admin, reliability, cross-company isolation, mobile layout, persistence and backend-unavailable handling.
+✅ Playwright E2E: `npm run e2e` — **61 passed** against an isolated `backend/e2e.db` on ports 8301/3101. Suites cover auth/redirects, shell navigation, onboarding, research, diagnosis, opportunities, the Stage 3 strategy workflow, experiment comparison, the Stage 4 workflow audit, the Stage 5 execution workflow (delivery lifecycle, dependency blocking, board/filter/isolation, source conversion, error states), growth loop, feedback, admin, reliability, cross-company isolation, mobile layout, persistence and backend-unavailable handling.
 
 ✅ Migration: `20261203_finding_report_ids` was applied to a local SQLite database seeded with legacy reports/findings; the `report_id` backfill mapped each finding to the matching report, left unmatchable rows null, and the downgrade preserved all rows. `20261204_fix_report_links` then corrected the known pre-fix flush-order shift by re-linking each legacy finding to the nearest report in time and recomputing `findings_count`; verified on the same seeded database (counts now match actual links, new report-scoped findings stay put). Production start command runs `alembic upgrade head` before Uvicorn.
 
@@ -103,7 +119,7 @@ AI output quality is grounded in the evidence store and deterministic validation
 
 ## Database
 
-✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_finding_report_ids` → `20261204_fix_report_links` → `20261205_usage_limits` → `20261206_report_run_uniqueness` → `20261207_research_run_ownership` → `20261208_evidence_uniqueness` → `20261209_growth_diagnostics` → `20261210_stage3_strategies` → `20261211_stage4_workflow_audits`. The heads are forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten; legacy findings are attributed to the report generated closest in time, and every report's `findingsCount` is recomputed from its actual links.
+✅ Alembic history: `20261121_initial` → `20261130_phase2_models` → `20261201_schema_alignment` → `20261122_phase3_growth_loop` → `20261123_authentication` → `20261202_phase5_product_feedback` → `20261203_finding_report_ids` → `20261204_fix_report_links` → `20261205_usage_limits` → `20261206_report_run_uniqueness` → `20261207_research_run_ownership` → `20261208_evidence_uniqueness` → `20261209_growth_diagnostics` → `20261210_stage3_strategies` → `20261211_stage4_workflow_audits` → `20261212_stage5_execution_tasks`. The heads are forward-only and guarded for databases that were previously repaired by hand. Existing production data is not rewritten; legacy findings are attributed to the report generated closest in time, and every report's `findingsCount` is recomputed from its actual links.
 
 ## Known limitations
 
