@@ -122,6 +122,33 @@ export async function seedStrategy(
   });
 }
 
+export async function seedExecutionTask(
+  request: APIRequestContext,
+  companyId: string,
+  data: { title: string; status?: string; priority?: number; dueDate?: string; ownerUserId?: string; dependsOn?: string[] }
+): Promise<{ id: string; title: string; status: string; version: number }> {
+  const created = await postJson<{ id: string; title: string; status: string; version: number }>(
+    request,
+    `/companies/${companyId}/execution-tasks`,
+    {
+      title: data.title,
+      description: `Seeded execution task: ${data.title}`,
+      priority: data.priority ?? 3,
+      ...(data.status ? { status: data.status } : {}),
+      ...(data.dueDate ? { dueDate: data.dueDate } : {}),
+      ...(data.ownerUserId ? { ownerUserId: data.ownerUserId } : {}),
+      ...(data.dependsOn ? { dependencyIds: data.dependsOn } : {}),
+    }
+  );
+  return created;
+}
+
+export async function getExecutionTasks(request: APIRequestContext, companyId: string): Promise<{ id: string; title: string; status: string }[]> {
+  const response = await request.get(`${BACKEND}/companies/${companyId}/execution-tasks`, { headers: authHeaders() });
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+}
+
 export async function getOpportunities(request: APIRequestContext, companyId: string): Promise<Opportunity[]> {
   const response = await request.get(`${BACKEND}/companies/${companyId}/opportunities`, { headers: authHeaders() });
   expect(response.ok()).toBeTruthy();
