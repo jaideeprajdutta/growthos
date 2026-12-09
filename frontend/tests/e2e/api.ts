@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type APIRequestContext } from "@playwright/test";
-import type { Evidence, GrowthObjective, GrowthStrategy, Opportunity, OpportunityStatus, ResearchRun } from "@/types";
+import type { Evidence, GrowthObjective, GrowthStrategy, Metric, MetricObservation, Opportunity, OpportunityStatus, ResearchRun } from "@/types";
 import { authHeaders } from "./auth-state";
 
 const BACKEND = "http://localhost:8301/api/v1";
@@ -232,4 +232,53 @@ export function seedEvidence(
   ]);
   expect(output.length).toBeGreaterThan(0);
   return output;
+}
+
+export async function seedMetric(
+  request: APIRequestContext,
+  companyId: string,
+  data: { name: string; unit?: string; direction?: string; targetValue?: number; baselineValue?: number; category?: string }
+): Promise<Metric> {
+  return postJson(request, `/companies/${companyId}/metrics`, {
+    name: data.name,
+    category: data.category ?? "custom",
+    unit: data.unit ?? "",
+    direction: data.direction ?? "increase",
+    definition: "E2E measurement definition.",
+    frequency: "monthly",
+    ...(data.targetValue !== undefined ? { targetValue: data.targetValue } : {}),
+    ...(data.baselineValue !== undefined ? { baselineValue: data.baselineValue } : {}),
+  });
+}
+
+export async function seedObservation(
+  request: APIRequestContext,
+  companyId: string,
+  metricId: string,
+  data: { periodStart: string; periodEnd: string; value: number; valueType?: string; source?: string }
+): Promise<MetricObservation> {
+  return postJson(request, `/companies/${companyId}/metrics/${metricId}/observations`, {
+    periodStart: data.periodStart,
+    periodEnd: data.periodEnd,
+    value: data.value,
+    valueType: data.valueType ?? "actual",
+    source: data.source ?? "E2E source",
+  });
+}
+
+export async function seedExperimentResult(
+  request: APIRequestContext,
+  companyId: string,
+  experimentId: string,
+  data: { baselineValue?: number; observedValue: number; targetValue?: number; direction?: string }
+): Promise<Record<string, unknown>> {
+  return postJson(request, `/companies/${companyId}/experiments/${experimentId}/results`, {
+    baselineValue: data.baselineValue ?? 10,
+    observedValue: data.observedValue,
+    targetValue: data.targetValue ?? 20,
+    direction: data.direction ?? "increase",
+    measurementStart: "2026-01-01T00:00:00Z",
+    measurementEnd: "2026-01-31T00:00:00Z",
+    dataSource: "user_entered",
+  });
 }

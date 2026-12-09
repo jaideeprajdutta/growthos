@@ -17,13 +17,13 @@ test("mobile layout renders pages and opens the navigation drawer", async ({ pag
   await expect(menu).toBeVisible();
   await menu.getByRole("link", { name: "Growth Diagnosis" }).click();
   await expect(page).toHaveURL(new RegExp("/diagnosis$"));
-  await expect(page.getByRole("heading", { name: "Growth Diagnosis" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Growth Diagnosis", exact: true })).toBeVisible();
 
   // Analytics renders a real experiment summary table; it must scroll inside its card,
   // not stretch the app shell and create a horizontal page scrollbar.
   await page.goto("/analytics");
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
-  await expect(page.getByText(experiment.name)).toBeVisible();
+  await expect(page.getByText(experiment.name).first()).toBeVisible();
   const widths = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     scroll: document.documentElement.scrollWidth,
