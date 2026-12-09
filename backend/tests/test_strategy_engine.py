@@ -108,7 +108,8 @@ def design(**overrides):
         primary_metric="Share of new workspaces reaching value in their initial session",
         secondary_metrics=["Time to first dashboard"],
         guardrail_metrics=["Setup completion rate", "Support contacts per new workspace"],
-        baseline_notes="",
+        baseline_context="",
+        baseline_instruction="Record the primary metric before launch; do not assume a baseline.",
         target_notes="Target: a directional increase over the recorded baseline; this is a target, not a guarantee.",
         measurement_methodology=(
             "Compare activation share before and after using the recorded first-value event; "
@@ -225,6 +226,23 @@ def test_duplicate_titles_in_one_payload_are_skipped(db):
     assert outcome.created == 1
     assert outcome.skipped == 1
     assert db.execute(select(GrowthStrategy)).scalars().all().__len__() == 1
+
+
+def test_titles_differing_only_by_case_and_punctuation_are_duplicates(db):
+    company = make_company(db)
+    evidence, finding = stage_inputs(db, company)
+    payload = StrategiesPayload(
+        strategies=[
+            strategy(finding, evidence, title="Launch the Beta!"),
+            strategy(finding, evidence, title="launch the beta"),
+        ]
+    )
+
+    outcome, _ = generate(db, company, payload)
+
+    assert outcome.created == 1
+    assert outcome.skipped == 1
+    assert len(db.execute(select(GrowthStrategy)).scalars().all()) == 1
 
 
 def test_repeated_generation_reuses_without_duplicates(db):
@@ -377,7 +395,8 @@ def test_qualitative_baseline_is_guidance_not_a_baseline_value(db):
     company = make_company(db)
     evidence, finding = stage_inputs(db, company)
     qualitative = design(
-        baseline_notes="Measure the current conversion rate before launch.",
+        baseline_context="The pricing page lists one flat monthly plan.",
+        baseline_instruction="Measure the current conversion rate before launch.",
         evidence_ids=[evidence.id],
     )
     payload = StrategiesPayload(strategies=[strategy(finding, evidence, experiments=[qualitative])])
@@ -388,6 +407,127 @@ def test_qualitative_baseline_is_guidance_not_a_baseline_value(db):
     experiment = db.execute(select(Experiment)).scalars().one()
     assert experiment.baseline == ""
     assert experiment.design_json["baselineGuidance"] == "Measure the current conversion rate before launch."
+    assert experiment.design_json["baselineContext"] == "The pricing page lists one flat monthly plan."
+
+
+def _evidence_with_statement(db, company, statement):
+    research = ResearchRun(company_id=company.id, source_url="https://example.com/more")
+    db.add(research)
+    db.flush()
+    row = Evidence(
+        run_id=research.id,
+        company_id=company.id,
+        source_url="https://example.com/pricing-2",
+        source_type="website",
+        dimension="website",
+        extracted_statement=statement,
+        classification="observed",
+        verification_status="unverified",
+        collected_at=utc_now(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_numeric_baseline_is_stored_only_when_cited_evidence_states_it(db):
+    company = make_company(db)
+    _evidence, finding = stage_inputs(db, company)
+    measured = _evidence_with_statement(db, company, "The trial-to-paid conversion rate is 12%.")
+    accepted = design(
+        primary_metric="Trial-to-paid conversion rate",
+        baseline_metric="Trial-to-paid conversion rate",
+        baseline_value="12%",
+        baseline_evidence_id=measured.id,
+        baseline_context="Recorded on the pricing page.",
+        evidence_ids=[measured.id],
+    )
+    payload = StrategiesPayload(strategies=[strategy(finding, measured, experiments=[accepted])])
+
+    outcome, _ = generate(db, company, payload)
+
+    assert outcome.experiments_created == 1
+    experiment = db.execute(select(Experiment)).scalars().one()
+    assert "12%" in experiment.baseline
+    assert experiment.design_json["baselineValue"] == "12%"
+    assert experiment.design_json["baselineEvidenceId"] == measured.id
+
+
+def test_market_fact_is_never_stored_as_a_measured_baseline(db):
+    company = make_company(db)
+    _evidence, finding = stage_inputs(db, company)
+    market = _evidence_with_statement(db, company, "opencommerce covers 5,000+ online stores.")
+    misleading = design(
+        primary_metric="Partner checkout integration completion velocity",
+        baseline_metric="Online stores covered",
+        baseline_value="5,000+ stores",
+        baseline_evidence_id=market.id,
+        evidence_ids=[market.id],
+    )
+    payload = StrategiesPayload(strategies=[strategy(finding, market, experiments=[misleading])])
+
+    outcome, _ = generate(db, company, payload)
+
+    assert outcome.experiments_created == 1
+    experiment = db.execute(select(Experiment)).scalars().one()
+    assert experiment.baseline == ""
+    assert "discarded" in experiment.design_json["baselineContext"]
+    assert "does not match" in experiment.design_json["baselineRejected"]
+
+
+def test_baseline_number_must_come_from_its_cited_evidence(db):
+    company = make_company(db)
+    _evidence, finding = stage_inputs(db, company)
+    measured = _evidence_with_statement(db, company, "The trial-to-paid conversion rate is 12%.")
+    wrong = design(
+        primary_metric="Trial-to-paid conversion rate",
+        baseline_metric="Trial-to-paid conversion rate",
+        baseline_value="40%",
+        baseline_evidence_id=measured.id,
+        evidence_ids=[measured.id],
+    )
+    payload = StrategiesPayload(strategies=[strategy(finding, measured, experiments=[wrong])])
+
+    generate(db, company, payload)
+
+    experiment = db.execute(select(Experiment)).scalars().one()
+    assert experiment.baseline == ""
+    assert "does not state" in experiment.design_json["baselineRejected"]
+
+
+def test_model_max_inputs_are_calibrated_from_the_diagnosis(db):
+    company = make_company(db)
+    evidence, finding = stage_inputs(db, company)
+    overconfident = strategy(
+        finding,
+        evidence,
+        impact=5,
+        urgency=5,
+        effort=5,
+        cost=5,
+        confidence=1.0,
+    )
+
+    generate(db, company, StrategiesPayload(strategies=[overconfident]))
+
+    stored = db.execute(select(GrowthStrategy)).scalars().one()
+    # Stage 2 metadata wins over the model's maxima.
+    assert (stored.impact, stored.urgency, stored.effort) == (4, 4, 3)
+    # Ordinal cost from effort (3) + one dependency -> ceil(4/2) = 2.
+    assert stored.cost == 2
+    # Evidence-weighted: 0.60 diagnosis + 0.05 confirmed issue (single
+    # company-published record adds no independent-domain bonus).
+    assert stored.confidence == 0.65
+    calibration = stored.priority_breakdown["calibration"]
+    assert calibration["modelInputs"] == {
+        "impact": 5,
+        "urgency": 5,
+        "effort": 5,
+        "cost": 5,
+        "confidence": 1.0,
+    }
+    assert calibration["sources"]["confidence"] == "evidence-weighted"
 
 
 def test_partial_experiment_failure_keeps_the_strategy_and_valid_experiment(db):

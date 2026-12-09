@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.client import AIError
-from app.ai.grounding import find_unsupported_claims
+from app.ai.grounding import find_unsupported_claims, numeric_tokens, supporting_tokens
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.core.exceptions import DomainValidationError
@@ -46,7 +46,7 @@ from app.models import (
 )
 from app.research import evidence_quality
 from app.schemas.strategies import StrategyRepairPayload
-from app.strategies import scoring
+from app.strategies import calibration, scoring
 from app.strategies.snapshots import strategy_snapshot
 
 logger = logging.getLogger("growthos.strategies")
@@ -75,7 +75,13 @@ class ExperimentDesignPayload(BaseModel):
     primary_metric: str = Field(default="", max_length=1000)
     secondary_metrics: list[str] = Field(default_factory=list)
     guardrail_metrics: list[str] = Field(default_factory=list)
-    baseline_notes: str = Field(default="", max_length=2000)
+    # A baseline is a measured value tied to one evidence record. Context and
+    # instructions are separate so they can never be mistaken for a company KPI.
+    baseline_metric: str = Field(default="", max_length=1000)
+    baseline_value: str = Field(default="", max_length=500)
+    baseline_evidence_id: str = Field(default="", max_length=36)
+    baseline_context: str = Field(default="", max_length=3000)
+    baseline_instruction: str = Field(default="", max_length=3000)
     target_notes: str = Field(default="", max_length=2000)
     measurement_methodology: str = Field(default="", max_length=4000)
     duration_days: int = Field(default=30, ge=0, le=1000)
@@ -154,14 +160,6 @@ def _clamp_int(value, low: int, high: int, default: int) -> int:
     return max(low, min(high, number))
 
 
-def _clamp_float(value, low: float, high: float, default: float) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(high, number))
-
-
 def _clean_list(values: list | None, limit: int = 12, max_length: int = 500) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
@@ -202,7 +200,10 @@ def _experiment_texts(item: ExperimentDesignPayload) -> list[str]:
         item.primary_metric,
         *item.secondary_metrics,
         *item.guardrail_metrics,
-        item.baseline_notes,
+        item.baseline_metric,
+        item.baseline_value,
+        item.baseline_context,
+        item.baseline_instruction,
         item.target_notes,
         item.measurement_methodology,
         *item.dependencies,
@@ -265,8 +266,10 @@ def build_strategy_prompt(
         "## Non-negotiable rules",
         "- Use only the supplied Stage 1 intelligence, Stage 2 diagnosis and evidence. Never invent facts.",
         "- Never invent metrics, baselines, revenue, conversion rates, customer counts, prices or timelines.",
-        "- Baseline values may be stated ONLY when the evidence states them. Otherwise leave baseline_notes empty",
-        "  and explain how the founder will establish the baseline.",
+        "- Baseline values may be stated ONLY when the evidence states the measured number for that metric.",
+        "  Use baseline_metric + baseline_value + baseline_evidence_id for a measured baseline. Put evidence",
+        "  context in baseline_context and how to establish a baseline in baseline_instruction. Never put",
+        "  market facts, qualitative evidence or a plan into baseline_value.",
         "- Targets are targets or assumptions, never guarantees. Label them clearly and never project revenue.",
         "- Never write numeric thresholds, time windows, sample sizes or percentages in prose (for example",
         "  '24 hours', '50% of users', 'p<0.05') unless the evidence states them. Name the metric instead and",
@@ -343,7 +346,8 @@ def build_strategy_prompt(
         "",
         "Produce the strategies now. Every experiment must state a testable hypothesis, the exact intervention,",
         "primary/secondary/guardrail metrics, measurement methodology, duration, effort, cost, time to learn,",
-        "dependencies, risks, and explicit success/failure/inconclusive criteria.",
+        "dependencies, risks, and explicit success/failure/inconclusive criteria. Separate a measured baseline",
+        "from evidence context and from instructions to establish one.",
     ]
     return "\n".join(lines)
 
@@ -351,14 +355,14 @@ def build_strategy_prompt(
 # -- generation ---------------------------------------------------------------
 
 
-def _strategy_priority_inputs(payload: StrategyPayload) -> dict:
+def _model_inputs(payload: StrategyPayload) -> dict:
     return {
-        "impact": _clamp_int(payload.impact, 1, 5, 3),
-        "confidence": _clamp_float(payload.confidence, 0.0, 1.0, 0.5),
-        "urgency": _clamp_int(payload.urgency, 1, 5, 3),
-        "effort": _clamp_int(payload.effort, 1, 5, 3),
-        "cost": _clamp_int(payload.cost, 1, 5, 3),
-        "time_to_learn_days": _clamp_int(payload.time_to_learn_days, 1, 365, 30),
+        "impact": payload.impact,
+        "confidence": payload.confidence,
+        "urgency": payload.urgency,
+        "effort": payload.effort,
+        "cost": payload.cost,
+        "time_to_learn_days": payload.time_to_learn_days,
     }
 
 
@@ -433,6 +437,114 @@ def _repair_strategy(
     return candidate
 
 
+_METRIC_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "average",
+        "avg",
+        "by",
+        "count",
+        "current",
+        "for",
+        "from",
+        "in",
+        "number",
+        "of",
+        "on",
+        "per",
+        "rate",
+        "the",
+        "to",
+        "total",
+        "user",
+        "users",
+        "with",
+    }
+)
+
+
+def _metric_tokens(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    return {word for word in words if word not in _METRIC_STOPWORDS and len(word) > 1}
+
+
+def _metric_related(baseline_metric: str, primary_metric: str) -> bool:
+    """Conservative match: a baseline must describe the primary metric.
+
+    Exact normalised equality always passes. Otherwise at least one meaningful
+    token must be shared and neither side may be empty; this rejects market
+    facts (for example a store count) being attached to a conversion test.
+    """
+    left = _metric_tokens(baseline_metric)
+    right = _metric_tokens(primary_metric)
+    if not left or not right:
+        return False
+    if _normalise(baseline_metric) == _normalise(primary_metric):
+        return True
+    return bool(left & right)
+
+
+def _resolve_baseline(
+    design: ExperimentDesignPayload,
+    evidence_by_id: dict,
+    design_cited: list[str],
+) -> tuple[str, dict]:
+    """Validate a measured baseline; return (experiment baseline text, design fields).
+
+    A baseline is accepted only when it is numeric, names the experiment's
+    primary metric, cites a real evidence record, and that evidence states the
+    same number. Everything else stays visibly separated as context or as an
+    instruction to establish the baseline.
+    """
+    metric = (design.baseline_metric or "").strip()[:1000]
+    value = (design.baseline_value or "").strip()[:500]
+    evidence_id = (design.baseline_evidence_id or "").strip()
+    context = (design.baseline_context or "").strip()[:3000]
+    instruction = (design.baseline_instruction or "").strip()[:3000]
+    updates = {
+        "baselineMetric": metric,
+        "baselineValue": "",
+        "baselineEvidenceId": "",
+        "baselineContext": context,
+        "baselineGuidance": instruction,
+        "baselineRejected": "",
+    }
+    if not value:
+        return "", updates
+
+    reason = ""
+    evidence = evidence_by_id.get(evidence_id)
+    if evidence is None or evidence_id not in design_cited:
+        reason = "The cited baseline evidence is not a valid evidence record for this experiment."
+    elif not metric:
+        reason = "A baseline value needs a metric name."
+    elif not _metric_related(metric, design.primary_metric):
+        reason = "The baseline metric does not match the experiment's primary metric."
+    elif not numeric_tokens(value):
+        reason = "A baseline must be a recorded number, not a qualitative description."
+    else:
+        statements = [evidence.extracted_statement or "", evidence.supporting_excerpt or ""]
+        if numeric_tokens(value) - supporting_tokens(statements):
+            reason = "The cited evidence does not state this baseline value."
+
+    if reason:
+        updates["baselineRejected"] = f"{metric or '(no metric)'} {value} - {reason}"
+        # The unsupported number is never repeated in the context that the UI
+        # renders: only the labelled rejection metadata keeps it for audit.
+        updates["baselineContext"] = (
+            (context + " " if context else "")
+            + "A proposed baseline value was discarded because it could not be "
+            "traced to the cited evidence for this metric."
+        ).strip()
+        return "", updates
+
+    updates["baselineValue"] = value
+    updates["baselineEvidenceId"] = evidence_id
+    return f"{metric}: {value} (evidence {evidence_id})", updates
+
+
 def _design_problems(design: ExperimentDesignPayload) -> list[str]:
     """Concrete reasons an experiment design is not actionable yet."""
     problems: list[str] = []
@@ -446,6 +558,8 @@ def _design_problems(design: ExperimentDesignPayload) -> list[str]:
         and design.inconclusive_criteria.strip()
     ):
         problems.append("Missing success, failure or inconclusive criteria.")
+    if not design.baseline_value.strip() and not design.baseline_instruction.strip():
+        problems.append("A measured baseline or an instruction to establish one is required.")
     return problems
 
 
@@ -678,9 +792,20 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
             )
             continue
 
-        inputs = _strategy_priority_inputs(item)
         dependencies = _clean_list(item.dependencies)
-        priority, breakdown = _priority_for(inputs, dependencies)
+        calibrated = calibration.calibrate_strategy_inputs(
+            model_inputs=_model_inputs(item),
+            finding=finding,
+            cited_evidence=[
+                evidence_by_id[evidence_id]
+                for evidence_id in cited
+                if evidence_by_id.get(evidence_id) is not None
+            ],
+            dependencies=dependencies,
+            company_website=company.website,
+        )
+        priority, breakdown = _priority_for(calibrated, dependencies)
+        breakdown["calibration"] = calibrated["calibration"]
         lever = item.growth_lever if item.growth_lever in GROWTH_DIMENSIONS else (
             finding.dimension if finding.dimension in GROWTH_DIMENSIONS else "growth_operations"
         )
@@ -733,12 +858,12 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
         strategy.dependencies = dependencies
         strategy.risks = _clean_list(item.risks)
         strategy.expected_impact = item.expected_impact.strip()
-        strategy.impact = inputs["impact"]
-        strategy.confidence = inputs["confidence"]
-        strategy.urgency = inputs["urgency"]
-        strategy.effort = inputs["effort"]
-        strategy.cost = inputs["cost"]
-        strategy.time_to_learn_days = inputs["time_to_learn_days"]
+        strategy.impact = calibrated["impact"]
+        strategy.confidence = calibrated["confidence"]
+        strategy.urgency = calibrated["urgency"]
+        strategy.effort = calibrated["effort"]
+        strategy.cost = calibrated["cost"]
+        strategy.time_to_learn_days = _clamp_int(item.time_to_learn_days, 1, 365, 30)
         strategy.priority_score = priority
         strategy.priority_breakdown = breakdown
         strategy.evidence_ids = cited
@@ -770,8 +895,22 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
                 for evidence_id in design_cited
                 if evidence_by_id.get(evidence_id) is not None
             ]
+            baseline_text, baseline_fields = _resolve_baseline(design, evidence_by_id, design_cited)
+            # Ground the narrative without the raw baseline claim: it was
+            # validated separately above, and a rejected claim must not leak
+            # its number into the rendered context.
+            grounding_design = design.model_copy(
+                update={
+                    "baseline_value": "",
+                    "baseline_evidence_id": "",
+                    "baseline_context": baseline_fields["baselineContext"],
+                    "baseline_instruction": baseline_fields["baselineGuidance"],
+                }
+            )
             problems = _design_problems(design)
-            design_unsupported = _unsupported(_experiment_texts(design), design_statements or statements)
+            design_unsupported = _unsupported(
+                _experiment_texts(grounding_design), design_statements or statements
+            )
             if (problems or design_unsupported) and repairs < MAX_REPAIR_ATTEMPTS:
                 repairs += 1
                 repaired = _repair_experiment(
@@ -795,9 +934,18 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
                         for evidence_id in design_cited
                         if evidence_by_id.get(evidence_id) is not None
                     ]
+                    baseline_text, baseline_fields = _resolve_baseline(design, evidence_by_id, design_cited)
+                    grounding_design = design.model_copy(
+                        update={
+                            "baseline_value": "",
+                            "baseline_evidence_id": "",
+                            "baseline_context": baseline_fields["baselineContext"],
+                            "baseline_instruction": baseline_fields["baselineGuidance"],
+                        }
+                    )
                     problems = _design_problems(design)
                     design_unsupported = _unsupported(
-                        _experiment_texts(design), design_statements or statements
+                        _experiment_texts(grounding_design), design_statements or statements
                     )
             if problems:
                 outcome.rejected.append(
@@ -817,13 +965,7 @@ def generate_strategies(db: Session, company_id: str, force: bool = False) -> Ge
             experiment_key = _generation_key(key, hypothesis_key)
             existing_experiment = experiments_by_key.get(experiment_key)
             design_json = _design_json(design, design_cited)
-            # A baseline is a recorded value, never a description. Qualitative
-            # guidance moves to the design so the experiment never implies a
-            # baseline that was not measured.
-            baseline_text = design.baseline_notes.strip()
-            if baseline_text and not re.search(r"\d", baseline_text):
-                design_json["baselineGuidance"] = baseline_text
-                baseline_text = ""
+            design_json.update(baseline_fields)
             experiment_priority = scoring.score_experiment(
                 strategy_priority=priority,
                 effort=design_json["effortLevel"],
