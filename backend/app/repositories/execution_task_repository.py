@@ -394,6 +394,7 @@ def source_counts(db: Session, company_id: str, source_type: str) -> dict[str, d
         entry["total"] += int(count)
         if status in OPEN_STATUSES:
             entry["open"] += int(count)
+        entry[status] = entry.get(status, 0) + int(count)
     return counts_by_source
 
 

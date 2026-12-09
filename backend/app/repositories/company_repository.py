@@ -21,6 +21,7 @@ from app.models import (
     Evidence,
     Experiment,
     ExperimentLearning,
+    ExperimentOutcome,
     ExperimentResult,
     ExperimentTask,
     ExecutionAction,
@@ -32,6 +33,8 @@ from app.models import (
     Integration,
     IntelligenceFinding,
     IntelligenceReport,
+    Metric,
+    MetricObservation,
     Opportunity,
     OpportunityEvidence,
     ResearchPage,
@@ -167,6 +170,11 @@ def delete_company(db: Session, company_id: str, workspace_id: str) -> None:
     that reference diagnostic findings or research runs, then the parent rows.
     """
     company = require_company(db, company_id, workspace_id)
+    # Analytics children first: metrics reference experiments, objectives and
+    # workflow improvements, so they must go before those parents.
+    db.execute(delete(MetricObservation).where(MetricObservation.company_id == company_id))
+    db.execute(delete(ExperimentOutcome).where(ExperimentOutcome.company_id == company_id))
+    db.execute(delete(Metric).where(Metric.company_id == company_id))
     opportunity_ids = select(Opportunity.id).where(Opportunity.company_id == company_id)
     db.execute(delete(OpportunityEvidence).where(OpportunityEvidence.opportunity_id.in_(opportunity_ids)))
     db.execute(delete(ExperimentLearning).where(ExperimentLearning.company_id == company_id))

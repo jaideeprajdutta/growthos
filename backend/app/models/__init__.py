@@ -18,6 +18,7 @@ from app.models.growth_objectives import GrowthObjective
 from app.models.integrations import Integration
 from app.models.intelligence_findings import IntelligenceFinding
 from app.models.intelligence_reports import IntelligenceReport
+from app.models.metrics import ExperimentOutcome, Metric, MetricObservation
 from app.models.opportunities import Opportunity
 from app.models.opportunity_evidence import OpportunityEvidence
 from app.models.product_events import ProductEvent
@@ -39,6 +40,7 @@ __all__ = [
     "DiagnosticRun",
     "Evidence",
     "ExperimentLearning",
+    "ExperimentOutcome",
     "ExperimentResult",
     "ExperimentTask",
     "Experiment",
@@ -52,6 +54,8 @@ __all__ = [
     "Integration",
     "IntelligenceFinding",
     "IntelligenceReport",
+    "Metric",
+    "MetricObservation",
     "Opportunity",
     "OpportunityEvidence",
     "ProductEvent",
