@@ -3,6 +3,7 @@ import type {
   AIStatus,
   AdminAnalytics,
   AdminFeedback,
+  AnalyticsDashboard,
   AuthResponse,
   AuthUser,
   Feedback,
@@ -34,11 +35,14 @@ import type {
   ExecutionTaskUpdate,
   CsvPreview,
   Experiment,
+  ExperimentAnalytics,
   ExperimentCreate,
   ExperimentDetail,
   ExperimentLearning,
   ExperimentLearningCreate,
   ExperimentLearningUpdate,
+  ExperimentOutcome,
+  ExperimentOutcomeSnapshot,
   ExperimentResult,
   ExperimentResultCreate,
   ExperimentResultUpdate,
@@ -50,6 +54,7 @@ import type {
   GrowthObjective,
   GrowthObjectiveType,
   GrowthStrategy,
+  Insight,
   Integration,
   IntegrationCreate,
   IntegrationUpdate,
@@ -58,6 +63,13 @@ import type {
   LinkEvidenceOut,
   LoginInput,
   MeasurementImport,
+  Metric,
+  MetricCreate,
+  MetricDetail,
+  MetricObservation,
+  MetricUpdate,
+  ObservationCorrection,
+  ObservationCreate,
   Opportunity,
   OpportunityCreate,
   OpportunityDetail,
@@ -77,6 +89,7 @@ import type {
   WorkflowAuditDetail,
   WorkflowAuditGeneration,
   WorkflowFinding,
+  WorkflowImprovementAnalytics,
   WorkflowMap,
   WorkspaceMember,
 } from "@/types";
@@ -582,6 +595,73 @@ export const growthosApi = {
     ),
   deleteExecutionTask: (companyId: string, taskId: string): Promise<void> =>
     request(`/companies/${encodeURIComponent(companyId)}/execution-tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" }),
+
+  listMetrics: (
+    companyId: string,
+    filters: { status?: string; category?: string } = {}
+  ): Promise<Metric[]> => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set("status", filters.status);
+    if (filters.category) params.set("category", filters.category);
+    const query = params.toString();
+    return request(`/companies/${encodeURIComponent(companyId)}/metrics${query ? `?${query}` : ""}`);
+  },
+  createMetric: (companyId: string, metric: MetricCreate): Promise<Metric> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics`, { method: "POST", body: JSON.stringify(metric) }),
+  getMetric: (companyId: string, metricId: string, includeHistory = false): Promise<MetricDetail> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}?includeHistory=${includeHistory}`),
+  updateMetric: (companyId: string, metricId: string, metric: MetricUpdate): Promise<Metric> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}`, { method: "PUT", body: JSON.stringify(metric) }),
+  archiveMetric: (companyId: string, metricId: string, expectedVersion?: number): Promise<Metric> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}/archive${expectedVersion !== undefined ? `?expectedVersion=${expectedVersion}` : ""}`, { method: "POST" }),
+  listMetricObservations: (
+    companyId: string,
+    metricId: string,
+    filters: { from?: string; to?: string; includeHistory?: boolean } = {}
+  ): Promise<MetricObservation[]> => {
+    const params = new URLSearchParams();
+    if (filters.from) params.set("from", filters.from);
+    if (filters.to) params.set("to", filters.to);
+    if (filters.includeHistory) params.set("includeHistory", "true");
+    const query = params.toString();
+    return request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}/observations${query ? `?${query}` : ""}`);
+  },
+  createMetricObservation: (companyId: string, metricId: string, observation: ObservationCreate): Promise<MetricObservation> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}/observations`, { method: "POST", body: JSON.stringify(observation) }),
+  correctMetricObservation: (
+    companyId: string,
+    metricId: string,
+    observationId: string,
+    correction: ObservationCorrection
+  ): Promise<MetricObservation> =>
+    request(`/companies/${encodeURIComponent(companyId)}/metrics/${encodeURIComponent(metricId)}/observations/${encodeURIComponent(observationId)}/corrections`, { method: "POST", body: JSON.stringify(correction) }),
+
+  getAnalyticsDashboard: (
+    companyId: string,
+    filters: { from?: string; to?: string; metricIds?: string[] } = {}
+  ): Promise<AnalyticsDashboard> => {
+    const params = new URLSearchParams();
+    if (filters.from) params.set("from", filters.from);
+    if (filters.to) params.set("to", filters.to);
+    for (const metricId of filters.metricIds ?? []) params.append("metric_ids", metricId);
+    const query = params.toString();
+    return request(`/companies/${encodeURIComponent(companyId)}/analytics/dashboard${query ? `?${query}` : ""}`);
+  },
+  listAnalyticsExperiments: (companyId: string): Promise<ExperimentAnalytics[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/analytics/experiments`),
+  snapshotExperimentOutcome: (companyId: string, experimentId: string): Promise<ExperimentOutcomeSnapshot> =>
+    request(`/companies/${encodeURIComponent(companyId)}/analytics/experiments/${encodeURIComponent(experimentId)}/outcome`, { method: "POST" }),
+  listExperimentOutcomes: (companyId: string, experimentId: string): Promise<ExperimentOutcome[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/analytics/experiments/${encodeURIComponent(experimentId)}/outcomes`),
+  listWorkflowImprovementAnalytics: (companyId: string, changeDate?: string): Promise<WorkflowImprovementAnalytics[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/analytics/workflow-improvements${changeDate ? `?changeDate=${encodeURIComponent(changeDate)}` : ""}`),
+  listAnalyticsInsights: (companyId: string, filters: { from?: string; to?: string } = {}): Promise<Insight[]> => {
+    const params = new URLSearchParams();
+    if (filters.from) params.set("from", filters.from);
+    if (filters.to) params.set("to", filters.to);
+    const query = params.toString();
+    return request(`/companies/${encodeURIComponent(companyId)}/analytics/insights${query ? `?${query}` : ""}`);
+  },
 
   recordProductEvent: (
     eventType: ProductEventType,

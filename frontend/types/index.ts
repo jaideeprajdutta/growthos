@@ -1267,3 +1267,325 @@ export interface ExecutionCompletionCreate {
   evidence?: EvidenceItem[];
   expectedVersion?: number;
 }
+
+// -- Stage 6: analytics -------------------------------------------------------
+
+export type MetricCategory =
+  | "acquisition"
+  | "conversion"
+  | "activation"
+  | "retention"
+  | "revenue"
+  | "expansion"
+  | "sales_pipeline"
+  | "customer_success"
+  | "operational_efficiency"
+  | "experiment"
+  | "custom";
+
+export type MetricDirection = "increase" | "decrease";
+export type MetricFrequency = "daily" | "weekly" | "monthly" | "quarterly" | "ad_hoc";
+export type MetricStatus = "active" | "archived";
+export type ObservationValueType = "actual" | "estimate";
+
+export interface Metric {
+  id: string;
+  companyId: string;
+  growthObjectiveId: string | null;
+  experimentId: string | null;
+  workflowImprovementId: string | null;
+  name: string;
+  description: string;
+  category: MetricCategory | string;
+  unit: string;
+  direction: MetricDirection;
+  definition: string;
+  frequency: MetricFrequency | string;
+  targetValue: number | null;
+  baselineValue: number | null;
+  ownerUserId: string | null;
+  ownerName: string;
+  status: MetricStatus | string;
+  version: number;
+  currentValue: number | null;
+  currentPeriodEnd: string | null;
+  observationCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MetricCreate {
+  name: string;
+  description?: string;
+  category?: MetricCategory;
+  unit?: string;
+  direction?: MetricDirection;
+  definition?: string;
+  frequency?: MetricFrequency;
+  targetValue?: number | null;
+  baselineValue?: number | null;
+  ownerUserId?: string | null;
+  growthObjectiveId?: string | null;
+  experimentId?: string | null;
+  workflowImprovementId?: string | null;
+  status?: MetricStatus;
+}
+
+export type MetricUpdate = Partial<MetricCreate> & { expectedVersion?: number };
+
+export interface MetricObservation {
+  id: string;
+  metricId: string;
+  companyId: string;
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  valueType: ObservationValueType | string;
+  source: string;
+  evidenceRef: string;
+  notes: string;
+  revision: number;
+  supersedesId: string | null;
+  supersededById: string | null;
+  isCurrent: boolean;
+  recordedByName: string;
+  recordedAt: string;
+  createdAt: string;
+}
+
+export interface MetricDetail {
+  metric: Metric;
+  observations: MetricObservation[];
+  currentObservation: MetricObservation | null;
+}
+
+export interface ObservationCreate {
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  valueType?: ObservationValueType;
+  source?: string;
+  evidenceRef?: string;
+  notes?: string;
+}
+
+export interface ObservationCorrection {
+  value?: number;
+  valueType?: ObservationValueType;
+  source?: string;
+  evidenceRef?: string;
+  notes?: string;
+}
+
+export interface MetricOverviewItem {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  direction: MetricDirection;
+  status: string;
+  currentValue: number | null;
+  currentPeriodEnd: string | null;
+  targetValue: number | null;
+  baselineValue: number | null;
+  observationCount: number;
+  targetStatus: "met" | "missed" | "no_target" | "no_value";
+  changeInRange: number | null;
+  changePctInRange: number | null;
+  growthObjectiveId: string | null;
+  experimentId: string | null;
+  workflowImprovementId: string | null;
+}
+
+export interface MetricTrendPoint {
+  observationId: string;
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  valueType: string;
+  source: string;
+  recordedAt: string;
+  revision: number;
+}
+
+export interface MetricTrend {
+  metricId: string;
+  name: string;
+  unit: string;
+  direction: MetricDirection;
+  baselineValue: number | null;
+  targetValue: number | null;
+  truncated: boolean;
+  points: MetricTrendPoint[];
+}
+
+export interface ExperimentAnalytics {
+  experimentId: string;
+  experimentName: string;
+  experimentStatus: string;
+  strategyId: string | null;
+  strategyTitle: string | null;
+  hypothesis: string;
+  primaryMetric: string;
+  secondaryMetrics: string[];
+  guardrailMetrics: string[];
+  classification: "success" | "failure" | "inconclusive";
+  baselineValue: number | null;
+  targetValue: number | null;
+  observedValue: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  evidenceIds: string[];
+  confidence: number;
+  limitations: string;
+  latestDataSource: string | null;
+  targetAttainmentPct: number | null;
+  learningOutcome: string | null;
+  criteria: Record<string, unknown>;
+  outcomeKey: string;
+  sourceResultId: string | null;
+  recordedAt: string | null;
+  executionTaskCount: number;
+  executionCompletedCount: number;
+  experimentTasksTotal: number;
+  experimentTasksCompleted: number;
+  persistedOutcomeId: string | null;
+}
+
+export interface StrategyPerformance {
+  strategyId: string;
+  title: string;
+  status: string;
+  priorityScore: number | null;
+  experimentCount: number;
+  experimentsWithOutcome: number;
+  successCount: number;
+  failureCount: number;
+  inconclusiveCount: number;
+  executionTaskCount: number;
+  executionCompleted: number;
+  executionOpen: number;
+  executionBlocked: number;
+  executionOverdue: number;
+  hasOutcomeEvidence: boolean;
+}
+
+export interface ExecutionAnalytics {
+  total: number;
+  open: number;
+  inProgress: number;
+  blocked: number;
+  ready: number;
+  backlog: number;
+  completed: number;
+  cancelled: number;
+  overdue: number;
+  completionRate: number;
+  overdueRate: number;
+  averageDaysToComplete: number | null;
+  estimatedHours: number;
+  actualHours: number;
+  effortVarianceHours: number | null;
+  effortPairedCount: number;
+  tasksWithSource: number;
+  byStatus: Record<string, number>;
+}
+
+export interface WorkflowMetricComparison {
+  metricId: string;
+  name: string;
+  unit: string;
+  direction: MetricDirection;
+  baselineValue: number | null;
+  baselinePeriodEnd: string | null;
+  latestValue: number | null;
+  latestPeriodEnd: string | null;
+  change: number | null;
+  changePct: number | null;
+  classification: string;
+  beforeCount: number;
+  afterCount: number;
+  evidenceCount: number;
+  limitations: string;
+}
+
+export interface WorkflowImprovementAnalytics {
+  improvementId: string;
+  findingId: string;
+  findingProblem: string;
+  findingStatus: string;
+  improvementType: string;
+  description: string;
+  expectedBenefit: string;
+  benefitBasis: string;
+  automationOpportunity: boolean;
+  changeDate: string;
+  metrics: WorkflowMetricComparison[];
+  overallClassification: string;
+  attributionConfidence: string;
+  limitations: string;
+}
+
+export interface MissingDataItem {
+  kind: string;
+  id: string;
+  title: string;
+  detail: string;
+  href: string | null;
+}
+
+export interface Insight {
+  id: string;
+  kind: string;
+  title: string;
+  whatChanged: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  metricId: string | null;
+  metricName: string | null;
+  values: { label: string; value: string }[];
+  observationIds: string[];
+  confidence: number;
+  limitations: string;
+  suggestedNextAction: string;
+  evidenceType: string;
+}
+
+export interface AnalyticsDashboard {
+  companyId: string;
+  fromDate: string;
+  toDate: string;
+  generatedAt: string;
+  metricOverview: MetricOverviewItem[];
+  metricTrends: MetricTrend[];
+  experiments: ExperimentAnalytics[];
+  strategies: StrategyPerformance[];
+  execution: ExecutionAnalytics;
+  workflowImprovements: WorkflowImprovementAnalytics[];
+  missingData: MissingDataItem[];
+  insights: Insight[];
+}
+
+export interface ExperimentOutcome {
+  id: string;
+  companyId: string;
+  experimentId: string;
+  classification: "success" | "failure" | "inconclusive";
+  primaryMetric: string;
+  baselineValue: number | null;
+  targetValue: number | null;
+  observedValue: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  evidenceIds: string[];
+  confidence: number;
+  limitations: string;
+  criteria: Record<string, unknown> | null;
+  sourceResultId: string | null;
+  computedAt: string;
+}
+
+export interface ExperimentOutcomeSnapshot {
+  outcome: ExperimentOutcome;
+  created: boolean;
+}
