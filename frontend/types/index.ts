@@ -29,6 +29,7 @@ export type ProductEventMetadata = {
   researchRunId?: string;
   diagnosticRunId?: string;
   opportunityId?: string;
+  strategyId?: string;
   experimentId?: string;
   taskId?: string;
   resultId?: string;
@@ -248,6 +249,145 @@ export interface CompanyStats {
 }
 
 export type OpportunityStatus = "proposed" | "prioritized" | "selected" | "in_progress" | "completed" | "rejected" | "discovered" | "reviewing" | "approved" | "experimenting" | "implemented" | "archived" | "deferred" | "invalid";
+
+export type GrowthLever =
+  | "icp_segments"
+  | "positioning"
+  | "acquisition"
+  | "conversion"
+  | "activation"
+  | "retention"
+  | "monetization"
+  | "expansion"
+  | "sales_gtm"
+  | "growth_operations";
+
+export type StrategyStatus = "proposed" | "active" | "validated" | "archived" | "superseded";
+
+export interface StrategyPriorityFactor {
+  label: string;
+  raw: string;
+  normalised: number;
+  weight: number;
+  points: number;
+}
+
+export interface StrategyPriorityBreakdown {
+  score: number;
+  subtotal: number;
+  dependencyPenalty: number;
+  dependencyCount: number;
+  factors: StrategyPriorityFactor[];
+  formula: string;
+  notes: string;
+}
+
+export interface GrowthStrategy {
+  id: string;
+  companyId: string;
+  diagnosticFindingId: string | null;
+  title: string;
+  objective: string;
+  targetSegment: string;
+  growthMechanism: string;
+  growthLever: GrowthLever;
+  supportingDiagnosis: string;
+  assumptions: string[];
+  dependencies: string[];
+  risks: string[];
+  expectedImpact: string;
+  impact: number;
+  confidence: number;
+  urgency: number;
+  effort: number;
+  cost: number;
+  timeToLearnDays: number;
+  priorityScore: number;
+  priorityBreakdown: StrategyPriorityBreakdown | null;
+  status: StrategyStatus;
+  source: string;
+  version: number;
+  evidenceIds: string[];
+  experimentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StrategyCreate {
+  title: string;
+  objective?: string;
+  targetSegment?: string;
+  growthMechanism?: string;
+  growthLever?: GrowthLever;
+  supportingDiagnosis?: string;
+  assumptions?: string[];
+  dependencies?: string[];
+  risks?: string[];
+  expectedImpact?: string;
+  impact?: number;
+  confidence?: number;
+  urgency?: number;
+  effort?: number;
+  cost?: number;
+  timeToLearnDays?: number;
+  diagnosticFindingId?: string | null;
+  evidenceIds?: string[];
+}
+
+export type StrategyUpdate = Partial<Omit<StrategyCreate, "evidenceIds">> & { status?: StrategyStatus; note?: string };
+
+export interface StrategyVersion {
+  id: string;
+  strategyId: string;
+  version: number;
+  changeReason: string;
+  snapshot: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface RejectedGenerationItem {
+  kind: "strategy" | "experiment";
+  title: string;
+  reason: string;
+}
+
+export interface StrategyGenerationResult {
+  generationId: string;
+  status: "completed" | "partial" | "reused";
+  created: number;
+  updated: number;
+  skipped: number;
+  experimentsCreated: number;
+  experimentsUpdated: number;
+  rejected: RejectedGenerationItem[];
+  strategies: GrowthStrategy[];
+  model: string | null;
+}
+
+export interface ExperimentDesign {
+  primaryMetric: string;
+  secondaryMetrics: string[];
+  measurementMethodology: string;
+  durationDays: number | null;
+  effortLevel: number | null;
+  costLevel: number | null;
+  timeToLearnDays: number | null;
+  dependencies: string[];
+  risks: string[];
+  assumptions: string[];
+  successCriteria: string;
+  failureCriteria: string;
+  inconclusiveCriteria: string;
+  evidenceIds: string[];
+  reasoning: string;
+  priorityBreakdown?: Record<string, unknown> | null;
+}
+
+export interface StrategyDetail {
+  strategy: GrowthStrategy;
+  experiments: Experiment[];
+  versions: StrategyVersion[];
+}
 
 export type ResearchStatus = "pending" | "running" | "paused" | "completed" | "partially_completed" | "failed";
 
@@ -544,6 +684,7 @@ export interface Experiment {
   id: string;
   companyId: string;
   opportunityId: string | null;
+  strategyId: string | null;
   diagnosticFindingId: string | null;
   name: string;
   description: string;
@@ -565,6 +706,9 @@ export interface Experiment {
   completedAt: string | null;
   outcome: LearningOutcome | null;
   actualOutcome: string | null;
+  source: string;
+  priorityScore: number | null;
+  design: ExperimentDesign | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -585,6 +729,7 @@ export interface ExperimentCreate {
   owner?: string;
   status?: ExperimentStatus;
   opportunityId?: string;
+  strategyId?: string;
   diagnosticFindingId?: string;
 }
 

@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, Plus, Scale, Trash2 } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useApi } from "@/hooks/use-api";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { growthosApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -18,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/components/ui/toast";
 import { ExperimentFormDialog } from "@/components/growth/experiment-form-dialog";
 import { formatDate } from "@/lib/utils";
-import type { Experiment, Opportunity } from "@/types";
+import type { Experiment, GrowthStrategy, Opportunity } from "@/types";
 
 export default function ExperimentsPage() {
   const { company: activeCompany, loading: loadingCompany, error: companyError } = useActiveCompany();
@@ -32,17 +33,48 @@ export default function ExperimentsPage() {
     companyId ? () => growthosApi.listOpportunities(companyId) : null,
     `experiment-list-opportunities-${companyId}`
   );
+  const strategies = useApi<GrowthStrategy[]>(
+    companyId ? () => growthosApi.listStrategies(companyId) : null,
+    `experiment-list-strategies-${companyId}`
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Experiment | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const toast = useToast();
   const isWide = useMediaQuery("(min-width: 1024px)");
 
   const opportunityTitles = new Map((opportunities.data ?? []).map((item) => [item.id, item.title]));
+  const strategyTitles = new Map((strategies.data ?? []).map((item) => [item.id, item.title]));
   const experimentList = experiments ?? [];
   const running = experimentList.filter((experiment) => experiment.status === "running").length;
   const completed = experimentList.filter((experiment) => experiment.status === "completed").length;
+  const compared = experimentList.filter((experiment) => compareIds.includes(experiment.id));
+
+  function toggleCompare(id: string, checked: boolean) {
+    setCompareIds((current) => {
+      if (!checked) return current.filter((item) => item !== id);
+      if (current.includes(id) || current.length >= 3) return current;
+      return [...current, id];
+    });
+  }
+
+  const comparisonRows: { label: string; value: (experiment: Experiment) => string }[] = [
+    { label: "Status", value: (experiment) => experiment.status },
+    { label: "Strategy", value: (experiment) => (experiment.strategyId ? strategyTitles.get(experiment.strategyId) ?? "Linked" : "—") },
+    { label: "Priority", value: (experiment) => String(experiment.priorityScore ?? "—") },
+    { label: "Hypothesis", value: (experiment) => experiment.hypothesis },
+    { label: "Primary metric", value: (experiment) => experiment.design?.primaryMetric || experiment.successMetric || "—" },
+    { label: "Guardrails", value: (experiment) => experiment.guardrailMetrics.join(", ") || "—" },
+    { label: "Effort / cost", value: (experiment) => (experiment.design ? `${experiment.design.effortLevel}/5 · ${experiment.design.costLevel}/5` : "—") },
+    { label: "Time to learn", value: (experiment) => (experiment.design?.timeToLearnDays ? `${experiment.design.timeToLearnDays} days` : "—") },
+    { label: "Duration", value: (experiment) => (experiment.design?.durationDays ? `${experiment.design.durationDays} days` : "—") },
+    { label: "Baseline (recorded only)", value: (experiment) => experiment.baseline || "Not recorded" },
+    { label: "Success criteria", value: (experiment) => experiment.design?.successCriteria || "—" },
+    { label: "Failure criteria", value: (experiment) => experiment.design?.failureCriteria || "—" },
+  ];
 
   async function deleteExperiment(experimentId: string) {
     setDeleting(true);
@@ -70,9 +102,14 @@ export default function ExperimentsPage() {
         title="Experiments"
         description="Plan, approve, run and learn from measurable experiments linked to real opportunities and diagnoses."
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            <Plus className="h-4 w-4" aria-hidden="true" /> Add experiment
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => setCompareOpen(true)} disabled={experimentList.length < 2}>
+              <Scale className="h-4 w-4" aria-hidden="true" /> Compare
+            </Button>
+            <Button variant="primary" onClick={openCreate}>
+              <Plus className="h-4 w-4" aria-hidden="true" /> Add experiment
+            </Button>
+          </div>
         }
       />
 
@@ -120,6 +157,7 @@ export default function ExperimentsPage() {
                   <TableHead>Experiment</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Opportunity</TableHead>
+                  <TableHead className="hidden xl:table-cell">Strategy</TableHead>
                   <TableHead className="hidden xl:table-cell">Owner</TableHead>
                   <TableHead className="hidden lg:table-cell">Success metric</TableHead>
                   <TableHead className="hidden xl:table-cell">Period</TableHead>
@@ -142,6 +180,9 @@ export default function ExperimentsPage() {
                     <TableCell><StatusBadge status={experiment.status} /></TableCell>
                     <TableCell className="max-w-[12rem] truncate text-fg-muted">
                       {experiment.opportunityId ? opportunityTitles.get(experiment.opportunityId) ?? "Linked opportunity" : "—"}
+                    </TableCell>
+                    <TableCell className="hidden max-w-[12rem] truncate text-fg-muted xl:table-cell">
+                      {experiment.strategyId ? strategyTitles.get(experiment.strategyId) ?? "Linked strategy" : "—"}
                     </TableCell>
                     <TableCell className="hidden text-fg-muted xl:table-cell">{experiment.owner || "—"}</TableCell>
                     <TableCell className="hidden max-w-xs truncate text-fg-muted lg:table-cell">{experiment.successMetric || "—"}</TableCell>
@@ -206,6 +247,12 @@ export default function ExperimentsPage() {
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0">Strategy</dt>
+                  <dd className="min-w-0 truncate text-right text-fg-muted">
+                    {experiment.strategyId ? strategyTitles.get(experiment.strategyId) ?? "Linked" : "—"}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
                   <dt className="shrink-0">Success metric</dt>
                   <dd className="min-w-0 truncate text-right text-fg-muted">{experiment.successMetric || "—"}</dd>
                 </div>
@@ -258,6 +305,61 @@ export default function ExperimentsPage() {
         experiment={editing}
         onSaved={() => setListKey((key) => key + 1)}
       />
+
+      <Dialog
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        title="Compare experiments"
+        description="Pick two or three experiments. Comparison uses only recorded fields; a missing baseline stays visibly missing."
+        className="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {experimentList.map((experiment) => (
+              <Checkbox
+                key={experiment.id}
+                label={`${experiment.name} (${experiment.status})`}
+                checked={compareIds.includes(experiment.id)}
+                onChange={(checked) => toggleCompare(experiment.id, checked)}
+                disabled={!compareIds.includes(experiment.id) && compareIds.length >= 3}
+              />
+            ))}
+          </div>
+          {compared.length < 2 ? (
+            <p className="text-sm text-fg-muted">Select at least two experiments to compare.</p>
+          ) : (
+            <div className="thin-scroll overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Field</TableHead>
+                    {compared.map((experiment) => (
+                      <TableHead key={experiment.id}>{experiment.name}</TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {comparisonRows.map((row) => (
+                    <TableRow key={row.label}>
+                      <TableCell className="whitespace-nowrap align-top font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">
+                        {row.label}
+                      </TableCell>
+                      {compared.map((experiment) => (
+                        <TableCell key={experiment.id} className="max-w-[16rem] align-top text-[12px] leading-relaxed text-fg">
+                          {row.value(experiment)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          <div className="flex justify-end border-t border-line pt-4">
+            <Button variant="secondary" onClick={() => setCompareOpen(false)}>Close</Button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog open={Boolean(confirmDeleteId)} onClose={() => setConfirmDeleteId(null)} title="Delete experiment" description={`Delete ${experiments?.find((item) => item.id === confirmDeleteId)?.name ?? "this experiment"} and its tasks, measurements and review? This cannot be undone.`}>
         <div className="flex justify-end gap-2">

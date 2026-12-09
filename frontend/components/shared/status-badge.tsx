@@ -2,6 +2,9 @@ import { Badge } from "@/components/ui/badge";
 
 const COLORS: Record<string, "default" | "blue" | "green" | "amber" | "red"> = {
   proposed: "default",
+  active: "blue",
+  validated: "green",
+  superseded: "default",
   prioritized: "blue",
   selected: "green",
   in_progress: "amber",

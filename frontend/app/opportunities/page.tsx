@@ -20,6 +20,7 @@ import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { EvidenceViewer } from "@/components/shared/evidence-viewer";
+import { StrategyWorkbench } from "@/components/growth/strategy-workbench";
 import { useToast } from "@/components/ui/toast";
 import { OPPORTUNITY_STATUSES } from "@/lib/validation";
 import { humanLabel } from "@/lib/utils";
@@ -249,6 +250,8 @@ export default function OpportunitiesPage() {
           </div>
         }
       />
+
+      {companyId ? <StrategyWorkbench companyId={companyId} /> : null}
 
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
         <p className="max-w-2xl text-xs leading-relaxed text-fg-muted">

@@ -31,6 +31,7 @@ import type {
   ExperimentResult,
   ExperimentStatus,
   ExperimentTask,
+  GrowthStrategy,
   Opportunity,
 } from "@/types";
 
@@ -105,6 +106,10 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
     companyId ? () => growthosApi.listDiagnosticFindings(companyId) : null,
     `detail-findings-${companyId}`
   );
+  const strategies = useApi<GrowthStrategy[]>(
+    companyId ? () => growthosApi.listStrategies(companyId) : null,
+    `detail-strategies-${companyId}`
+  );
 
   const [statusTarget, setStatusTarget] = useState<ExperimentStatus | null>(null);
   const [statusNote, setStatusNote] = useState("");
@@ -129,6 +134,7 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
   const latestResult = results[0] ?? null;
   const opportunityTitle = opportunities.data?.find((item) => item.id === experiment?.opportunityId)?.title;
   const findingTitle = findings.data?.find((item) => item.id === experiment?.diagnosticFindingId)?.problemStatement;
+  const strategyTitle = strategies.data?.find((item) => item.id === experiment?.strategyId)?.title;
 
   async function changeStatus() {
     if (!companyId || !statusTarget || statusBusy) return;
@@ -266,7 +272,10 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
           <DetailRow label="Target" value={experiment.target} />
           <DetailRow label="Period" value={`${formatDate(experiment.startDate)} → ${formatDate(experiment.endDate)}`} />
           <DetailRow label="Linked opportunity" value={opportunityTitle ?? (experiment.opportunityId ? "Linked opportunity" : "—")} />
+          <DetailRow label="Linked strategy" value={strategyTitle ?? (experiment.strategyId ? "Linked strategy" : "—")} />
           <DetailRow label="Linked diagnosis" value={findingTitle ?? (experiment.diagnosticFindingId ? "Linked finding" : "—")} />
+          <DetailRow label="Source" value={experiment.source === "ai" ? "AI-designed from strategy" : experiment.source === "regenerated" ? "Regenerated design" : "Recorded manually"} />
+          <DetailRow label="Priority" value={experiment.priorityScore === null ? "—" : `${experiment.priorityScore}/100 (deterministic)`} />
           <DetailRow label="Approved by" value={experiment.approvedBy ? `${experiment.approvedBy} · ${formatTimestamp(experiment.approvedAt!)}` : "—"} />
           <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Problem" value={experiment.problem} /></div>
           <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Intervention" value={experiment.action} /></div>
@@ -279,6 +288,31 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
           </div>
         </CardContent>
       </Card>
+
+      {experiment.design ? (
+        <Card className="overflow-hidden">
+          <SectionHeading
+            title="Experiment design"
+            description="Generated with the strategy. Baselines appear only when recorded; targets are targets, never guarantees."
+          />
+          <CardContent className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+            <DetailRow label="Primary metric" value={experiment.design.primaryMetric} />
+            <DetailRow label="Secondary metrics" value={experiment.design.secondaryMetrics.join(", ")} />
+            <DetailRow label="Time to learn" value={experiment.design.timeToLearnDays ? `${experiment.design.timeToLearnDays} days` : "—"} />
+            <DetailRow label="Duration" value={experiment.design.durationDays ? `${experiment.design.durationDays} days` : "—"} />
+            <DetailRow label="Effort / cost" value={`${experiment.design.effortLevel ?? "—"}/5 effort · ${experiment.design.costLevel ?? "—"}/5 cost`} />
+            <DetailRow label="Evidence links" value={experiment.design.evidenceIds.length ? `${experiment.design.evidenceIds.length} record(s)` : "None"} />
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Measurement methodology" value={experiment.design.measurementMethodology} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Success criteria" value={experiment.design.successCriteria} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Failure criteria" value={experiment.design.failureCriteria} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Inconclusive criteria" value={experiment.design.inconclusiveCriteria} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Dependencies" value={experiment.design.dependencies.join("; ")} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Risks" value={experiment.design.risks.join("; ")} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Assumptions" value={experiment.design.assumptions.join("; ")} /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><DetailRow label="Reasoning" value={experiment.design.reasoning} /></div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="overflow-hidden">
         <SectionHeading

@@ -40,6 +40,7 @@ import type {
   ExperimentUpdate,
   GrowthObjective,
   GrowthObjectiveType,
+  GrowthStrategy,
   Integration,
   IntegrationCreate,
   IntegrationUpdate,
@@ -55,6 +56,11 @@ import type {
   RegisterInput,
   ResearchPage,
   ResearchRun,
+  StrategyCreate,
+  StrategyDetail,
+  StrategyGenerationResult,
+  StrategyUpdate,
+  StrategyVersion,
   TaskNoteCreate,
   TaskStatusUpdate,
 } from "@/types";
@@ -431,6 +437,30 @@ export const growthosApi = {
     request(`/companies/${encodeURIComponent(companyId)}/opportunities/${encodeURIComponent(opportunityId)}/experiments`, { method: "POST" }),
   linkEvidenceToOpportunity: (companyId: string, opportunityId: string, evidenceIds: string[]): Promise<LinkEvidenceOut> =>
     request(`/companies/${encodeURIComponent(companyId)}/opportunities/${encodeURIComponent(opportunityId)}/evidence`, { method: "POST", body: JSON.stringify({ evidenceIds }) }),
+
+  listStrategies: (companyId: string): Promise<GrowthStrategy[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies`),
+  createStrategy: (companyId: string, strategy: StrategyCreate): Promise<GrowthStrategy> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies`, { method: "POST", body: JSON.stringify(strategy) }),
+  generateStrategies: (companyId: string, force = false): Promise<StrategyGenerationResult> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/generate?force=${force}`, { method: "POST" }),
+  getStrategyDetail: (companyId: string, strategyId: string): Promise<StrategyDetail> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}`),
+  updateStrategy: (companyId: string, strategyId: string, strategy: StrategyUpdate): Promise<GrowthStrategy> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}`, { method: "PUT", body: JSON.stringify(strategy) }),
+  deleteStrategy: (companyId: string, strategyId: string): Promise<void> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}`, { method: "DELETE" }),
+  listStrategyVersions: (companyId: string, strategyId: string): Promise<StrategyVersion[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}/versions`),
+  createExperimentForStrategy: (
+    companyId: string,
+    strategyId: string,
+    overrides: Record<string, unknown> = {}
+  ): Promise<Experiment> =>
+    request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}/experiments`, {
+      method: "POST",
+      body: JSON.stringify(overrides),
+    }),
 
   recordProductEvent: (
     eventType: ProductEventType,
