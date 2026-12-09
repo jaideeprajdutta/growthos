@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Home,
   Lightbulb,
+  ListChecks,
   LogOut,
   Menu,
   MessageSquare,
@@ -46,6 +47,7 @@ const GROWTH_NAV = [
   { href: "/diagnosis", label: "Growth Diagnosis", icon: Stethoscope },
   { href: "/opportunities", label: "Opportunities", icon: Lightbulb },
   { href: "/experiments", label: "Experiments", icon: Beaker },
+  { href: "/workflow-audit", label: "Workflow Audit", icon: ListChecks },
   { href: "/execution", label: "Execution", icon: PlayCircle },
   { href: "/analytics", label: "Analytics", icon: TrendingUp },
 ] as const;

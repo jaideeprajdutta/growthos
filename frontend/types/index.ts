@@ -395,6 +395,173 @@ export interface StrategyDetail {
   versions: StrategyVersion[];
 }
 
+export type WorkflowCategory =
+  | "lead_capture_qualification"
+  | "sales_pipeline"
+  | "customer_onboarding"
+  | "support_resolution"
+  | "marketing_operations"
+  | "approvals_handoffs"
+  | "data_reporting"
+  | "retention_success"
+  | "administrative_operations";
+
+export type WorkflowMapStatus = "supported" | "inferred" | "not_applicable" | "insufficient_evidence";
+export type WorkflowFindingStatus = "proposed" | "accepted" | "rejected" | "deferred";
+export type WorkflowFindingCategory =
+  | "repetitive_manual_work"
+  | "unnecessary_approval"
+  | "slow_handoff"
+  | "duplicate_data_entry"
+  | "poor_tool_integration"
+  | "unclear_ownership"
+  | "process_gap"
+  | "reporting_blind_spot"
+  | "customer_friction"
+  | "scalability_risk";
+export type WorkflowImprovementType =
+  | "process_simplification"
+  | "ownership_handoff"
+  | "tool_configuration"
+  | "integration"
+  | "automation"
+  | "human_approval";
+
+export interface WorkflowStep {
+  id: string;
+  workflowId: string;
+  sequence: number;
+  name: string;
+  description: string;
+  ownerRole: string;
+  tools: string[];
+  inputs: string[];
+  outputs: string[];
+  handoffTo: string;
+  automationLevel: "manual" | "automated" | "semi_automated" | "unknown" | string;
+  approvalPoint: boolean;
+  dependencies: string[];
+  bottleneckNotes: string;
+  evidenceIds: string[];
+  isInferred: boolean;
+}
+
+export interface WorkflowImprovement {
+  id: string;
+  findingId: string;
+  improvementType: WorkflowImprovementType | string;
+  description: string;
+  expectedBenefit: string;
+  benefitBasis: "hypothesis" | "measured" | string;
+  requiredTools: string[];
+  dependencies: string[];
+  risks: string[];
+  effort: number;
+  requiresApproval: boolean;
+  automationOpportunity: boolean;
+  successMeasure: string;
+}
+
+export interface WorkflowFinding {
+  id: string;
+  auditId: string;
+  workflowId: string;
+  stepId: string | null;
+  companyId: string;
+  diagnosticFindingId: string | null;
+  category: WorkflowFindingCategory | string;
+  problem: string;
+  businessImpact: string;
+  affectedStakeholders: string[];
+  rootCauseHypothesis: string;
+  confidence: number;
+  confidenceBasis: string;
+  evidenceLimitations: string;
+  validationMethod: string;
+  dependencies: string[];
+  impact: number;
+  urgency: number;
+  frequencyScale: number;
+  effort: number;
+  timeToValidateDays: number;
+  priorityScore: number;
+  priorityBreakdown: {
+    score: number;
+    factors: { label: string; raw: string; normalised: number; weight: number; points: number }[];
+    formula: string;
+    notes: string;
+    calibration?: Record<string, unknown>;
+  } | null;
+  status: WorkflowFindingStatus | string;
+  evidenceIds: string[];
+  metadata: Record<string, unknown> | null;
+  improvements: WorkflowImprovement[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowMap {
+  id: string;
+  auditId: string;
+  companyId: string;
+  name: string;
+  category: WorkflowCategory | string;
+  objective: string;
+  trigger: string;
+  expectedOutcome: string;
+  status: WorkflowMapStatus | string;
+  confidence: number;
+  rationale: string;
+  evidenceIds: string[];
+  metadata: Record<string, unknown> | null;
+  steps: WorkflowStep[];
+  findingCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowAuditCounts {
+  workflows: number;
+  supportedWorkflows: number;
+  steps: number;
+  findings: number;
+  improvements: number;
+  automationOpportunities: number;
+}
+
+export interface WorkflowAudit {
+  id: string;
+  companyId: string;
+  status: string;
+  summary: string;
+  model: string | null;
+  counts: WorkflowAuditCounts;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowAuditDetail {
+  audit: WorkflowAudit;
+  workflows: WorkflowMap[];
+  findings: WorkflowFinding[];
+}
+
+export interface RejectedAuditItem {
+  kind: string;
+  title: string;
+  reason: string;
+}
+
+export interface WorkflowAuditGeneration {
+  audit: WorkflowAudit;
+  reused: boolean;
+  workflows: number;
+  supportedWorkflows: number;
+  findings: number;
+  improvements: number;
+  rejected: RejectedAuditItem[];
+}
+
 export type ResearchStatus = "pending" | "running" | "paused" | "completed" | "partially_completed" | "failed";
 
 export type ResearchAgentStatus =

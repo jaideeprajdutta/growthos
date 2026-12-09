@@ -63,6 +63,11 @@ import type {
   StrategyVersion,
   TaskNoteCreate,
   TaskStatusUpdate,
+  WorkflowAudit,
+  WorkflowAuditDetail,
+  WorkflowAuditGeneration,
+  WorkflowFinding,
+  WorkflowMap,
 } from "@/types";
 
 import { clearToken, getToken, UNAUTHORIZED_EVENT } from "@/lib/auth-token";
@@ -460,6 +465,29 @@ export const growthosApi = {
     request(`/companies/${encodeURIComponent(companyId)}/strategies/${encodeURIComponent(strategyId)}/experiments`, {
       method: "POST",
       body: JSON.stringify(overrides),
+    }),
+
+  listWorkflowAudits: (companyId: string): Promise<WorkflowAudit[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits`),
+  generateWorkflowAudit: (companyId: string, force = false): Promise<WorkflowAuditGeneration> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/generate?force=${force}`, { method: "POST" }),
+  getWorkflowAuditDetail: (companyId: string, auditId: string): Promise<WorkflowAuditDetail> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/${encodeURIComponent(auditId)}`),
+  listWorkflowMaps: (companyId: string, auditId: string): Promise<WorkflowMap[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/${encodeURIComponent(auditId)}/workflows`),
+  listWorkflowFindings: (companyId: string, auditId: string): Promise<WorkflowFinding[]> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/${encodeURIComponent(auditId)}/findings`),
+  getWorkflowFinding: (companyId: string, auditId: string, findingId: string): Promise<WorkflowFinding> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/${encodeURIComponent(auditId)}/findings/${encodeURIComponent(findingId)}`),
+  updateWorkflowFindingStatus: (
+    companyId: string,
+    auditId: string,
+    findingId: string,
+    status: WorkflowFinding["status"]
+  ): Promise<WorkflowFinding> =>
+    request(`/companies/${encodeURIComponent(companyId)}/workflow-audits/${encodeURIComponent(auditId)}/findings/${encodeURIComponent(findingId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ status }),
     }),
 
   recordProductEvent: (
