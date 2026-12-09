@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
@@ -13,7 +14,8 @@ const BASE =
   "w-full rounded-[0.4rem] border border-line-strong bg-bg-deep px-3 py-2.5 text-sm text-fg transition-colors placeholder:text-fg-subtle/80 hover:border-fg/25 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50";
 
 export function Input({ label, hint, error, startIcon, endIcon, className, ...props }: InputProps) {
-  const inputId = props.id ?? props.name;
+  const generatedId = useId();
+  const inputId = props.id ?? props.name ?? generatedId;
   return (
     <div className="flex flex-col gap-1.5">
       {label ? (

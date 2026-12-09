@@ -219,7 +219,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
             window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
           }
         }
-        throw new ApiError(`${response.status}${detail ? `: ${detail}` : ""}`, { status: response.status });
+        throw new ApiError(detail ?? "The request could not be completed. Please try again.", { status: response.status });
       }
 
       if (response.status === 204) return undefined as T;

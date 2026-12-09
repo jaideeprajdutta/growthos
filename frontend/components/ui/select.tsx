@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -28,16 +29,18 @@ export function Select({
   placeholder,
   "aria-label": ariaLabel,
 }: SelectProps) {
+  const generatedId = useId();
+  const selectId = id ?? generatedId;
   return (
     <div className="flex flex-col gap-1.5">
       {label ? (
-        <label htmlFor={id} className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg-muted">
+        <label htmlFor={selectId} className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg-muted">
           {label}
         </label>
       ) : null}
       <span className="relative flex items-center">
         <select
-          id={id}
+          id={selectId}
           aria-label={ariaLabel}
           className={cn(
             "w-full cursor-pointer appearance-none rounded-[0.4rem] border border-line-strong bg-bg-deep py-2.5 pl-3 pr-9 text-sm text-fg transition-colors hover:border-fg/25 focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",

@@ -444,24 +444,32 @@ export function ExecutionTaskDialog({
           )}
         </div>
 
+        {confirmCancel ? (
+          <div className="rounded-[0.5rem] border border-destructive/30 bg-destructive-soft px-4 py-3">
+            <p className="text-[12px] font-medium text-destructive">Cancel this work item?</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-destructive/80">The task and all activity history are preserved; it cannot be resumed.</p>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setConfirmCancel(false)} disabled={busy}>Keep it open</Button>
+              <Button size="sm" variant="destructive" onClick={cancelTask} disabled={busy}>{busy ? "Cancelling…" : "Cancel task"}</Button>
+            </div>
+          </div>
+        ) : null}
+
+        {confirmDelete ? (
+          <div className="rounded-[0.5rem] border border-destructive/30 bg-destructive-soft px-4 py-3">
+            <p className="text-[12px] font-medium text-destructive">Delete this work item?</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-destructive/80">Only tasks without recorded history can be deleted. This cannot be undone.</p>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</Button>
+              <Button size="sm" variant="destructive" onClick={deleteTask} disabled={busy}>{busy ? "Deleting…" : "Delete"}</Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex justify-end border-t border-line pt-4">
           <Button variant="secondary" onClick={onClose}>Close</Button>
         </div>
       </div>
-
-      <Dialog open={confirmCancel} onClose={() => setConfirmCancel(false)} title="Cancel work item" description="Cancelling preserves the task and all activity history. It cannot be resumed.">
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setConfirmCancel(false)} disabled={busy}>Keep it open</Button>
-          <Button variant="destructive" onClick={cancelTask} disabled={busy}>{busy ? "Cancelling…" : "Cancel task"}</Button>
-        </div>
-      </Dialog>
-
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete work item" description="Only tasks without recorded history can be deleted. This cannot be undone.">
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</Button>
-          <Button variant="destructive" onClick={deleteTask} disabled={busy}>{busy ? "Deleting…" : "Delete"}</Button>
-        </div>
-      </Dialog>
     </Dialog>
   );
 }
