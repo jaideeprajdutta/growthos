@@ -35,6 +35,11 @@ from app.models import (
     ResearchRun,
     StrategyVersion,
     UsageRecord,
+    Workflow,
+    WorkflowAudit,
+    WorkflowFinding,
+    WorkflowImprovement,
+    WorkflowStep,
 )
 from app.schemas.companies import CompanyCreate, CompanyUpdate
 
@@ -167,6 +172,11 @@ def delete_company(db: Session, company_id: str, workspace_id: str) -> None:
     db.execute(delete(Experiment).where(Experiment.company_id == company_id))
     db.execute(delete(StrategyVersion).where(StrategyVersion.company_id == company_id))
     db.execute(delete(GrowthStrategy).where(GrowthStrategy.company_id == company_id))
+    db.execute(delete(WorkflowImprovement).where(WorkflowImprovement.company_id == company_id))
+    db.execute(delete(WorkflowFinding).where(WorkflowFinding.company_id == company_id))
+    db.execute(delete(WorkflowStep).where(WorkflowStep.company_id == company_id))
+    db.execute(delete(Workflow).where(Workflow.company_id == company_id))
+    db.execute(delete(WorkflowAudit).where(WorkflowAudit.company_id == company_id))
     db.execute(delete(Opportunity).where(Opportunity.company_id == company_id))
     db.execute(delete(DiagnosticFinding).where(DiagnosticFinding.company_id == company_id))
     db.execute(delete(DiagnosticRun).where(DiagnosticRun.company_id == company_id))

@@ -24,6 +24,7 @@ from app.models.research_pages import ResearchPage
 from app.models.research_runs import ResearchRun
 from app.models.strategies import GrowthStrategy, StrategyVersion
 from app.models.usage_records import UsageRecord
+from app.models.workflows import Workflow, WorkflowAudit, WorkflowFinding, WorkflowImprovement, WorkflowStep
 from app.models.workspaces import AuthSession, User, Workspace
 
 __all__ = [
@@ -56,6 +57,11 @@ __all__ = [
     "TimestampMixin",
     "UsageRecord",
     "User",
+    "Workflow",
+    "WorkflowAudit",
+    "WorkflowFinding",
+    "WorkflowImprovement",
+    "WorkflowStep",
     "Workspace",
     "new_id",
     "utc_now",
