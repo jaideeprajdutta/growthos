@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "20261209_growth_diagnostics"
+HEAD = "20261210_stage3_strategies"
 OWNERSHIP = "20261207_research_run_ownership"
 PRIOR = "20261204_fix_report_links"
 
@@ -56,6 +56,10 @@ def test_upgrade_head_creates_usage_table_and_unique_report_index(tmp_path):
         diagnostic_finding_columns = {row[1] for row in conn.execute("PRAGMA table_info('diagnostic_findings')")}
         assert "summary" in diagnostic_run_columns
         assert "metadata_json" in diagnostic_finding_columns
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"growth_strategies", "strategy_versions"} <= tables
+        experiment_columns = {row[1] for row in conn.execute("PRAGMA table_info('experiments')")}
+        assert {"strategy_id", "design_json", "source", "generation_key", "priority_score"} <= experiment_columns
         indexes = _indexes(conn, "intelligence_reports")
         assert indexes.get("uq_intelligence_reports_run_id") == 1  # unique
         assert "ix_intelligence_reports_run_id" not in indexes

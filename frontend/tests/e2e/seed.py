@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[3] / "backend"
@@ -30,6 +31,7 @@ from sqlalchemy import delete, func, select  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.models import (  # noqa: E402
     DiagnosticFinding,
+    DiagnosticRun,
     Evidence,
     IntelligenceFinding,
     IntelligenceReport,
@@ -100,7 +102,20 @@ def cmd_complete_run(args) -> None:
 def cmd_finding(args) -> None:
     db = SessionLocal()
     try:
-        run = _get_run(db, args.company_id)
+        # A diagnostic finding belongs to a DiagnosticRun, not a ResearchRun.
+        run = db.execute(
+            select(DiagnosticRun).where(DiagnosticRun.company_id == args.company_id)
+        ).scalars().first()
+        if run is None:
+            # Backdate the run: a diagnosis from this session would be reused by
+            # the 120s idempotency window instead of exercising generation.
+            run = DiagnosticRun(
+                company_id=args.company_id,
+                summary="E2E diagnosis",
+                run_at=utc_now() - timedelta(days=1),
+            )
+            db.add(run)
+            db.flush()
         db.add(
             DiagnosticFinding(
                 run_id=run.id,

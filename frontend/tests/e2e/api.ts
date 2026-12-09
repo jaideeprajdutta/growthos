@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type APIRequestContext } from "@playwright/test";
-import type { Evidence, GrowthObjective, Opportunity, OpportunityStatus, ResearchRun } from "@/types";
+import type { Evidence, GrowthObjective, GrowthStrategy, Opportunity, OpportunityStatus, ResearchRun } from "@/types";
 import { authHeaders } from "./auth-state";
 
 const BACKEND = "http://localhost:8301/api/v1";
@@ -89,12 +89,36 @@ export async function seedOpportunity(
 export async function seedExperiment(
   request: APIRequestContext,
   companyId: string,
-  data: { name: string; hypothesis?: string }
+  data: { name: string; hypothesis?: string; strategyId?: string }
 ): Promise<{ id: string; name: string }> {
   return postJson(request, `/companies/${companyId}/experiments`, {
     name: data.name,
     hypothesis: data.hypothesis ?? "A seeded experiment for layout verification.",
     status: "proposed",
+    ...(data.strategyId ? { strategyId: data.strategyId } : {}),
+  });
+}
+
+export async function seedStrategy(
+  request: APIRequestContext,
+  companyId: string,
+  data: { title: string; objective?: string; growthLever?: string; diagnosticFindingId?: string }
+): Promise<GrowthStrategy> {
+  return postJson(request, `/companies/${companyId}/strategies`, {
+    title: data.title,
+    objective: data.objective ?? "A seeded strategy objective for layout verification.",
+    targetSegment: "Seeded segment",
+    growthMechanism: "Seeded mechanism.",
+    growthLever: data.growthLever ?? "growth_operations",
+    supportingDiagnosis: "Seeded diagnosis.",
+    expectedImpact: "Measured, not projected.",
+    impact: 4,
+    confidence: 0.6,
+    urgency: 4,
+    effort: 2,
+    cost: 1,
+    timeToLearnDays: 14,
+    ...(data.diagnosticFindingId ? { diagnosticFindingId: data.diagnosticFindingId } : {}),
   });
 }
 
