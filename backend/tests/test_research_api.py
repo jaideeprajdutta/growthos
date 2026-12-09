@@ -49,8 +49,20 @@ def test_list_research_pages_endpoint(client, db):
     assert detail.json()["status"] == "pending"
 
 
+class _SyncThread:
+    """Run background work inline so a test never leaks a thread into the next one."""
+
+    def __init__(self, target=None, args=(), kwargs=None, daemon=False, name=""):
+        self._target = target
+
+    def start(self):
+        if self._target is not None:
+            self._target()
+
+
 def test_retry_research_page_endpoint(client, db, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("FakeThreading", (), {"Thread": _SyncThread}))
     monkeypatch.setattr(jobs, "fetch_text", lambda url, **kwargs: ("<html><title>R</title></html>", url))
     company = client.post("/api/v1/companies", json={"name": "Alpha"}).json()
     run = ResearchRun(company_id=company["id"], source_url="https://8.8.8.8/")
