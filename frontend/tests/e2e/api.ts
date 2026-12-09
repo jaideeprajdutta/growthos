@@ -168,6 +168,13 @@ export function seedFinding(
   ]);
 }
 
+/** Seed a completed workflow audit via the E2E database helper; returns its id. */
+export function seedWorkflowAudit(request: APIRequestContext, companyId: string): string {
+  const output = runSeedScript(["audit", "--company-id", companyId]);
+  expect(output.length).toBeGreaterThan(0);
+  return output;
+}
+
 /** Seed research run + pages via the E2E database helper; returns the run id. */
 export function runSeed(args: string[]): string {
   return runSeedScript(args);

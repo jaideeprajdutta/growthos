@@ -37,8 +37,14 @@ from app.models import (  # noqa: E402
     IntelligenceReport,
     ResearchPage,
     ResearchRun,
+    Workflow,
+    WorkflowAudit,
+    WorkflowFinding,
+    WorkflowImprovement,
+    WorkflowStep,
 )
 from app.models.base import utc_now  # noqa: E402
+from app.workflows.scoring import explain_finding  # noqa: E402
 
 RUN_STATUSES = ("pending", "running", "paused", "completed", "partially_completed", "failed")
 
@@ -214,6 +220,142 @@ def cmd_evidence(args) -> None:
         db.close()
 
 
+def cmd_audit(args) -> None:
+    """Seed one completed workflow audit with a mapped workflow and finding."""
+    db = SessionLocal()
+    try:
+        audit = WorkflowAudit(
+            company_id=args.company_id,
+            status="completed",
+            summary="Seeded workflow audit for UI verification.",
+            model="seed",
+            source="seed",
+            ai_usage_json={"rejected": []},
+        )
+        db.add(audit)
+        db.flush()
+        workflow = Workflow(
+            audit_id=audit.id,
+            company_id=args.company_id,
+            name="Seeded inbound qualification",
+            category="lead_capture_qualification",
+            objective="Turn inbound interest into a qualified conversation.",
+            trigger="A prospect submits the contact form.",
+            expected_outcome="A qualified prospect is contacted.",
+            status="supported",
+            confidence=0.6,
+            rationale="Seeded from the contact page description.",
+            evidence_ids=[],
+        )
+        db.add(workflow)
+        db.flush()
+        first_step = WorkflowStep(
+            workflow_id=workflow.id,
+            company_id=args.company_id,
+            sequence=1,
+            name="Receive inbound request",
+            description="The founder reads the submitted form.",
+            owner_role="Founder",
+            tools=["Email"],
+            inputs=["Submitted form"],
+            outputs=["Qualified lead"],
+            handoff_to="Sales",
+            automation_level="manual",
+            approval_point=False,
+            bottleneck_notes="The queue waits for one person.",
+            evidence_ids=[],
+            is_inferred=False,
+        )
+        second_step = WorkflowStep(
+            workflow_id=workflow.id,
+            company_id=args.company_id,
+            sequence=2,
+            name="Book a call",
+            description="The team schedules a call with the prospect.",
+            owner_role="Sales",
+            tools=["Calendar"],
+            inputs=["Qualified lead"],
+            outputs=["Booked call"],
+            handoff_to="Prospect",
+            automation_level="semi_automated",
+            approval_point=True,
+            bottleneck_notes="",
+            evidence_ids=[],
+            is_inferred=True,
+        )
+        db.add_all([first_step, second_step])
+        db.flush()
+        breakdown = explain_finding(
+            impact=4,
+            confidence=0.45,
+            urgency=4,
+            frequency_scale=2,
+            effort=2,
+            time_to_validate_days=14,
+            dependency_count=1,
+        )
+        finding = WorkflowFinding(
+            audit_id=audit.id,
+            workflow_id=workflow.id,
+            step_id=first_step.id,
+            company_id=args.company_id,
+            category="slow_handoff",
+            problem="Inbound requests wait for one person before anyone replies.",
+            business_impact="Prospects wait and may choose a competitor.",
+            affected_stakeholders=["Founder", "Prospect"],
+            root_cause_hypothesis="The inbound queue has no named owner.",
+            confidence=0.45,
+            confidence_basis="Seeded low-confidence finding.",
+            evidence_limitations="Only public website evidence was collected.",
+            validation_method="Compare submission-to-reply time before and after assigning an owner.",
+            dependencies=["Shared inbox"],
+            impact=4,
+            urgency=4,
+            frequency_scale=2,
+            effort=2,
+            time_to_validate_days=14,
+            priority_score=breakdown["score"],
+            priority_breakdown=breakdown,
+            status="proposed",
+            evidence_ids=[],
+            metadata_json={"stepName": first_step.name},
+        )
+        db.add(finding)
+        db.flush()
+        db.add(
+            WorkflowImprovement(
+                finding_id=finding.id,
+                company_id=args.company_id,
+                improvement_type="ownership_handoff",
+                description="Give the inbound queue a named owner and a daily review slot.",
+                expected_benefit="Shorter reply time.",
+                benefit_basis="hypothesis",
+                required_tools=["Shared inbox"],
+                dependencies=[],
+                risks=["Owner capacity could become the next bottleneck."],
+                effort=2,
+                requires_approval=False,
+                automation_opportunity=False,
+                success_measure="Median submission-to-reply time.",
+            )
+        )
+        db.add(
+            Workflow(
+                audit_id=audit.id,
+                company_id=args.company_id,
+                name="Marketing operations",
+                category="marketing_operations",
+                status="not_applicable",
+                confidence=0.5,
+                rationale="No marketing workflow evidence was recorded.",
+            )
+        )
+        db.commit()
+        print(audit.id)
+    finally:
+        db.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -247,6 +389,9 @@ def main() -> None:
     report_parser.add_argument("--run-id", required=True)
     report_parser.add_argument("--json", required=True)
 
+    audit_parser = sub.add_parser("audit", help="Seed a completed workflow audit")
+    audit_parser.add_argument("--company-id", required=True)
+
     args = parser.parse_args()
     {
         "run": cmd_run,
@@ -254,6 +399,7 @@ def main() -> None:
         "finding": cmd_finding,
         "evidence": cmd_evidence,
         "report": cmd_report,
+        "audit": cmd_audit,
     }[args.command](args)
 
 
