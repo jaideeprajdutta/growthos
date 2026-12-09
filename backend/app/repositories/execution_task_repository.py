@@ -183,6 +183,97 @@ def dependency_state(db: Session, task: ExecutionTask) -> dict:
     }
 
 
+def dependency_states(db: Session, company_id: str, task_ids: list[str]) -> dict[str, dict]:
+    """Batched dependency state for a task list (avoids per-task queries)."""
+    if not task_ids:
+        return {}
+    rows = db.execute(
+        select(
+            ExecutionTaskDependency.task_id,
+            ExecutionTask.id,
+            ExecutionTask.title,
+            ExecutionTask.status,
+        )
+        .join(ExecutionTask, ExecutionTaskDependency.depends_on_task_id == ExecutionTask.id)
+        .where(
+            ExecutionTaskDependency.company_id == company_id,
+            ExecutionTaskDependency.task_id.in_(task_ids),
+        )
+        .order_by(ExecutionTask.created_at, ExecutionTask.id)
+    ).all()
+    grouped: dict[str, list[dict]] = {task_id: [] for task_id in task_ids}
+    for task_id, dependency_id, title, status in rows:
+        grouped[task_id].append({"id": dependency_id, "title": title, "status": status})
+    states: dict[str, dict] = {}
+    for task_id, dependencies in grouped.items():
+        blocked = [item for item in dependencies if item["status"] != "completed"]
+        states[task_id] = {
+            "dependencyIds": [item["id"] for item in dependencies],
+            "dependencies": dependencies,
+            "dependenciesSatisfied": not blocked,
+            "blockedBy": blocked,
+        }
+    return states
+
+
+def source_availability(db: Session, company_id: str, tasks: list[ExecutionTask]) -> dict[str, bool]:
+    """Batched source-existence check for a task list."""
+    by_type: dict[str, set[str]] = {}
+    result: dict[str, bool] = {}
+    for task in tasks:
+        if task.source_type == "manual":
+            result[task.id] = True
+        elif not task.source_id:
+            result[task.id] = False
+        else:
+            by_type.setdefault(task.source_type, set()).add(task.source_id)
+    existing: dict[str, set[str]] = {}
+    if by_type.get("strategy"):
+        existing["strategy"] = set(
+            db.execute(
+                select(GrowthStrategy.id).where(
+                    GrowthStrategy.company_id == company_id,
+                    GrowthStrategy.id.in_(by_type["strategy"]),
+                )
+            ).scalars().all()
+        )
+    if by_type.get("experiment"):
+        existing["experiment"] = set(
+            db.execute(
+                select(Experiment.id).where(
+                    Experiment.company_id == company_id,
+                    Experiment.id.in_(by_type["experiment"]),
+                )
+            ).scalars().all()
+        )
+    if by_type.get("workflow_finding"):
+        existing["workflow_finding"] = set(
+            db.execute(
+                select(WorkflowFinding.id).where(
+                    WorkflowFinding.company_id == company_id,
+                    WorkflowFinding.id.in_(by_type["workflow_finding"]),
+                )
+            ).scalars().all()
+        )
+    if by_type.get("workflow_improvement"):
+        existing["workflow_improvement"] = set(
+            db.execute(
+                select(WorkflowImprovement.id)
+                .join(WorkflowFinding, WorkflowImprovement.finding_id == WorkflowFinding.id)
+                .where(
+                    WorkflowImprovement.company_id == company_id,
+                    WorkflowFinding.company_id == company_id,
+                    WorkflowImprovement.id.in_(by_type["workflow_improvement"]),
+                )
+            ).scalars().all()
+        )
+    for task in tasks:
+        if task.id in result:
+            continue
+        result[task.id] = task.source_id in existing.get(task.source_type, set())
+    return result
+
+
 def _would_cycle(db: Session, task_id: str, depends_on_id: str) -> bool:
     """True when depending on ``depends_on_id`` closes a cycle back to task."""
     if task_id == depends_on_id:

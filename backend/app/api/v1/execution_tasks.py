@@ -86,7 +86,13 @@ def list_execution_tasks(
         overdue=overdue,
         search=search,
     )
-    return [_out(db, task) for task in tasks]
+    task_ids = [task.id for task in tasks]
+    states = repo.dependency_states(db, company_id, task_ids)
+    availability = repo.source_availability(db, company_id, list(tasks))
+    return [
+        task_out(task, states[task.id], source_available=availability.get(task.id, False))
+        for task in tasks
+    ]
 
 
 @router.get("/companies/{company_id}/execution-tasks/summary", response_model=ExecutionCounts)

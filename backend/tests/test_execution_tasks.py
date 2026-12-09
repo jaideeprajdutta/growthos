@@ -299,6 +299,8 @@ def test_source_conversion_is_idempotent_and_survives_source_deletion(client, db
     after = client.get(f"/api/v1/companies/{company['id']}/execution-tasks/{linked['id']}").json()
     assert after["task"]["source"]["available"] is False
     assert after["task"]["source"]["label"]
+    listed_after = client.get(f"/api/v1/companies/{company['id']}/execution-tasks").json()
+    assert next(item for item in listed_after if item["id"] == linked["id"])["source"]["available"] is False
 
 
 def test_source_conversion_requires_a_real_company_source(client):
