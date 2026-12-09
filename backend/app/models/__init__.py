@@ -13,6 +13,7 @@ from app.models.experiment_results import ExperimentResult
 from app.models.experiment_tasks import ExperimentTask
 from app.models.experiments import Experiment
 from app.models.execution_actions import ExecutionAction
+from app.models.execution_tasks import ExecutionTask, ExecutionTaskActivity, ExecutionTaskDependency
 from app.models.growth_objectives import GrowthObjective
 from app.models.integrations import Integration
 from app.models.intelligence_findings import IntelligenceFinding
@@ -42,6 +43,9 @@ __all__ = [
     "ExperimentTask",
     "Experiment",
     "ExecutionAction",
+    "ExecutionTask",
+    "ExecutionTaskActivity",
+    "ExecutionTaskDependency",
     "Feedback",
     "GrowthObjective",
     "GrowthStrategy",

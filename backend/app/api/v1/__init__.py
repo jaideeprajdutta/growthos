@@ -15,6 +15,7 @@ from app.api.v1.experiment_results import router as experiment_results_router
 from app.api.v1.experiment_tasks import router as experiment_tasks_router
 from app.api.v1.experiments import router as experiments_router
 from app.api.v1.execution_actions import router as execution_actions_router
+from app.api.v1.execution_tasks import router as execution_tasks_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.growth_objectives import router as growth_objectives_router
 from app.api.v1.health import router as health_router
@@ -45,6 +46,7 @@ router.include_router(experiment_results_router)
 router.include_router(experiment_tasks_router)
 router.include_router(experiment_learnings_router)
 router.include_router(execution_actions_router)
+router.include_router(execution_tasks_router)
 router.include_router(integrations_router)
 router.include_router(activity_log_router)
 router.include_router(product_events_router)

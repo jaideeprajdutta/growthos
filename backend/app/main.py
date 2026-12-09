@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from app.ai.client import AIError
 from app.api.v1 import router as api_router
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, DomainValidationError, DuplicateError, NotFoundError
+from app.core.exceptions import AuthenticationError, ConflictError, DomainValidationError, DuplicateError, NotFoundError
 from app.db.session import engine
 from app.models.base import Base
 from app.research.jobs import recover_interrupted_runs
@@ -111,6 +111,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(DuplicateError)
     async def duplicate_handler(request: Request, exc: DuplicateError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.exception_handler(ConflictError)
+    async def conflict_handler(request: Request, exc: ConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @app.exception_handler(RequestValidationError)

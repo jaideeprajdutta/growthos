@@ -24,6 +24,8 @@ OpportunityStatus = Literal[
 ]
 ExperimentStatus = Literal["proposed", "approved", "running", "completed", "paused", "cancelled"]
 ExecutionActionStatus = Literal["pending", "approved", "scheduled", "in_progress", "executed", "failed", "paused", "cancelled"]
+ExecutionTaskStatus = Literal["backlog", "ready", "in_progress", "blocked", "completed", "cancelled"]
+ExecutionSourceType = Literal["manual", "strategy", "experiment", "workflow_finding", "workflow_improvement"]
 ExperimentTaskStatus = Literal["pending", "in_progress", "completed", "blocked"]
 TaskApprovalStatus = Literal["not_required", "pending", "approved", "rejected"]
 LearningOutcome = Literal["successful", "unsuccessful", "inconclusive"]

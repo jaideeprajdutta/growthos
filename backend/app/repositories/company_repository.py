@@ -24,6 +24,9 @@ from app.models import (
     ExperimentResult,
     ExperimentTask,
     ExecutionAction,
+    ExecutionTask,
+    ExecutionTaskActivity,
+    ExecutionTaskDependency,
     GrowthObjective,
     GrowthStrategy,
     Integration,
@@ -197,6 +200,9 @@ def delete_company(db: Session, company_id: str, workspace_id: str) -> None:
     db.execute(delete(CompanyProfile).where(CompanyProfile.company_id == company_id))
     db.execute(delete(GrowthObjective).where(GrowthObjective.company_id == company_id))
     db.execute(delete(ExecutionAction).where(ExecutionAction.company_id == company_id))
+    db.execute(delete(ExecutionTaskActivity).where(ExecutionTaskActivity.company_id == company_id))
+    db.execute(delete(ExecutionTaskDependency).where(ExecutionTaskDependency.company_id == company_id))
+    db.execute(delete(ExecutionTask).where(ExecutionTask.company_id == company_id))
     db.execute(delete(Integration).where(Integration.company_id == company_id))
     db.execute(delete(ActivityLogEntry).where(ActivityLogEntry.company_id == company_id))
     db.delete(company)

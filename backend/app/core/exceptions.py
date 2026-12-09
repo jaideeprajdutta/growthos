@@ -9,6 +9,10 @@ class DuplicateError(Exception):
     """Raised when creating a record would violate a uniqueness constraint."""
 
 
+class ConflictError(Exception):
+    """Raised when a concurrent update would overwrite a newer record version."""
+
+
 class DomainValidationError(Exception):
     """Raised when a request is structurally valid but breaks a workflow rule."""
 
