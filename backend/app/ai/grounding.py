@@ -15,6 +15,7 @@ output is never silently persisted as a successful generation.
 """
 
 import logging
+import math
 import re
 from typing import Sequence
 
@@ -109,9 +110,29 @@ _TEMPORAL_FIRST_FOLLOWERS = frozenset(
         "version",
     }
 )
-_EVIDENCE_NOUNS = frozenset(
-    {"evidence", "data", "record", "records", "information", "document", "documents"}
+_EVIDENCE_NOUNS = frozenset({"evidence"})
+#: "The only evidence supplied/available/cited…" is a meta statement. The noun
+#: alone is not enough: "the only evidence of revenue" or "the only data center"
+#: remain company claims.
+_EVIDENCE_META_CONTEXT = frozenset(
+    {
+        "supplied",
+        "provided",
+        "available",
+        "cited",
+        "recorded",
+        "collected",
+        "gathered",
+        "reviewed",
+        "listed",
+        "shown",
+        "submitted",
+        "present",
+    }
 )
+#: Units that cannot by themselves turn a number into an identifier. Tokens
+#: without one of these are omitted from fingerprints entirely.
+_SAFE_NUMERIC_UNITS = frozenset({"pct", "mo", "yr", "wk", "day", "hr", "m", "b", "k", "qtr"})
 
 
 def _next_token(text: str) -> str:
@@ -119,15 +140,27 @@ def _next_token(text: str) -> str:
     return (match.group(1) if match else "").lower()
 
 
+def _next_tokens(text: str, count: int) -> list[str]:
+    return [token.lower() for token in re.findall(r"[A-Za-z0-9]+", text or "")[:count]]
+
+
 def _has_absolute_claim(sentence: str) -> bool:
     """True when the sentence asserts an absolute, ignoring meta exemptions."""
     for match in _ABSOLUTE_RE.finditer(sentence):
         keyword = match.group(1).lower()
-        follower = _next_token(sentence[match.end() :])
+        following = sentence[match.end() :]
+        follower = _next_token(following)
         if keyword == "first" and (follower.isdigit() or follower in _TEMPORAL_FIRST_FOLLOWERS):
             continue
-        if keyword in ("only", "sole") and follower in _EVIDENCE_NOUNS:
-            continue
+        if keyword in ("only", "sole"):
+            tokens = _next_tokens(following, 2)
+            if (
+                tokens
+                and tokens[0] in _EVIDENCE_NOUNS
+                and len(tokens) > 1
+                and tokens[1] in _EVIDENCE_META_CONTEXT
+            ):
+                continue
         return True
     return False
 
@@ -300,11 +333,34 @@ def validate_claims_grounded(text: str, supporting_statements: Sequence[str]) ->
     return find_unsupported_claims(text, supporting_statements)
 
 
+def sanitize_numeric_tokens(tokens: Sequence[str]) -> list[str]:
+    """Return bounded, non-identifying representations of unsupported numbers.
+
+    Only tokens with a recognised business unit survive, reduced to one
+    significant digit (``999|mo`` -> ``1e+03|mo``). Unit-less fragments - the
+    shape phone, card and account numbers take - are omitted entirely.
+    """
+    safe: set[str] = set()
+    for token in tokens:
+        value_part, _separator, unit = str(token).partition("|")
+        if unit not in _SAFE_NUMERIC_UNITS:
+            continue
+        try:
+            value = float(value_part)
+        except ValueError:
+            continue
+        if not math.isfinite(value):
+            continue
+        safe.add(f"{value:.0e}|{unit}")
+    return sorted(safe)
+
+
 def classify_unsupported_claim(text: str, supporting_statements: Sequence[str]) -> dict:
     """Sanitized fingerprint for one rejected claim.
 
-    Returns only a claim class and canonical numeric tokens - never the claim
-    text itself - so the audit can be persisted without storing AI free text.
+    Returns only a claim class and bucketed numeric tokens - never the claim
+    text itself - so the audit can be persisted without storing AI free text or
+    identifier fragments.
     """
     supported = supporting_tokens(supporting_statements)
     numeric = sorted(numeric_tokens(text) - supported)
@@ -325,4 +381,8 @@ def classify_unsupported_claim(text: str, supporting_statements: Sequence[str]) 
         claim_class = "absolute"
     else:
         claim_class = "other"
-    return {"claimClass": claim_class, "numericTokens": numeric, "absolute": absolute}
+    return {
+        "claimClass": claim_class,
+        "numericTokens": sanitize_numeric_tokens(numeric),
+        "absolute": absolute,
+    }

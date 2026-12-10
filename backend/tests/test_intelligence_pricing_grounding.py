@@ -257,10 +257,10 @@ def test_claim_fingerprints_are_sanitized(db):
     fingerprints = report.ai_usage_json["grounding"]["claimFingerprints"]
     summary_print = next(item for item in fingerprints if item["scope"] == "summary:executive_summary")
     assert summary_print["claimClass"] == "numeric+absolute"
-    assert summary_print["numericTokens"] == ["999|mo"]
+    assert summary_print["numericTokens"] == ["1e+03|mo"]
     profile_print = next(item for item in fingerprints if item["scope"] == "profile:pricing_model")
     assert profile_print["claimClass"] == "numeric"
-    assert profile_print["numericTokens"] == ["999|mo"]
+    assert profile_print["numericTokens"] == ["1e+03|mo"]
     serialized = json.dumps(fingerprints)
     for forbidden in ("$999", "Growth costs", "best platform"):
         assert forbidden not in serialized

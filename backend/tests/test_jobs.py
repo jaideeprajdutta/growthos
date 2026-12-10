@@ -586,7 +586,7 @@ def test_report_failure_records_a_safe_reason(db, monkeypatch):
         raise ReportValidationError(
             "internal detail that must not reach users",
             fingerprints=[
-                {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["999|mo"]}
+                {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["1e+03|mo"]}
             ],
         )
 
@@ -606,6 +606,6 @@ def test_report_failure_records_a_safe_reason(db, monkeypatch):
     assert report_state["reason"] == "validation"
     assert report_state["detail"] == "Report generation failed. The research evidence is safe."
     assert report_state["claimFingerprints"] == [
-        {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["999|mo"]}
+        {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["1e+03|mo"]}
     ]
     assert "internal detail" not in str(report_state)

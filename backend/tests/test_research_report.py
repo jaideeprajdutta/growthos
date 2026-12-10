@@ -188,7 +188,7 @@ def test_unsupported_numeric_claim_in_a_section_is_rejected(db):
         generate_run_report(db, run, client=client, retries=1)
     assert reports_for(db, run.id) == []
     assert error.value.fingerprints == [
-        {"scope": "section:market_context", "claimClass": "numeric", "numericTokens": ["92|b"]}
+        {"scope": "section:market_context", "claimClass": "numeric", "numericTokens": ["9e+01|b"]}
     ]
 
 

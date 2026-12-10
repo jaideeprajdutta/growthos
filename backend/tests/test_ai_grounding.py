@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from app.ai.client import AIError, StructuredResult, Usage
-from app.ai.grounding import find_unsupported_claims, numeric_tokens
+from app.ai.grounding import classify_unsupported_claim, find_unsupported_claims, numeric_tokens
 from app.diagnostics import generate_diagnostics
 from app.diagnostics.schemas import DiagnosticFindingPayload, DiagnosticsPayload
 from app.intelligence.report import generate_intelligence_report
@@ -247,12 +247,36 @@ def test_market_uniqueness_first_claim_is_still_flagged():
     assert unsupported == ["We are the first native billing integration."]
 
 
-def test_only_evidence_meta_statements_are_not_absolute_company_claims():
+def test_only_evidence_meta_statements_require_context():
     assert find_unsupported_claims("The only evidence supplied is a self-published statement.", []) == []
-    assert find_unsupported_claims("The sole record is the company website.", []) == []
-    # A real uniqueness claim about the product is still rejected.
-    assert find_unsupported_claims("We offer the only billing integration.", []) != []
-    assert find_unsupported_claims("The only source of revenue is subscriptions.", []) != []
+    assert find_unsupported_claims("The only evidence available is the pricing page.", []) == []
+    assert find_unsupported_claims("The only evidence cited is the company website.", []) == []
+    # The noun alone, or any other noun, remains a company claim.
+    for text in (
+        "The only evidence is the company website.",
+        "The only evidence of revenue is subscriptions.",
+        "The only record is the company website.",
+        "The only data center is in Ohio.",
+        "The only record of revenue is subscriptions.",
+        "We offer the only billing integration.",
+        "The only source of revenue is subscriptions.",
+    ):
+        assert find_unsupported_claims(text, []) != [], text
+    # Numeric validation still applies to exempt meta statements.
+    assert find_unsupported_claims("The only evidence supplied shows $92B in revenue.", []) != []
+
+
+def test_numeric_fingerprints_omit_identifiers_and_bucket_metrics():
+    for identifier in (
+        "Call 555-123-4567.",
+        "Card 4111 1111 1111 1111.",
+        "Account 1234567890.",
+    ):
+        fingerprint = classify_unsupported_claim(identifier, [])
+        assert fingerprint["numericTokens"] == [], identifier
+    assert classify_unsupported_claim("Growth costs $999 per month.", [])["numericTokens"] == ["1e+03|mo"]
+    assert classify_unsupported_claim("Churn is 12%.", [])["numericTokens"] == ["1e+01|pct"]
+    assert classify_unsupported_claim("Revenue was $8M.", [])["numericTokens"] == ["8e+00|m"]
 
 
 def test_temporal_first_still_checks_numbers():
