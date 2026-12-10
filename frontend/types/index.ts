@@ -774,6 +774,7 @@ export interface LinkEvidenceOut {
 export interface AIProviderStatus {
   name: string;
   capabilities: string[];
+  tier?: string | null;
   circuitOpen: boolean;
   calls: number;
   failures: number;
@@ -787,6 +788,8 @@ export interface AIStatus {
   provider: string | null;
   model: string | null;
   modelSource?: string | null;
+  requestedModel?: string | null;
+  modelNote?: string | null;
   fallbackOrder?: string[];
   providers?: AIProviderStatus[];
 }

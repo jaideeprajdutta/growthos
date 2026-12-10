@@ -8,7 +8,7 @@ import { z } from "zod";
 import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { COMPANY_STAGES, REVENUE_MODELS } from "@/lib/validation";
-import type { Company } from "@/types";
+import type { AIStatus, Company } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -88,6 +88,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 export default function SettingsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const companies = useApi<Company[]>(() => growthosApi.listCompanies(), `settings-companies-${refreshKey}`);
+  const aiStatus = useApi<AIStatus>(() => growthosApi.getAIStatus(), `settings-ai-status-${refreshKey}`);
   const activeCompany = companies.data?.find((company) => company.isActive) ?? companies.data?.[0] ?? null;
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -251,15 +252,81 @@ export default function SettingsPage() {
             </SettingSection>
 
             <SettingSection title="AI configuration" description="How AI-assisted analysis is provided.">
-              <div className="flex items-start gap-3 rounded-md border border-line bg-bg-muted/40 px-4 py-3">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-                <div>
-                  <p className="text-[13px] font-medium text-fg">No AI provider configured</p>
-                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                    AI-powered research, diagnosis and opportunity scoring stay inactive until a provider is added. Credentials stay server-side and are never exposed to the browser.
-                  </p>
+              {aiStatus.loading ? (
+                <div className="rounded-md border border-line bg-bg-muted/40 px-4 py-3">
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="mt-2 h-3 w-64" />
                 </div>
-              </div>
+              ) : aiStatus.error ? (
+                <div className="rounded-md border border-destructive/30 bg-destructive-soft/40 px-4 py-3">
+                  <p className="text-[13px] font-medium text-fg">Couldn&apos;t load AI status</p>
+                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">{aiStatus.error}</p>
+                  <Button size="sm" variant="secondary" className="mt-2" onClick={() => setRefreshKey((key) => key + 1)}>Retry</Button>
+                </div>
+              ) : aiStatus.data?.configured ? (
+                <div className="rounded-md border border-line bg-bg-muted/40 px-4 py-3">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${(aiStatus.data.providers ?? []).some((provider) => provider.circuitOpen) ? "bg-warning" : "bg-success"}`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-fg">
+                        AI configured{aiStatus.data.provider ? ` · ${aiStatus.data.provider}` : ""}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                        Model: <span className="font-mono text-fg">{aiStatus.data.model ?? "unknown"}</span>
+                        {aiStatus.data.modelSource ? ` (${aiStatus.data.modelSource === "env" ? "from AI_MODEL" : aiStatus.data.modelSource === "provider-env" ? "from the provider-specific model variable" : "built-in default"})` : ""}.
+                        {aiStatus.data.fallbackOrder && aiStatus.data.fallbackOrder.length > 1 ? ` Fallback order: ${aiStatus.data.fallbackOrder.join(" → ")}.` : ""}
+                      </p>
+                      {aiStatus.data.modelNote ? (
+                        <p className="mt-1.5 rounded-[0.3rem] border border-warning/30 bg-warning-soft px-2 py-1.5 text-[11px] leading-relaxed text-warning">
+                          {aiStatus.data.modelNote}
+                        </p>
+                      ) : null}
+                      {(aiStatus.data.providers ?? []).length > 0 ? (
+                        <div className="mt-2 space-y-1.5">
+                          {(aiStatus.data.providers ?? []).map((provider) => (
+                            <div key={provider.name} className="rounded-[0.35rem] border border-line px-2.5 py-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[12px] font-medium text-fg">{provider.name}</span>
+                                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">{provider.tier ?? "unknown tier"}</span>
+                                <span className={`text-[10px] font-semibold uppercase tracking-[0.08em] ${provider.circuitOpen ? "text-warning" : "text-success"}`}>
+                                  {provider.circuitOpen ? "Temporary cooldown" : "Available"}
+                                </span>
+                                <span className="meta ml-auto">
+                                  {provider.calls} calls · {provider.failures} failures
+                                  {provider.lastLatencyMs ? ` · ${Math.round(provider.lastLatencyMs)}ms` : ""}
+                                </span>
+                              </div>
+                              {provider.lastFailure ? (
+                                <p className="mt-1 text-[11px] text-fg-muted">Last failure: {provider.lastFailure}</p>
+                              ) : null}
+                              {provider.lastError ? (
+                                <p className="mt-0.5 break-words text-[11px] text-fg-subtle">{provider.lastError}</p>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      <p className="mt-2 text-[11px] leading-relaxed text-fg-subtle">
+                        Credentials stay server-side. Health is per backend process and resets when it restarts.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start gap-3 rounded-md border border-line bg-bg-muted/40 px-4 py-3">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">No AI provider configured</p>
+                    <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                      AI-powered research, diagnosis, strategy, audits and opportunity scoring stay inactive until a
+                      provider is added. Credentials stay server-side and are never exposed to the browser.
+                    </p>
+                  </div>
+                </div>
+              )}
             </SettingSection>
 
             <SettingSection title="Data management" description="Permanently remove this company and everything recorded for it.">
