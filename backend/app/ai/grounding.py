@@ -194,6 +194,13 @@ _COMPANY_ABSOLUTE_RE = re.compile(
     r"\b(?:does not have|did not have|doesn't have|didn't have)\b[^.;]{0,25}?\bany\b[^.;]{0,30}?"
     r"\b(?:funding|competitors?|customers?|revenue|product updates?)\b"
     r"(?!\s+(?:information|data|records?)\b)"
+    r"|\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,40}?"
+    r"\b(?:lacks?|(?:is|are) without|possesses?)\b[^.;]{0,20}?\b(?:no\s+)?"
+    r"\b(?:funding|competitors?|customers?|revenue)\b"
+    r"(?!\s+(?:information|data|records?)\b)"
+    # The company has yet to announce/launch
+    r"|\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,40}?"
+    r"\b(?:has|have|had)\s+yet\s+to\b[^.;]{0,20}?\b(?:announce|launch)\b"
     # There are no competitors/alternatives
     r"|\bthere\s+(?:are|is|were|was)\s+(?:currently\s+|presently\s+)?no\b[^.;]{0,30}?"
     r"\b(?:competitors?|alternatives?)\b"

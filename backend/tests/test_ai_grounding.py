@@ -335,6 +335,10 @@ def test_company_absolute_company_claims_are_rejected():
         "Our company only operates in Europe.",
         "The company has zero funding.",
         "According to available sources, the company has no funding.",
+        "The company lacks funding.",
+        "We are without competitors.",
+        "The company possesses no funding.",
+        "The company has yet to announce a product update.",
     ]
     for text in rejected:
         assert find_unsupported_claims(text, []) != [], text
@@ -354,6 +358,10 @@ def test_company_absolute_rules_spare_corpus_limitations_and_qualified_claims():
         "We have funding from two investors.",
         "The research evidence exclusively covers public pages.",
         "The evidence contains no information that the company has no funding.",
+        "The company lacks funding information in the available evidence.",
+        "The evidence has yet to cover pricing.",
+        "The company is without a data center.",
+        "The company possesses no customer data.",
         "The evidence observed on 2026-12-10 contains no information regarding recent corporate developments, funding rounds, strategic announcements, or product updates.",
     ]
     for text in accepted:
