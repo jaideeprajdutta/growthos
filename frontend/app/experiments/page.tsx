@@ -98,7 +98,7 @@ export default function ExperimentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Stage 04 · Experiment"
+        eyebrow="Stage 03 · Experiment"
         title="Experiments"
         description="Plan, approve, run and learn from measurable experiments linked to real opportunities and diagnoses."
         actions={

@@ -259,7 +259,7 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Measure · Learn"
+        eyebrow="Stage 06 · Measure"
         title="Analytics"
         description="Measured outcomes, not activity: company metrics, experiment criteria, execution progress and workflow evidence, all from persisted records."
         actions={

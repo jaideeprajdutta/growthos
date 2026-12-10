@@ -234,7 +234,7 @@ function ExperimentDetailWorkspace({ params }: { params: Promise<{ experimentId:
     <div className="space-y-6">
       <Breadcrumbs items={[{ label: "Experiments", href: "/experiments" }, { label: experiment.name }]} />
       <PageHeader
-        eyebrow="Experiment"
+        eyebrow="Stage 03 · Experiment"
         title={experiment.name}
         description={experiment.hypothesis}
         actions={
