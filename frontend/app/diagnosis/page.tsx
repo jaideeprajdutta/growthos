@@ -8,14 +8,16 @@ import { useApi } from "@/hooks/use-api";
 import { growthosApi } from "@/lib/api";
 import { trackProductEvent } from "@/lib/analytics";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Breadcrumbs } from "@/components/layout/page-header";
 import type { DiagnosticFinding, DiagnosticRun, Evidence, GrowthObjective, IntelligenceReport } from "@/types";
 import type { UseApiResult } from "@/hooks/use-api";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, humanLabel } from "@/lib/utils";
 
 type DiagnosticPhase = "discovery" | "acquisition" | "activation" | "conversion" | "retention" | "expansion" | "referral";
 
@@ -403,9 +405,41 @@ function DiagnosticsSection({
   );
 }
 
+const REPORT_SECTIONS = [
+  { key: "market_context", label: "Market context" },
+  { key: "competitive_landscape", label: "Competitive landscape" },
+  { key: "growth_diagnosis", label: "Growth diagnosis" },
+  { key: "strategic_recommendations", label: "Recommendations" },
+  { key: "risks_and_assumptions", label: "Risks & assumptions" },
+] as const;
+
+const CLAIM_TYPE_LABELS: Record<string, string> = {
+  verified_fact: "Verified fact",
+  evidence_backed_interpretation: "Evidence-backed interpretation",
+  hypothesis: "Hypothesis",
+  recommendation: "Recommendation",
+};
+
+function claimTypeColor(value: string | undefined): "green" | "blue" | "amber" | "default" {
+  if (value === "verified_fact") return "green";
+  if (value === "evidence_backed_interpretation") return "blue";
+  if (value === "hypothesis") return "amber";
+  if (value === "recommendation") return "default";
+  return "default";
+}
+
 function IntelligenceReportSection({ companyId }: { companyId: string }) {
-  const reports = useApi<IntelligenceReport[]>(() => growthosApi.listIntelligenceReports(companyId), `diagnosis-intelligence-reports-${companyId}`);
-  if (reports.loading) return null;
+  const reports = useApi<IntelligenceReport[]>(
+    () => growthosApi.listIntelligenceReports(companyId),
+    `diagnosis-intelligence-reports-${companyId}`
+  );
+  const evidence = useApi<Evidence[]>(
+    () => growthosApi.listEvidence(companyId),
+    `diagnosis-intelligence-evidence-${companyId}`
+  );
+  const [selectedReportId, setSelectedReportId] = useState("");
+
+  if (reports.loading) return <Skeleton className="h-40 w-full" />;
   if (reports.error) {
     return (
       <Card className="p-5">
@@ -413,51 +447,227 @@ function IntelligenceReportSection({ companyId }: { companyId: string }) {
       </Card>
     );
   }
-  const report = reports.data?.[0];
-  const grounding = (report?.aiUsageJson as {
-    grounding?: {
-      unsupportedClaimCount?: number;
-      withheldSections?: string[];
-      rejectedFindingCount?: number;
-      clearedProfileFields?: string[];
-      summaryFallbackFromSections?: boolean;
-    };
-  } | null)?.grounding;
+  const reportList = reports.data ?? [];
+  const report = reportList.find((item) => item.id === selectedReportId) ?? reportList[0];
+  if (!report) {
+    return (
+      <Card className="overflow-hidden">
+        <div className="border-b border-line px-5 py-4 sm:px-6">
+          <h2 className="font-display text-lg leading-tight text-fg">Business intelligence report</h2>
+        </div>
+        <CardContent className="p-5 sm:p-6">
+          <EmptyState title="No intelligence report yet" description="Generate a report on the Business Intelligence page." />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const usage = (report.aiUsageJson ?? {}) as Record<string, unknown>;
+  const grounding = usage.grounding as
+    | {
+        unsupportedClaimCount?: number;
+        withheldSections?: string[];
+        rejectedFindingCount?: number;
+        clearedProfileFields?: string[];
+        summaryWithheld?: boolean;
+        summaryFallbackFromSections?: boolean;
+        rejectedResearchGaps?: number;
+        claimFingerprints?: { scope: string; claimClass: string; numericTokens: string[] }[];
+        epistemicDowngrades?: { scope: string; from: string; to: string; reason?: string }[];
+      }
+    | undefined;
+  const evidenceById = new Map((evidence.data ?? []).map((item) => [item.id, item]));
+  const researchGaps = report.researchGaps ?? [];
+  const model = typeof usage.model === "string" ? usage.model : null;
+  const evidenceCount = typeof usage.evidence_count === "number" ? usage.evidence_count : null;
+  const invalidReferences = Array.isArray(usage.invalid_evidence_references) ? usage.invalid_evidence_references.length : 0;
+
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-line px-5 py-4 sm:px-6">
-        <h2 className="font-display text-lg leading-tight text-fg">Business intelligence report</h2>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+        <div>
+          <h2 className="font-display text-lg leading-tight text-fg">Business intelligence report</h2>
+          <p className="mt-1 text-xs text-fg-muted">
+            Version {report.version} · {formatDate(report.generatedAt)} · {report.findingsCount} finding{report.findingsCount === 1 ? "" : "s"}
+            {model ? ` · ${model}` : ""}
+          </p>
+        </div>
+        {reportList.length > 1 ? (
+          <div className="w-full sm:w-60">
+            <Select
+              aria-label="Report version"
+              value={report.id}
+              onChange={setSelectedReportId}
+              options={reportList.map((item) => ({ value: item.id, label: `v${item.version} · ${formatDate(item.generatedAt)}` }))}
+            />
+          </div>
+        ) : null}
       </div>
-      <CardContent className="space-y-4 p-5 sm:p-6">
-        {!report ? (
-          <EmptyState title="No intelligence report yet" description="Generate a report on the Business Intelligence page." />
-        ) : (
-          <>
-            {grounding && (grounding.unsupportedClaimCount ?? 0) > 0 ? (
-              <div className="rounded-md border border-warning/30 bg-warning-soft px-4 py-3 text-[12px] leading-relaxed text-warning">
-                <p className="font-medium">Some generated claims were withheld.</p>
-                <p className="mt-1">
-                  {grounding.unsupportedClaimCount} claim(s) were not supported by the recorded evidence.
-                  {grounding.withheldSections?.length ? ` Withheld sections: ${grounding.withheldSections.join(", ")}.` : ""}
-                  {grounding.rejectedFindingCount ? ` Rejected findings: ${grounding.rejectedFindingCount}.` : ""}
-                  {grounding.clearedProfileFields?.length ? ` Cleared profile fields: ${grounding.clearedProfileFields.join(", ")}.` : ""}
-                  {grounding.summaryFallbackFromSections ? " The executive summary was rebuilt only from grounded sections." : ""}
-                  {" "}Nothing unverified was saved as fact.
+      <CardContent className="space-y-6 p-5 sm:p-6">
+        {grounding && (grounding.unsupportedClaimCount ?? 0) > 0 ? (
+          <div className="rounded-md border border-warning/30 bg-warning-soft px-4 py-3 text-[12px] leading-relaxed text-warning">
+            <p className="font-medium">Some generated claims were withheld.</p>
+            <p className="mt-1">
+              {grounding.unsupportedClaimCount} claim(s) were not supported by the recorded evidence.
+              {grounding.withheldSections?.length ? ` Withheld sections: ${grounding.withheldSections.join(", ")}.` : ""}
+              {grounding.rejectedFindingCount ? ` Rejected findings: ${grounding.rejectedFindingCount}.` : ""}
+              {grounding.clearedProfileFields?.length ? ` Cleared profile fields: ${grounding.clearedProfileFields.join(", ")}.` : ""}
+              {grounding.summaryFallbackFromSections ? " The executive summary was rebuilt only from grounded sections." : ""}
+              {" "}Nothing unverified was saved as fact.
+            </p>
+          </div>
+        ) : null}
+
+        {report.executiveSummary ? (
+          <section>
+            <h3 className="eyebrow">Executive summary</h3>
+            <p className="mt-1.5 max-w-4xl text-sm leading-relaxed text-fg">{report.executiveSummary}</p>
+          </section>
+        ) : null}
+
+        <div className="grid gap-5 border-t border-line pt-5 md:grid-cols-2">
+          {REPORT_SECTIONS.map(({ key, label }) => {
+            const text = report.sections?.[key];
+            const withheld = (text ?? "").startsWith("This section was withheld");
+            return (
+              <section key={key} className="min-w-0">
+                <h3 className="eyebrow">{label}</h3>
+                <p className={`mt-1.5 whitespace-pre-wrap text-[12.5px] leading-relaxed ${withheld ? "text-warning" : "text-fg-muted"} ${!text ? "italic text-fg-subtle" : ""}`}>
+                  {text || "Not recorded for this report."}
                 </p>
-              </div>
-            ) : null}
-            {report.executiveSummary && <p className="max-w-3xl text-sm leading-relaxed text-fg">{report.executiveSummary}</p>}
-            <div className="space-y-2">
-              {report.findings.slice(0, 5).map((finding) => (
-                <div key={finding.id} className="rounded-md border border-line px-4 py-3">
-                  <p className="text-sm font-medium text-fg">[{finding.category}] {finding.title}</p>
-                  {finding.description && <p className="mt-1 text-sm leading-relaxed text-fg-muted">{finding.description}</p>}
-                </div>
-              ))}
+              </section>
+            );
+          })}
+        </div>
+
+        {researchGaps.length > 0 ? (
+          <section className="border-t border-line pt-5">
+            <h3 className="eyebrow">Research gaps</h3>
+            <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[12.5px] leading-relaxed text-fg-muted">
+              {researchGaps.map((gap) => <li key={gap}>{gap}</li>)}
+            </ul>
+          </section>
+        ) : null}
+
+        <section className="border-t border-line pt-5">
+          <h3 className="eyebrow">Findings ({report.findings.length})</h3>
+          {report.findings.length === 0 ? (
+            <p className="mt-2 text-sm text-fg-muted">No findings were recorded with this report.</p>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {report.findings.map((finding) => {
+                const metadata = finding.metadata ?? {};
+                return (
+                  <article key={finding.id} className="rounded-md border border-line px-4 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge color={finding.category === "strength" ? "green" : finding.category === "gap" ? "amber" : "red"}>
+                        {humanLabel(finding.category)}
+                      </Badge>
+                      <Badge color={claimTypeColor(metadata.claimType)}>
+                        {CLAIM_TYPE_LABELS[metadata.claimType ?? ""] ?? "Unclassified"}
+                      </Badge>
+                      {finding.confidence !== null ? <span className="meta">{Math.round(finding.confidence * 100)}% confidence</span> : null}
+                      {finding.severity ? <span className="meta">{humanLabel(finding.severity)} severity</span> : null}
+                    </div>
+                    <h4 className="mt-2 text-sm font-semibold leading-snug text-fg">{finding.title}</h4>
+                    {finding.description ? <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{finding.description}</p> : null}
+                    <dl className="mt-2 grid gap-x-5 gap-y-2 sm:grid-cols-2">
+                      {metadata.whyItMatters ? <div><dt className="eyebrow">Why it matters</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{metadata.whyItMatters}</dd></div> : null}
+                      {metadata.evidenceBasis ? <div><dt className="eyebrow">Evidence basis</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{metadata.evidenceBasis}</dd></div> : null}
+                      {metadata.missingInformation ? <div><dt className="eyebrow">Missing information</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{metadata.missingInformation}</dd></div> : null}
+                      {metadata.recommendedExperiment ? <div><dt className="eyebrow">Recommended experiment</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{metadata.recommendedExperiment}</dd></div> : null}
+                      {metadata.successCriteria ? <div><dt className="eyebrow">Success criteria</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{metadata.successCriteria}</dd></div> : null}
+                      {finding.rootCauseHypothesis ? <div><dt className="eyebrow">Root-cause hypothesis</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{finding.rootCauseHypothesis}</dd></div> : null}
+                      {finding.validationMethod ? <div><dt className="eyebrow">Validation method</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{finding.validationMethod}</dd></div> : null}
+                      {finding.suggestedNextStep ? <div><dt className="eyebrow">Suggested next step</dt><dd className="mt-0.5 text-[12px] leading-relaxed text-fg-muted">{finding.suggestedNextStep}</dd></div> : null}
+                    </dl>
+                    {metadata.downgradeReason ? (
+                      <p className="mt-2 rounded-[0.3rem] border border-warning/30 bg-warning-soft px-2 py-1.5 text-[11px] leading-relaxed text-warning">
+                        {metadata.downgradeReason} Confidence is capped at {metadata.confidenceCap ?? "a lower bound"} (model proposed {metadata.modelConfidence ?? "unknown"}).
+                      </p>
+                    ) : null}
+                    <div className="mt-2.5 border-t border-line pt-2">
+                      <p className="eyebrow">Supporting evidence ({finding.evidenceIds.length})</p>
+                      {finding.evidenceIds.length === 0 ? (
+                        <p className="mt-1 text-[11px] text-fg-subtle">No evidence cited.</p>
+                      ) : (
+                        <ul className="mt-1 space-y-1.5">
+                          {finding.evidenceIds.map((evidenceId) => {
+                            const record = evidenceById.get(evidenceId);
+                            return (
+                              <li key={evidenceId} className="rounded-[0.35rem] border border-line px-2.5 py-2">
+                                <p className="font-mono text-[10px] text-fg-subtle">{evidenceId}</p>
+                                {record ? (
+                                  <>
+                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-fg-muted">
+                                      {record.extractedStatement || record.supportingExcerpt || "No statement recorded."}
+                                    </p>
+                                    <p className="mt-0.5 truncate text-[10px] text-fg-subtle">{record.sourceUrl}</p>
+                                  </>
+                                ) : (
+                                  <p className="mt-0.5 text-[11px] text-fg-muted">Evidence record unavailable in this view.</p>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
-            <p className="meta border-t border-line pt-3">Version {report.version} · {report.findingsCount} findings</p>
-          </>
-        )}
+          )}
+        </section>
+
+        <details className="border-t border-line pt-5">
+          <summary className="cursor-pointer text-[12px] font-medium text-fg-muted hover:text-fg">
+            Grounding audit and generation metadata
+          </summary>
+          <div className="mt-3 space-y-2 text-[11.5px] leading-relaxed text-fg-muted">
+            <p>
+              Model: <span className="text-fg">{model ?? "not recorded"}</span> · Evidence used:{" "}
+              <span className="text-fg">{evidenceCount ?? "not recorded"}</span> · Findings:{" "}
+              <span className="text-fg">{report.findingsCount}</span> · Invalid evidence references:{" "}
+              <span className="text-fg">{invalidReferences}</span>
+            </p>
+            {grounding ? (
+              <>
+                <p>
+                  Unsupported claims detected: <span className="text-fg">{grounding.unsupportedClaimCount ?? 0}</span> ·
+                  Summary withheld: <span className="text-fg">{grounding.summaryWithheld ? "yes" : "no"}</span> ·
+                  Summary rebuilt from sections: <span className="text-fg">{grounding.summaryFallbackFromSections ? "yes" : "no"}</span>
+                </p>
+                {grounding.claimFingerprints?.length ? (
+                  <div>
+                    <p className="text-fg-subtle">Claim fingerprints (no rejected text is stored):</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {grounding.claimFingerprints.map((fingerprint, index) => (
+                        <li key={`${fingerprint.scope}-${index}`}>
+                          <span className="font-mono text-[10px] text-fg">{fingerprint.scope}</span> · {fingerprint.claimClass}
+                          {fingerprint.numericTokens.length ? ` · ${fingerprint.numericTokens.join(", ")}` : " · no numeric tokens"}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {grounding.epistemicDowngrades?.length ? (
+                  <div>
+                    <p className="text-fg-subtle">Epistemic downgrades:</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {grounding.epistemicDowngrades.map((item, index) => (
+                        <li key={`${item.scope}-${index}`}>{item.scope}: {humanLabel(item.from)} → {humanLabel(item.to)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {grounding.rejectedResearchGaps ? <p>Research gaps rejected for unsupported claims: <span className="text-fg">{grounding.rejectedResearchGaps}</span></p> : null}
+              </>
+            ) : (
+              <p>No grounding audit was recorded for this report (older report).</p>
+            )}
+          </div>
+        </details>
       </CardContent>
     </Card>
   );

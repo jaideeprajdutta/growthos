@@ -689,6 +689,19 @@ export interface IntelligenceProfile {
   strategicPriorities: string | null;
 }
 
+export interface IntelligenceFindingMetadata {
+  claimType?: string;
+  modelClaimType?: string;
+  evidenceBasis?: string;
+  whyItMatters?: string;
+  missingInformation?: string;
+  recommendedExperiment?: string;
+  successCriteria?: string;
+  modelConfidence?: number;
+  confidenceCap?: number;
+  downgradeReason?: string;
+}
+
 export interface IntelligenceFinding {
   id: string;
   companyId: string;
@@ -703,6 +716,7 @@ export interface IntelligenceFinding {
   rootCauseHypothesis: string | null;
   validationMethod: string | null;
   suggestedNextStep: string | null;
+  metadata?: IntelligenceFindingMetadata | null;
   status: string;
 }
 
@@ -716,6 +730,7 @@ export interface IntelligenceReport {
   sections: Record<string, string>;
   findings: IntelligenceFinding[];
   findingsCount: number;
+  researchGaps?: string[];
   aiUsageJson: Record<string, unknown> | null;
 }
 
