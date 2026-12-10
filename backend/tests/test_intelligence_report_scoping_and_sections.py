@@ -26,7 +26,7 @@ def _payload(finding_count=0, summary="Summary"):
             title=f"Finding {index}",
             dimension="positioning",
             category="strength",
-            description=f"Evidence-backed finding {index}.",
+            description="Evidence-backed finding from the recorded research.",
             evidence_ids=[],
         )
         for index in range(finding_count)

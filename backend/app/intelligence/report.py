@@ -11,15 +11,30 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.ai.client import AIError
 from app.ai.grounding import find_unsupported_claims
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
 from app.models import Company, CompanyIntelligenceProfile, Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
 from app.models.base import utc_now
+from app.research import evidence_quality
 
 logger = logging.getLogger("growthos.intelligence")
+
+SECTION_FIELDS = (
+    "market_context",
+    "competitive_landscape",
+    "growth_diagnosis",
+    "strategic_recommendations",
+    "risks_and_assumptions",
+)
+WITHHELD_SECTION = (
+    "This section was withheld: the generated text contained claims not supported by the recorded "
+    "evidence. More evidence is needed before it can be stated."
+)
+WITHHELD_SUMMARY = (
+    "The generated summary contained claims not supported by the recorded evidence and was withheld."
+)
 
 
 def _valid_evidence_ids(db: Session, company_id: str) -> set[str]:
@@ -35,33 +50,119 @@ def _flagged_invalid_references(payload: IntelligenceReportPayload, valid_ids: s
     return invalid
 
 
-def _unsupported_claims(payload: IntelligenceReportPayload, evidence_rows: list) -> list[str]:
-    """Determistically detect absolute/unsupported claims in AI output.
+def _evidence_statement(evidence: Evidence) -> str:
+    """Text a claim may be grounded in: the extracted statement plus its excerpt."""
+    return " ".join(
+        part
+        for part in (evidence.extracted_statement or "", evidence.supporting_excerpt or "")
+        if part.strip()
+    )
 
-    Numeric claims must be traceable to the cited evidence statements; absolute
-    or superlative claims need an uncertainty qualifier. Returns the offending
-    sentences (empty when the payload is fully grounded).
+
+def _statements(rows: list[Evidence]) -> list[str]:
+    return [text for text in (_evidence_statement(row) for row in rows) if text]
+
+
+def _grounding_issues(
+    payload: IntelligenceReportPayload,
+    section_evidence: list[Evidence],
+    evidence_by_id: dict[str, Evidence],
+) -> list[dict]:
+    """Every unsupported claim, tagged with the field that produced it."""
+    section_statements = _statements(section_evidence)
+    issues: list[dict] = []
+
+    def check(kind: str, key: str, text: str | None, statements: list[str], title: str | None = None) -> None:
+        for claim in find_unsupported_claims(text or "", statements):
+            issues.append(
+                {"kind": kind, "key": key, "title": (title or key)[:200], "claim": claim}
+            )
+
+    check("summary", "executive_summary", payload.executive_summary, section_statements)
+    for field_name in SECTION_FIELDS:
+        check("section", field_name, getattr(payload.sections, field_name, ""), section_statements)
+    for field_name, value in payload.profile_update.model_dump().items():
+        if value:
+            check("profile", field_name, value, section_statements)
+    for index, finding in enumerate(payload.findings):
+        cited = [
+            evidence_by_id[evidence_id]
+            for evidence_id in finding.evidence_ids
+            if evidence_id in evidence_by_id
+        ]
+        statements = _statements(cited)
+        for field_name in (
+            "problem_statement",
+            "description",
+            "root_cause_hypothesis",
+            "validation_method",
+            "suggested_next_step",
+        ):
+            check("finding", str(index), getattr(finding, field_name, None), statements, finding.title)
+    return issues
+
+
+def _sanitize_payload(
+    payload: IntelligenceReportPayload, issues: list[dict]
+) -> tuple[IntelligenceReportPayload, dict]:
+    """Remove every unsupported claim and record what was withheld.
+
+    Nothing flagged is persisted: sections are replaced with an explicit
+    withheld notice, profile fields are cleared, and findings are dropped.
     """
-    statements = [evidence.extracted_statement or "" for evidence in evidence_rows]
+    by_kind: dict[str, list[dict]] = {}
+    for issue in issues:
+        by_kind.setdefault(issue["kind"], []).append(issue)
 
-    unsupported: list[str] = []
-    if payload.executive_summary:
-        unsupported.extend(find_unsupported_claims(payload.executive_summary, statements))
-    for field_name in (
-        "market_context",
-        "competitive_landscape",
-        "growth_diagnosis",
-        "strategic_recommendations",
-        "risks_and_assumptions",
-    ):
-        unsupported.extend(find_unsupported_claims(getattr(payload.sections, field_name, "") or "", statements))
-    for finding in payload.findings:
-        cited = [evidence for evidence in evidence_rows if evidence.id in (finding.evidence_ids or [])]
-        cited_statements = [evidence.extracted_statement or "" for evidence in cited]
-        for field_name in (finding.problem_statement, finding.description, finding.root_cause_hypothesis, finding.validation_method, finding.suggested_next_step):
-            if getattr(finding, field_name, None):
-                unsupported.extend(find_unsupported_claims(getattr(finding, field_name), cited_statements))
-    return unsupported
+    sections = payload.sections.model_copy()
+    withheld_sections: list[str] = []
+    for issue in by_kind.get("section", []):
+        if issue["key"] not in withheld_sections:
+            setattr(sections, issue["key"], WITHHELD_SECTION)
+            withheld_sections.append(issue["key"])
+
+    summary = payload.executive_summary
+    summary_withheld = bool(by_kind.get("summary"))
+    if summary_withheld:
+        summary = WITHHELD_SUMMARY
+
+    profile_update = payload.profile_update.model_copy()
+    cleared_profile_fields: list[str] = []
+    for issue in by_kind.get("profile", []):
+        if issue["key"] not in cleared_profile_fields:
+            setattr(profile_update, issue["key"], "")
+            cleared_profile_fields.append(issue["key"])
+
+    finding_issues: dict[int, list[dict]] = {}
+    for issue in by_kind.get("finding", []):
+        finding_issues.setdefault(int(issue["key"]), []).append(issue)
+    kept_findings = []
+    rejected_findings = []
+    for index, finding in enumerate(payload.findings):
+        if index in finding_issues:
+            rejected_findings.append(
+                {"title": finding.title[:200], "claimCount": len(finding_issues[index])}
+            )
+        else:
+            kept_findings.append(finding)
+
+    sanitized = payload.model_copy(
+        update={
+            "executive_summary": summary,
+            "sections": sections,
+            "profile_update": profile_update,
+            "findings": kept_findings,
+        }
+    )
+    audit = {
+        "withheldSections": withheld_sections,
+        "summaryWithheld": summary_withheld,
+        "clearedProfileFields": cleared_profile_fields,
+        "rejectedFindings": rejected_findings,
+        "rejectedFindingCount": len(rejected_findings),
+        "unsupportedClaimCount": len(issues),
+    }
+    return sanitized, audit
 
 
 def _update_profile_fields(profile: CompanyIntelligenceProfile, update: CompanyIntelligenceUpdatePayload) -> None:
@@ -79,6 +180,8 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
         "",
         "## Grounding rules",
         "- Ground every factual claim in the evidence list. Do not invent prices, metrics, percentages, baselines, timelines or customer counts.",
+        "- Pricing claims must match a recorded price in the evidence exactly. If a plan's price is not in the evidence, say it is not recorded.",
+        "- Any sentence with a number or absolute claim that the evidence does not support will be withheld from the saved report.",
         "- Do not convert stated intent or possibility (\"would\", \"can\", \"plans to\") into realized behavior or trust.",
         "- Do not make negative claims (for example, \"no programme exists\") unless the evidence explicitly states the absence.",
         "- Preserve qualifiers such as sandbox, early access, pilot or invite-only. Do not describe a gated or trial capability as generally available.",
@@ -175,12 +278,19 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     profile = db.execute(
         select(CompanyIntelligenceProfile).where(CompanyIntelligenceProfile.company_id == company_id)
     ).scalar_one_or_none()
-    evidence_rows = db.execute(
-        select(Evidence)
-        .where(Evidence.company_id == company_id)
-        .order_by(Evidence.collected_at, Evidence.id)
-        .limit(50)
-    ).scalars().all()
+    all_evidence = list(
+        db.execute(
+            select(Evidence)
+            .where(Evidence.company_id == company_id)
+            .order_by(Evidence.collected_at, Evidence.id)
+            .limit(500)
+        ).scalars().all()
+    )
+    # Rank rather than take the 50 oldest rows: pricing, product and customer
+    # evidence must reach the model even when a company has many records.
+    evidence_rows, _truncated = evidence_quality.rank_evidence(
+        all_evidence, company.website, max_records=40, max_chars=30_000
+    )
     run = db.execute(
         select(ResearchRun)
         .where(ResearchRun.company_id == company_id)
@@ -200,20 +310,43 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     payload = result.result
     usage = result.usage
 
-    unsupported_claims = _unsupported_claims(payload, evidence_rows)
-    if unsupported_claims:
-        # Deterministic grounding gate: never persist an AI report that contains
-        # unsupported absolute or numeric claims. Fail honestly instead of
-        # presenting unverified output as a successful generation.
-        raise AIError(
-            "Intelligence generation rejected: unsupported claims detected. "
-            + "; ".join(unsupported_claims[:5])
-        )
-
     valid_ids = _valid_evidence_ids(db, company_id)
     invalid = _flagged_invalid_references(payload, valid_ids)
     if invalid:
         logger.warning("Flagged invalid evidence references: %s", invalid)
+
+    cited_ids = {
+        evidence_id
+        for finding in payload.findings
+        for evidence_id in (finding.evidence_ids or [])
+        if evidence_id in valid_ids
+    }
+    cited_rows = (
+        list(
+            db.execute(
+                select(Evidence).where(
+                    Evidence.company_id == company_id, Evidence.id.in_(cited_ids)
+                )
+            ).scalars().all()
+        )
+        if cited_ids
+        else []
+    )
+    evidence_for_grounding = {
+        evidence.id: evidence for evidence in [*evidence_rows, *cited_rows]
+    }
+    grounding_issues = _grounding_issues(payload, list(evidence_rows), evidence_for_grounding)
+    payload, grounding_audit = _sanitize_payload(payload, grounding_issues)
+    if grounding_issues:
+        logger.warning(
+            "Intelligence grounding withheld %s unsupported claim(s): sections=%s summary=%s "
+            "profile=%s findings=%s",
+            len(grounding_issues),
+            grounding_audit["withheldSections"],
+            grounding_audit["summaryWithheld"],
+            grounding_audit["clearedProfileFields"],
+            grounding_audit["rejectedFindingCount"],
+        )
     for finding in payload.findings:
         finding.evidence_ids = [evidence_id for evidence_id in finding.evidence_ids if evidence_id in valid_ids]
 
@@ -266,6 +399,7 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
             "output_tokens": usage.output_tokens,
             "model": usage.model,
             "invalid_evidence_references": invalid,
+            "grounding": grounding_audit,
         },
         model=usage.model or None,
     )

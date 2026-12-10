@@ -133,13 +133,20 @@ def test_evidence_reference_markers_are_not_treated_as_numeric_claims():
     assert find_unsupported_claims(text, ["Agentcard raised $8M in seed funding from Peak XV."]) == []
 
 
-def test_intelligence_generation_rejects_unsupported_claims(db):
+def test_intelligence_generation_withholds_unsupported_claims(db):
+    from app.intelligence.report import WITHHELD_SUMMARY
+
     company = make_company(db)
     payload = _intelligence_payload("The platform raised $8M in seed funding.")
     result = StructuredResult(payload, Usage(10, 5, "test-model"), "test-model")
     with patch("app.intelligence.report.generate_structured", return_value=result):
-        with pytest.raises(AIError):
-            generate_intelligence_report(db, company.id)
+        report = generate_intelligence_report(db, company.id)
+
+    # The report is still persisted, but the unsupported summary is never stored.
+    assert report.executive_summary == WITHHELD_SUMMARY
+    assert "$8M" not in (report.executive_summary or "")
+    assert report.ai_usage_json["grounding"]["summaryWithheld"] is True
+    assert report.ai_usage_json["grounding"]["unsupportedClaimCount"] == 1
 
 
 def test_intelligence_generation_accepts_supported_claims(db):
