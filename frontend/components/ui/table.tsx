@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import type { HTMLAttributes } from "react";
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
-  return <table className={cn("w-full border-collapse text-left text-sm", className)} {...props} />;
+  return <table className={cn("w-full border-collapse text-left text-[13px]", className)} {...props} />;
 }
 
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -17,7 +17,7 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
   return (
     <tr
       className={cn(
-        "border-b border-line transition-colors last:border-0 hover:bg-fg/[0.035]",
+        "border-b border-line transition-colors last:border-0 hover:bg-fg/[0.045]",
         className
       )}
       {...props}
@@ -29,7 +29,7 @@ export function TableHead({ className, ...props }: HTMLAttributes<HTMLTableCellE
   return (
     <th
       className={cn(
-        "whitespace-nowrap px-3 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-fg-subtle",
+        "whitespace-nowrap px-3 py-2.5 text-left text-[9.5px] font-semibold uppercase tracking-[0.16em] text-fg-subtle",
         className
       )}
       {...props}
@@ -38,5 +38,5 @@ export function TableHead({ className, ...props }: HTMLAttributes<HTMLTableCellE
 }
 
 export function TableCell({ className, ...props }: HTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("px-3 py-3.5 align-middle", className)} {...props} />;
+  return <td className={cn("px-3 py-3 align-middle", className)} {...props} />;
 }

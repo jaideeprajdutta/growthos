@@ -42,8 +42,9 @@ export function Select({
         <select
           id={selectId}
           aria-label={ariaLabel}
+          aria-invalid={error ? true : undefined}
           className={cn(
-            "w-full cursor-pointer appearance-none rounded-[0.4rem] border border-line-strong bg-bg-deep py-2.5 pl-3 pr-9 text-sm text-fg transition-colors hover:border-fg/25 focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",
+            "w-full cursor-pointer appearance-none rounded-[var(--radius-sm)] border border-line-strong bg-bg-deep py-2.5 pl-3 pr-9 text-sm text-fg transition-colors hover:border-fg/25 focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",
             error && "border-destructive focus:border-destructive focus-visible:ring-destructive/25",
             className
           )}

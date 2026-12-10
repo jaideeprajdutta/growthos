@@ -105,7 +105,7 @@ function ToastView({ item, onClose }: { item: ToastItem; onClose: () => void }) 
   return (
     <div
       className={cn(
-        "pointer-events-auto w-full border border-line border-l-2 bg-bg-raised px-4 py-3",
+        "pointer-events-auto w-full rounded-[var(--radius-sm)] border border-line border-l-2 bg-bg-panel px-4 py-3",
         motion.toast,
         KIND_CLASSES[item.kind]
       )}
