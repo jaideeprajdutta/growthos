@@ -242,7 +242,14 @@ function IntelligenceOverview({ companyId }: { companyId: string }) {
     setGenerating(true);
     try {
       const report = await growthosApi.generateIntelligenceReport(companyId, true);
-      toast.success(`Report v${report.version} generated with ${report.findingsCount} findings.`);
+      const grounding = (report.aiUsageJson as { grounding?: { unsupportedClaimCount?: number } } | null)?.grounding;
+      if (grounding?.unsupportedClaimCount) {
+        toast.info(
+          `Report v${report.version} saved with ${report.findingsCount} findings; ${grounding.unsupportedClaimCount} unsupported claim(s) were withheld.`
+        );
+      } else {
+        toast.success(`Report v${report.version} generated with ${report.findingsCount} findings.`);
+      }
       setRefreshKey((key) => key + 1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to generate the report.");

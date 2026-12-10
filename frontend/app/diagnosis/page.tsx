@@ -414,6 +414,14 @@ function IntelligenceReportSection({ companyId }: { companyId: string }) {
     );
   }
   const report = reports.data?.[0];
+  const grounding = (report?.aiUsageJson as {
+    grounding?: {
+      unsupportedClaimCount?: number;
+      withheldSections?: string[];
+      rejectedFindingCount?: number;
+      clearedProfileFields?: string[];
+    };
+  } | null)?.grounding;
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-line px-5 py-4 sm:px-6">
@@ -424,6 +432,18 @@ function IntelligenceReportSection({ companyId }: { companyId: string }) {
           <EmptyState title="No intelligence report yet" description="Generate a report on the Business Intelligence page." />
         ) : (
           <>
+            {grounding && (grounding.unsupportedClaimCount ?? 0) > 0 ? (
+              <div className="rounded-md border border-warning/30 bg-warning-soft px-4 py-3 text-[12px] leading-relaxed text-warning">
+                <p className="font-medium">Some generated claims were withheld.</p>
+                <p className="mt-1">
+                  {grounding.unsupportedClaimCount} claim(s) were not supported by the recorded evidence.
+                  {grounding.withheldSections?.length ? ` Withheld sections: ${grounding.withheldSections.join(", ")}.` : ""}
+                  {grounding.rejectedFindingCount ? ` Rejected findings: ${grounding.rejectedFindingCount}.` : ""}
+                  {grounding.clearedProfileFields?.length ? ` Cleared profile fields: ${grounding.clearedProfileFields.join(", ")}.` : ""}
+                  {" "}Nothing unverified was saved as fact.
+                </p>
+              </div>
+            ) : null}
             {report.executiveSummary && <p className="max-w-3xl text-sm leading-relaxed text-fg">{report.executiveSummary}</p>}
             <div className="space-y-2">
               {report.findings.slice(0, 5).map((finding) => (
