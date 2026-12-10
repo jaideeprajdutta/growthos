@@ -143,6 +143,41 @@ def test_auth_failure_opens_the_circuit_immediately():
     assert service.health()["primary"]["cooldownSeconds"] > 0
 
 
+def test_production_hierarchy_switches_gemini_then_groq_then_cloudflare():
+    gemini = FakeClient("gemini", [AIError("429 quota exhausted", 429)])
+    groq = FakeClient("groq", [AIError("429 rate limit", 429)])
+    cloudflare = FakeClient("cloudflare", [{"value": 11}])
+    service = AIService(
+        [
+            ProviderEntry(name="gemini", client=gemini, model="gemini-model"),
+            ProviderEntry(name="groq", client=groq, model="groq-model"),
+            ProviderEntry(name="cloudflare", client=cloudflare, model="cf-model"),
+        ],
+        max_attempts_per_provider=2,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    payload, usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == 11
+    assert usage.provider == "cloudflare"
+    assert (gemini.calls, groq.calls, cloudflare.calls) == (1, 1, 1)
+
+
+def test_auth_failure_falls_back_to_the_next_provider():
+    primary = FakeClient("primary", [AIError("401 invalid key", 401)])
+    secondary = FakeClient("secondary", [{"value": 12}])
+    service, _ = make_service(primary, secondary)
+
+    payload, usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == 12
+    assert usage.provider == "secondary"
+    assert primary.calls == 1
+
+
 def test_vision_request_is_never_downgraded_to_text():
     primary = FakeClient("primary", [{"value": 8}])
     service, _ = make_service(primary)

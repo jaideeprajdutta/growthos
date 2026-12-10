@@ -277,7 +277,9 @@ export default function SettingsPage() {
                       <p className="mt-1 text-xs leading-relaxed text-fg-muted">
                         Model: <span className="font-mono text-fg">{aiStatus.data.model ?? "unknown"}</span>
                         {aiStatus.data.modelSource ? ` (${aiStatus.data.modelSource === "env" ? "from AI_MODEL" : aiStatus.data.modelSource === "provider-env" ? "from the provider-specific model variable" : "built-in default"})` : ""}.
-                        {aiStatus.data.fallbackOrder && aiStatus.data.fallbackOrder.length > 1 ? ` Fallback order: ${aiStatus.data.fallbackOrder.join(" → ")}.` : ""}
+                        {aiStatus.data.fallbackOrder && aiStatus.data.fallbackOrder.length > 0
+                          ? ` Provider order: ${aiStatus.data.fallbackOrder.join(" → ")}.${aiStatus.data.fallbackOrder.length === 1 ? " No fallback provider is configured." : ""}`
+                          : ""}
                       </p>
                       {aiStatus.data.modelNote ? (
                         <p className="mt-1.5 rounded-[0.3rem] border border-warning/30 bg-warning-soft px-2 py-1.5 text-[11px] leading-relaxed text-warning">

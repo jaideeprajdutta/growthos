@@ -35,6 +35,7 @@ test("settings reflects the real AI status instead of a hardcoded warning", asyn
   await expect(page.getByText("AI configured · gemini")).toBeVisible();
   await expect(page.getByText("gemini-3.6-flash", { exact: true })).toBeVisible();
   await expect(page.getByText(/retired for new API keys/)).toBeVisible();
+  await expect(page.getByText(/No fallback provider is configured/)).toBeVisible();
   await expect(page.getByText("Gemini request timed out after 31.77s.")).toBeVisible();
   await expect(page.getByText("No AI provider configured")).toHaveCount(0);
 });
