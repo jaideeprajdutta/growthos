@@ -192,6 +192,24 @@ _EVIDENCE_LIMITATION_RE = re.compile(
 )
 
 _NUMBER_RE = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)*")
+_DATE_PATTERN = (
+    r"(?:\d{4}-\d{2}-\d{2}"
+    r"|(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+\d{1,2},?\s+\d{4}"
+    r"|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+\d{4})"
+)
+#: A date attached to an evidence/research corpus observation. Only the date is
+#: removed before numeric validation; any other figure in the sentence is kept.
+_CORPUS_DATE_RE = re.compile(
+    r"\b(?:evidence|research|sources?|data|pages?|coverage|observations?)\b"
+    r"[^.;]{0,40}?"
+    r"\b(?:observed|collected|gathered|reviewed|recorded|dated|available|supplied|provided|as of)\b"
+    r"[^.;]{0,15}?"
+    r"(?:on\s+)?"
+    r"(?P<date>" + _DATE_PATTERN + r")",
+    re.IGNORECASE,
+)
 # Longest/most specific forms first. Aliases on both sides map to one code so
 # "per year" and "yearly" agree, while a different value or unit still fails.
 _UNIT_WORDS: tuple[tuple[str, str], ...] = (
@@ -299,6 +317,22 @@ def _claim_sentences(text: str) -> list[str]:
     return sentences
 
 
+def _without_corpus_dates(text: str) -> str:
+    """Remove dates that describe when the evidence corpus was observed.
+
+    Business dates (founding, funding, launches) are left in place and remain
+    subject to numeric validation.
+    """
+
+    def strip(match: re.Match) -> str:
+        whole = match.group(0)
+        start = match.start("date") - match.start(0)
+        end = match.end("date") - match.start(0)
+        return whole[:start] + " " + whole[end:]
+
+    return _CORPUS_DATE_RE.sub(strip, text or "")
+
+
 def _is_qualified(sentence: str) -> bool:
     lowered = sentence.lower()
     return any(marker in lowered for marker in _UNCERTAINTY_MARKERS)
@@ -323,7 +357,7 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
 
     supported = supporting_tokens(supporting_statements)
     for sentence in _claim_sentences(text):
-        if numeric_tokens(sentence) - supported:
+        if numeric_tokens(_without_corpus_dates(sentence)) - supported:
             _flag(sentence)
 
     for sentence in _claim_sentences(text):
@@ -375,7 +409,7 @@ def classify_unsupported_claim(text: str, supporting_statements: Sequence[str]) 
     identifier fragments.
     """
     supported = supporting_tokens(supporting_statements)
-    numeric = sorted(numeric_tokens(text) - supported)
+    numeric = sorted(numeric_tokens(_without_corpus_dates(text)) - supported)
     absolute = False
     for sentence in _claim_sentences(text):
         lowered = sentence.lower()

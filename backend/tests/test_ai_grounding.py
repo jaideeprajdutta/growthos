@@ -283,6 +283,47 @@ def test_corpus_meta_statements_require_explicit_context():
     assert find_unsupported_claims("The only source supplied reports $92B in revenue.", []) != []
 
 
+def test_corpus_observation_dates_are_not_business_metrics():
+    exact = (
+        "The evidence observed on 2026-12-10 contains no information regarding recent corporate "
+        "developments, funding rounds, strategic announcements, or product updates."
+    )
+    variants = [
+        exact,
+        "The evidence collected on 2026-11-01 contains no information about funding.",
+        "The research reviewed as of December 10, 2026 found no public pricing data.",
+        "The sources gathered on 10 December 2026 contain no competitor information.",
+        "Research coverage as of 2026-12-10 is incomplete.",
+    ]
+    for text in variants:
+        assert find_unsupported_claims(text, []) == [], text
+
+    # Business figures in the same sentence are still validated.
+    assert find_unsupported_claims("The evidence observed on 2026-12-10 shows revenue of $92B.", []) != []
+    assert find_unsupported_claims("The evidence observed on 2026-12-10 contains no information about our 40% churn.", []) != []
+    # A business date is not a corpus-observation date and is not stripped.
+    assert find_unsupported_claims("The company was founded on 2020-01-01.", []) != []
+
+
+def test_corpus_date_stripping_does_not_apply_to_company_claims():
+    from app.ai.grounding import _without_corpus_dates
+
+    for claim in (
+        "The company has no funding.",
+        "The company has never announced a product update.",
+        "There are no competitors.",
+        "The company operates exclusively in India.",
+    ):
+        assert _without_corpus_dates(claim) == claim
+
+
+def test_corpus_dates_are_not_persisted_as_numeric_fingerprints():
+    fingerprint = classify_unsupported_claim(
+        "The evidence observed on 2026-12-10 shows revenue of $92B.", []
+    )
+    assert fingerprint["numericTokens"] == ["9e+01|b"]
+
+
 def test_numeric_fingerprints_omit_identifiers_and_bucket_metrics():
     for identifier in (
         "Call 555-123-4567.",
