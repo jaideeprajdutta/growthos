@@ -115,9 +115,9 @@ workspace membership.
 
 ## Verification
 
-- Backend: 560 passed including PostgreSQL 18 integration.
+- Backend: 567 passed including PostgreSQL 18 integration.
 - Frontend: typecheck passed, ESLint 0 errors, production build passed.
-- Playwright: **67 passed**, including the analytics dashboard, metric
+- Playwright: **70 passed**, including the analytics dashboard, metric
   creation/observation, experiment criteria, execution/impact separation,
   empty and error states, plus the existing mobile and growth-loop flows.
 
