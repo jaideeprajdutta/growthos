@@ -178,6 +178,29 @@ def test_auth_failure_falls_back_to_the_next_provider():
     assert primary.calls == 1
 
 
+def test_timeout_falls_through_gemini_groq_to_cloudflare():
+    gemini = RaisingClient(httpx.ReadTimeout("gemini timed out"))
+    groq = RaisingClient(httpx.ReadTimeout("groq timed out"))
+    cloudflare = FakeClient("cloudflare", [{"value": 13}])
+    service = AIService(
+        [
+            ProviderEntry(name="gemini", client=gemini, model="gemini-model"),
+            ProviderEntry(name="groq", client=groq, model="groq-model"),
+            ProviderEntry(name="cloudflare", client=cloudflare, model="cf-model"),
+        ],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+
+    payload, usage = service.generate_json(Answer, "prompt")
+
+    assert payload["value"] == 13
+    assert usage.provider == "cloudflare"
+    assert (gemini.calls, groq.calls, cloudflare.calls) == (1, 1, 1)
+
+
 def test_vision_request_is_never_downgraded_to_text():
     primary = FakeClient("primary", [{"value": 8}])
     service, _ = make_service(primary)
