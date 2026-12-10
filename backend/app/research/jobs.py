@@ -13,6 +13,7 @@ from datetime import timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.ai.client import AIError
 from app.ai.service import get_ai_client
 from app.ai.vision import build_vision_analyzer
 from app.core.exceptions import DomainValidationError, DuplicateError, NotFoundError
@@ -26,7 +27,7 @@ from app.research.discovery import discover_sources
 from app.research import ownership
 from app.research.errors import user_safe_detail
 from app.research.extractor import extract_page_content
-from app.research.report import generate_run_report
+from app.research.report import ReportGenerationError, ReportValidationError, generate_run_report
 from app.research.robots import fetch_robots_policy
 from app.research.url_safety import fetch_text
 from app.services import analytics_service, limits
@@ -809,8 +810,18 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             except Exception as exc:
                 db.rollback()
                 logger.warning("Report generation failed for run %s: %s", run_id[:8], exc)
+                if isinstance(exc, ReportValidationError):
+                    reason = "validation"
+                elif isinstance(exc, ReportGenerationError):
+                    reason = "generation"
+                elif isinstance(exc, AIError):
+                    reason = "ai_provider"
+                else:
+                    reason = "internal"
                 report_entry = {
                     "status": "failed",
+                    "reason": reason,
+                    "claimFingerprints": getattr(exc, "fingerprints", [])[:10],
                     "detail": "Report generation failed. The research evidence is safe.",
                 }
             # The config write is ownership-checked in its own transaction too:

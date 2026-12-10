@@ -184,6 +184,33 @@ def test_unsupported_numeric_claim_in_a_section_is_rejected(db):
     sections["market_context"] = "The total market is worth $92 billion."
     client = FakeAIClient(draft([rows[0].id], sections=sections))
 
+    with pytest.raises(ReportValidationError) as error:
+        generate_run_report(db, run, client=client, retries=1)
+    assert reports_for(db, run.id) == []
+    assert error.value.fingerprints == [
+        {"scope": "section:market_context", "claimClass": "numeric", "numericTokens": ["92|b"]}
+    ]
+
+
+def test_evidence_meta_statement_in_a_section_is_not_rejected(db):
+    """Regression: 'the only evidence supplied is...' describes the evidence corpus."""
+    _company, run, rows = make_run_with_evidence(db, count=1)
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["market_context"] = "The only evidence supplied is a self-published company statement."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.id
+    assert report.sections["market_context"] == "The only evidence supplied is a self-published company statement."
+
+
+def test_company_uniqueness_claim_is_still_rejected(db):
+    _company, run, rows = make_run_with_evidence(db, count=1)
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["market_context"] = "Acme is the only provider of launch software."
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
     with pytest.raises(ReportValidationError):
         generate_run_report(db, run, client=client, retries=1)
     assert reports_for(db, run.id) == []

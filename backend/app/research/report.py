@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.ai.grounding import find_unsupported_claims
+from app.ai.grounding import classify_unsupported_claim, find_unsupported_claims
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.models import Company, Evidence, IntelligenceFinding, IntelligenceReport, ResearchRun
@@ -69,6 +69,11 @@ class ReportGenerationError(Exception):
 
 class ReportValidationError(ReportGenerationError):
     """The AI draft cited evidence that was not in the supplied evidence set."""
+
+    def __init__(self, message: str, *, fingerprints: list[dict] | None = None) -> None:
+        super().__init__(message)
+        #: Sanitized scope/class/numeric-token fingerprints, never claim text.
+        self.fingerprints = fingerprints or []
 
 
 class ReportSections(BaseModel):
@@ -335,15 +340,30 @@ def generate_run_report(
         for row in evidence_rows
     ]
     unsupported: list[str] = []
-    for block in (
-        [draft.executive_summary]
-        + list(draft.sections.model_dump().values())
-        + [finding.description for finding in draft.findings]
-    ):
-        unsupported.extend(find_unsupported_claims(block or "", statements))
+    fingerprints: list[dict] = []
+    scoped_blocks = [
+        ("executive_summary", draft.executive_summary),
+        *[(f"section:{name}", text) for name, text in draft.sections.model_dump().items()],
+        *[
+            (f"finding:{index}", finding.description)
+            for index, finding in enumerate(draft.findings, start=1)
+        ],
+    ]
+    for scope, block in scoped_blocks:
+        for claim in find_unsupported_claims(block or "", statements):
+            unsupported.append(claim)
+            classification = classify_unsupported_claim(claim, statements)
+            fingerprints.append(
+                {
+                    "scope": scope,
+                    "claimClass": classification["claimClass"],
+                    "numericTokens": classification["numericTokens"],
+                }
+            )
     if unsupported:
         raise ReportValidationError(
-            "Report rejected: unsupported numeric or absolute claims: " + "; ".join(unsupported[:5])
+            "Report rejected: unsupported numeric or absolute claims: " + "; ".join(unsupported[:5]),
+            fingerprints=fingerprints[:10],
         )
 
     # Another worker may have written the report while the model was running.

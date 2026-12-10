@@ -566,3 +566,46 @@ def test_report_generation_runs_after_resumed_research(db, monkeypatch):
     finally:
         session.close()
     assert generated == [run_id]
+
+
+def test_report_failure_records_a_safe_reason(db, monkeypatch):
+    from app.research.report import ReportValidationError
+
+    company, run_id = _make_run_with_status(db, status="paused", agents=[{"key": "news", "status": "failed"}])
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    monkeypatch.setattr(jobs, "discover_sources", lambda company, url: DiscoveryResult())
+    monkeypatch.setattr(
+        jobs,
+        "run_research",
+        lambda url, **kwargs: ResearchOutcome(pages=[(_crawled("https://8.8.8.8/fail-report"), "news")]),
+    )
+    monkeypatch.setattr(jobs, "get_ai_client", lambda: object())
+
+    def reject(*args, **kwargs):
+        raise ReportValidationError(
+            "internal detail that must not reach users",
+            fingerprints=[
+                {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["999|mo"]}
+            ],
+        )
+
+    monkeypatch.setattr(jobs, "generate_run_report", reject)
+    session = TestSessionLocal()
+    try:
+        jobs.resume_run(session, run_id, company.id)
+    finally:
+        session.close()
+
+    session = TestSessionLocal()
+    try:
+        report_state = (session.get(ResearchRun, run_id).config_json or {})["report"]
+    finally:
+        session.close()
+    assert report_state["status"] == "failed"
+    assert report_state["reason"] == "validation"
+    assert report_state["detail"] == "Report generation failed. The research evidence is safe."
+    assert report_state["claimFingerprints"] == [
+        {"scope": "summary:executive_summary", "claimClass": "numeric", "numericTokens": ["999|mo"]}
+    ]
+    assert "internal detail" not in str(report_state)
