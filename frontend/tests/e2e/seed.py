@@ -356,6 +356,66 @@ def cmd_audit(args) -> None:
         db.close()
 
 
+def cmd_intelligence_report(args) -> None:
+    """Upsert one company-level intelligence report with sections and metadata."""
+    db = SessionLocal()
+    try:
+        payload = json.loads(args.json)
+        version = int(payload.get("version") or 1)
+        findings = payload.get("findings") or []
+        values = {
+            "company_id": args.company_id,
+            "run_id": None,
+            "version": version,
+            "generated_at": utc_now() - timedelta(minutes=10) + timedelta(minutes=version),
+            "executive_summary": payload.get("executiveSummary"),
+            "sections": payload.get("sections") or {},
+            "findings_count": len(findings),
+            "research_gaps": payload.get("researchGaps"),
+            "ai_usage_json": payload.get("aiUsage"),
+            "model": payload.get("model") or "e2e-model",
+        }
+        report = db.execute(
+            select(IntelligenceReport).where(
+                IntelligenceReport.company_id == args.company_id,
+                IntelligenceReport.run_id.is_(None),
+                IntelligenceReport.version == version,
+            )
+        ).scalar_one_or_none()
+        if report is None:
+            report = IntelligenceReport(**values)
+            db.add(report)
+            db.flush()
+        else:
+            for key, value in values.items():
+                setattr(report, key, value)
+            db.execute(delete(IntelligenceFinding).where(IntelligenceFinding.report_id == report.id))
+        for finding in findings:
+            db.add(
+                IntelligenceFinding(
+                    company_id=args.company_id,
+                    report_id=report.id,
+                    run_id=None,
+                    dimension=finding.get("dimension", "positioning"),
+                    title=finding["title"],
+                    category=finding.get("category", "strength"),
+                    description=finding.get("description"),
+                    confidence=finding.get("confidence", 0.5),
+                    severity=finding.get("severity"),
+                    evidence_ids=finding.get("evidenceIds") or [],
+                    root_cause_hypothesis=finding.get("rootCauseHypothesis"),
+                    validation_method=finding.get("validationMethod"),
+                    suggested_next_step=finding.get("suggestedNextStep"),
+                    metadata_json=finding.get("metadata"),
+                    status="active",
+                )
+            )
+        db.commit()
+        print(report.id)
+    finally:
+        db.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -392,6 +452,10 @@ def main() -> None:
     audit_parser = sub.add_parser("audit", help="Seed a completed workflow audit")
     audit_parser.add_argument("--company-id", required=True)
 
+    intelligence_parser = sub.add_parser("intelligence-report", help="Seed a company-level intelligence report")
+    intelligence_parser.add_argument("--company-id", required=True)
+    intelligence_parser.add_argument("--json", required=True)
+
     args = parser.parse_args()
     {
         "run": cmd_run,
@@ -400,6 +464,7 @@ def main() -> None:
         "evidence": cmd_evidence,
         "report": cmd_report,
         "audit": cmd_audit,
+        "intelligence-report": cmd_intelligence_report,
     }[args.command](args)
 
 

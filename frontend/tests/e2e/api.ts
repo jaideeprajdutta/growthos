@@ -195,6 +195,23 @@ export function seedFinding(
   ]);
 }
 
+/** Seed a company-level intelligence report; returns its id. */
+export function seedIntelligenceReport(
+  request: APIRequestContext,
+  companyId: string,
+  payload: Record<string, unknown>
+): string {
+  const output = runSeedScript([
+    "intelligence-report",
+    "--company-id",
+    companyId,
+    "--json",
+    JSON.stringify(payload),
+  ]);
+  expect(output.length).toBeGreaterThan(0);
+  return output;
+}
+
 /** Seed a completed workflow audit via the E2E database helper; returns its id. */
 export function seedWorkflowAudit(request: APIRequestContext, companyId: string): string {
   const output = runSeedScript(["audit", "--company-id", companyId]);
