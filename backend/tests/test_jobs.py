@@ -1,5 +1,6 @@
 """Research job lifecycle and retry tests (app/research/jobs.py)."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -7,7 +8,7 @@ from sqlalchemy import select
 
 from app.core.exceptions import DomainValidationError, DuplicateError, NotFoundError
 from app.research.agents import ResearchOutcome
-from app.models import Evidence, ResearchPage, ResearchRun
+from app.models import Evidence, ResearchPage, ResearchRun, utc_now
 from app.research.discovery import DiscoveryResult
 from app.research import jobs
 from app.research.crawler import CrawledPage
@@ -70,12 +71,43 @@ def test_start_research_job_rejects_duplicate_active_run(db, monkeypatch):
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     company = make_company(db)
     session = TestSessionLocal()
-    session.add(ResearchRun(company_id=company.id, source_url="https://8.8.8.8/", status="running"))
+    session.add(
+        ResearchRun(
+            company_id=company.id,
+            source_url="https://8.8.8.8/",
+            status="running",
+            worker_id="live-worker",
+            lease_expires_at=utc_now() + timedelta(minutes=5),
+        )
+    )
     session.commit()
     session.close()
     db.close()
     with pytest.raises(DuplicateError):
         jobs.start_research_job(company.id, "https://8.8.8.8/")
+
+
+def test_two_companies_can_run_concurrently_and_the_workspace_cap_applies(db, monkeypatch):
+    from app.core.config import settings
+    from app.services.limits import LimitExceeded
+
+    class _NoopThread:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _NoopThread}))
+    monkeypatch.setattr(settings, "max_concurrent_research", 2)
+    companies = [make_company(db, name=f"Concurrent {index}") for index in range(3)]
+
+    jobs.start_research_job(companies[0].id, "https://8.8.8.8/", workspace_id=companies[0].workspace_id)
+    jobs.start_research_job(companies[1].id, "https://8.8.8.8/", workspace_id=companies[1].workspace_id)
+    with pytest.raises(LimitExceeded):
+        jobs.start_research_job(companies[2].id, "https://8.8.8.8/", workspace_id=companies[2].workspace_id)
+
 
 
 def test_execute_run_completed(db, monkeypatch):
@@ -171,6 +203,79 @@ def test_execute_run_marks_partially_completed(db, monkeypatch):
         assert "1 of 2" in run.error_message
     finally:
         session.close()
+
+
+def test_retry_is_rejected_while_another_worker_owns_the_run(db):
+    company = make_company(db)
+    run = ResearchRun(
+        company_id=company.id,
+        source_url="https://8.8.8.8/",
+        status="running",
+        worker_id="live-worker",
+        lease_expires_at=utc_now() + timedelta(minutes=5),
+    )
+    db.add(run)
+    db.flush()
+    page = ResearchPage(run_id=run.id, url="https://8.8.8.8/race", status="failed")
+    db.add(page)
+    db.commit()
+
+    with pytest.raises(DomainValidationError, match="still active"):
+        jobs.retry_failed_page(db, run.id, page.id, company.id)
+
+    db.refresh(page)
+    assert page.status == "failed"
+
+
+def test_retry_releases_its_lease_when_finished(db, monkeypatch):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    monkeypatch.setattr(jobs, "fetch_robots_policy", lambda url: RobotsPolicy(parser=None, allow_all=True))
+    monkeypatch.setattr(jobs, "fetch_text", lambda url, **kwargs: ("<html><title>Retry</title></html>", url))
+    company = make_company(db)
+    run = ResearchRun(company_id=company.id, source_url="https://8.8.8.8/", status="partially_completed")
+    db.add(run)
+    db.flush()
+    page = ResearchPage(run_id=run.id, url="https://8.8.8.8/retry-lease", status="failed")
+    db.add(page)
+    db.commit()
+
+    jobs.retry_failed_page(db, run.id, page.id, company.id)
+
+    db.expire_all()
+    refreshed = db.get(ResearchRun, run.id)
+    assert refreshed.worker_id is None
+    assert refreshed.lease_expires_at is None
+
+
+def test_start_recovers_a_stale_run_for_the_same_company(db, monkeypatch):
+    class _NoopThread:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _NoopThread}))
+    company = make_company(db)
+    stale = ResearchRun(
+        company_id=company.id,
+        source_url="https://8.8.8.8/",
+        status="running",
+        worker_id="dead-worker",
+        lease_expires_at=utc_now() - timedelta(seconds=1),
+        config_json={"agents": [{"key": "website", "status": "running"}]},
+    )
+    db.add(stale)
+    db.commit()
+    stale_id = stale.id
+
+    new_id = jobs.start_research_job(company.id, "https://8.8.8.8/", workspace_id=company.workspace_id)
+
+    db.expire_all()
+    assert db.get(ResearchRun, stale_id).status == "paused"
+    assert db.get(ResearchRun, new_id) is not None
 
 
 def test_recover_interrupted_runs_marks_active_jobs_failed(db, monkeypatch):
@@ -344,7 +449,10 @@ def test_resume_skips_completed_agents_and_reuses_pages(db, monkeypatch):
     company, run_id = _make_run_with_status(
         db,
         status="paused",
-        agents=[{"key": "website", "status": "completed"}, {"key": "news", "status": "failed"}],
+        agents=[
+            {"key": "website", "status": "completed", "outputPersistedAt": "2026-01-01T00:00:00Z"},
+            {"key": "news", "status": "failed"},
+        ],
     )
     session = TestSessionLocal()
     try:
@@ -358,6 +466,37 @@ def test_resume_skips_completed_agents_and_reuses_pages(db, monkeypatch):
     assert captured["completed_agents"] == {"website"}
     assert "https://8.8.8.8/seen" in captured["known_urls"]
     assert captured["on_agent_done"] is not None
+
+
+def test_resume_reruns_a_legacy_completed_agent_without_a_durability_marker(db, monkeypatch):
+    company, run_id = _make_run_with_status(
+        db,
+        status="paused",
+        agents=[{"key": "website", "status": "completed"}],
+    )
+    session = TestSessionLocal()
+    try:
+        session.add(
+            ResearchPage(
+                run_id=run_id,
+                url="https://8.8.8.8/legacy",
+                status="scanned",
+                extracted_text="Legacy pricing page text.",
+                word_count=10,
+                links_json=["https://8.8.8.8/pricing"],
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    captured = _resume(monkeypatch, run_id, company.id)
+
+    assert captured["completed_agents"] == set()
+    prior = captured["prior_pages"]
+    assert len(prior) == 1
+    assert prior[0][0].text == "Legacy pricing page text."
+    assert prior[0][0].links == ["https://8.8.8.8/pricing"]
 
 
 def test_resume_does_not_duplicate_pages_or_evidence(db, monkeypatch):

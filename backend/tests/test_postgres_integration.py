@@ -139,6 +139,50 @@ def test_ownership_claim_is_exclusive_on_postgres(pg_session):
     assert results.count(False) == 1
 
 
+def test_concurrent_agent_checkpoints_keep_both_updates_on_postgres(pg_session):
+    """The row lock must prevent lost JSON checkpoints between parallel agents."""
+    from app.research import jobs
+
+    _session, factory = pg_session
+    setup = factory()
+    try:
+        company = make_company(setup)
+        run = ResearchRun(company_id=company.id, source_url="https://acme.test/", status="running")
+        setup.add(run)
+        setup.commit()
+        setup.refresh(run)
+        run_id = run.id
+    finally:
+        setup.close()
+
+    barrier = threading.Barrier(2)
+    results: list[bool] = []
+
+    def worker(key: str) -> None:
+        barrier.wait(timeout=10)
+        results.append(
+            jobs.merge_agent_checkpoint(
+                run_id,
+                {"key": key, "status": "completed", "outputPersistedAt": "2026-01-01T00:00:00Z"},
+                session_factory=factory,
+            )
+        )
+
+    threads = [threading.Thread(target=worker, args=(key,)) for key in ("website", "news")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert results == [True, True]
+    check = factory()
+    try:
+        keys = [entry["key"] for entry in (check.get(ResearchRun, run_id).config_json or {})["agents"]]
+    finally:
+        check.close()
+    assert keys == ["website", "news"]
+
+
 def test_concurrent_evidence_inserts_keep_one_row_on_postgres(pg_session):
     _session, factory = pg_session
     setup = factory()

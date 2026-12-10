@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "20261214_intelligence_quality"
+HEAD = "20261215_research_durability"
 OWNERSHIP = "20261207_research_run_ownership"
 PRIOR = "20261204_fix_report_links"
+STAGE6 = "20261214_intelligence_quality"
 
 
 def run_alembic(db_path: Path, *args: str) -> str:
@@ -65,6 +66,9 @@ def test_upgrade_head_creates_usage_table_and_unique_report_index(tmp_path):
         assert {"workflow_audits", "workflows", "workflow_steps", "workflow_findings", "workflow_improvements"} <= tables
         assert {"execution_tasks", "execution_task_dependencies", "execution_task_activities"} <= tables
         assert {"metrics", "metric_observations", "experiment_outcomes"} <= tables
+        research_page_columns = {row[1] for row in conn.execute("PRAGMA table_info('research_pages')")}
+        assert {"agent_key", "links_json"} <= research_page_columns
+        assert _indexes(conn, "research_pages").get("uq_research_pages_run_url") == 1  # unique
         indexes = _indexes(conn, "intelligence_reports")
         assert indexes.get("uq_intelligence_reports_run_id") == 1  # unique
         assert "ix_intelligence_reports_run_id" not in indexes
@@ -176,6 +180,52 @@ def test_upgrade_preserves_and_readdresses_duplicate_evidence(tmp_path):
         assert "https://acme.test/page" in stored["e1"][2]
         assert '"duplicateOf": "e2"' in stored["e1"][2] or '"duplicateOf":"e2"' in stored["e1"][2]
         assert _indexes(conn, "evidence").get("uq_evidence_run_source") == 1
+    finally:
+        conn.close()
+
+
+def test_research_page_dedupe_merges_richest_before_unique_index(tmp_path):
+    db_path = tmp_path / "research-pages.db"
+    run_alembic(db_path, "upgrade", STAGE6)
+
+    conn = sqlite3.connect(db_path)
+    try:
+        now = "2026-12-10 00:00:00"
+        conn.executemany(
+            "INSERT INTO research_pages "
+            "(id, run_id, url, status, status_detail, title, extracted_text, word_count, "
+            " extracted_at, duration_ms, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("p-thin", "run-1", "https://acme.test/page", "scanned", "old detail", "Old", "short", 5, "2026-01-01 00:00:00", 10, now, now),
+                ("p-rich", "run-1", "https://acme.test/page", "scanned", None, "Rich", "rich extracted text", 40, "2026-02-01 00:00:00", 20, now, now),
+                ("p-failed", "run-1", "https://acme.test/page", "failed", "boom", None, None, 0, None, 5, now, now),
+                ("p-other", "run-2", "https://acme.test/page", "scanned", None, "Other", "other", 3, "2026-01-01 00:00:00", 1, now, now),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    run_alembic(db_path, "upgrade", "head")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, status, title, extracted_text, word_count, extracted_at, duration_ms "
+            "FROM research_pages WHERE run_id = 'run-1'"
+        ).fetchall()
+        assert len(rows) == 1
+        keeper = rows[0]
+        assert keeper[0] == "p-rich"
+        assert keeper[1] == "scanned"
+        assert keeper[2] == "Rich"
+        assert keeper[3] == "rich extracted text"
+        assert keeper[4] == 40
+        assert keeper[5] == "2026-02-01 00:00:00"
+        assert keeper[6] == 20
+        # A different run with the same URL is untouched.
+        assert conn.execute("SELECT count(*) FROM research_pages WHERE run_id = 'run-2'").fetchone()[0] == 1
     finally:
         conn.close()
 
