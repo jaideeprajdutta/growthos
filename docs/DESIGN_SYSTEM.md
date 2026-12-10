@@ -1,15 +1,15 @@
 # GrowthOS design system
 
-The product is a **warm editorial operations workspace**: ink navigation and paper surfaces, hairline rules, compact typography, mono metadata and a single terracotta signal accent. It is deliberately not a generic dashboard of floating cards. The interface should read like one connected operating document for a growth team.
+GrowthOS is a **soot-black editorial operations workspace**: a dark canvas, cream reading type, one hero-red signal, Anton for display voice and Archivo for interface text. It is deliberately not a generic dashboard of floating cards. The product should read as one connected operating document across all six stages.
 
 ## Principles
 
-1. **One workflow, not unrelated cards.** Research → diagnosis → opportunities → experiments → execution → measurement is the backbone of the navigation, the overview and the detail screens.
-2. **Hierarchy comes from type and space.** Page titles use the serif display face; section labels use mono eyebrows; body copy stays compact. Borders and shadows are quiet.
-3. **One accent, used for signal.** Terracotta marks primary actions, selection and attention. Green, amber and red are reserved for state, never decoration.
-4. **Real data only.** Empty, loading, error and inactive states are explicit. No fabricated metrics, sample production rows or invented AI conclusions.
-5. **Quiet motion.** A single short rise animation and colour transitions; all animation collapses under `prefers-reduced-motion`.
-6. **Dense but calm tables.** Hairline row rules, mono numeric columns, horizontal scroll contained inside the table wrapper.
+1. **One workflow, not unrelated cards.** Research → diagnose → strategies/experiments → workflow audit → execution → analytics is the backbone of the navigation, overview and detail screens.
+2. **Hierarchy comes from type and space.** Display headlines are large and tightly leaded; section labels are uppercase eyebrows; body copy stays compact. Depth comes from stacked surfaces and hairline rules, not shadows.
+3. **One accent, used for signal.** Hero red marks primary actions, selection and attention. Green, amber and red are reserved for state.
+4. **Real data only.** Empty, loading, error and partial states are explicit. No fabricated metrics, sample production rows or invented AI conclusions.
+5. **Quiet motion.** Short rises, colour transitions and one drawer/sheet vocabulary; everything collapses under `prefers-reduced-motion`.
+6. **Dense but calm tables.** Hairline row rules, tabular numerals, and horizontal scrolling contained inside the table wrapper.
 
 ## Foundations
 
@@ -17,93 +17,109 @@ The product is a **warm editorial operations workspace**: ink navigation and pap
 
 | Role | Family | Usage |
 | --- | --- | --- |
-| Display | Iowan Old Style / Palatino / Georgia system stack (`--font-serif`) | Page titles and hero numbers only |
-| UI / body | Geist Sans (`--font-geist-sans`) | Navigation, body copy, forms, tables |
-| Metadata | Geist Mono (`--font-geist-mono`) | Eyebrows, counts, timestamps, status, breadcrumbs |
+| Display | Anton (`--font-anton`) | Page titles, section headlines, hero numbers |
+| UI / body | Archivo (`--font-archivo`) | Navigation, body copy, forms, tables |
+| Metadata | Archivo, uppercase + tracking | Eyebrows, counts, timestamps, status, breadcrumbs |
 
 Utilities in `app/globals.css`:
 
-- `.font-display` — serif display face, weight 400, tight tracking.
-- `.eyebrow` — 11px mono, uppercase, `0.14em` tracking, subtle ink.
-- `.meta` — 11px mono for secondary metadata.
+- `.font-display` — Anton, uppercase, tight leading, never bolded.
+- `.display-xl`, `.display-lg`, `.display-md`, `.display-sm` — fluid display sizes.
+- `.eyebrow` — small uppercase label with wide tracking.
+- `.meta` — compact uppercase metadata with tabular numerals.
+- `.data` — tabular numerals for figures.
 - `.prose-measure` — 68ch reading measure.
+
+Headings use balanced wrapping; prose uses pretty wrapping.
 
 ### Colour tokens
 
-Defined in `:root` and mapped through `@theme inline`, with a dark palette under `prefers-color-scheme: dark`.
+Defined in `:root` and mapped through `@theme inline`.
 
-| Token | Light | Purpose |
+| Token | Value | Purpose |
 | --- | --- | --- |
-| `--bg` | `#f6f2ea` | Page paper |
-| `--bg-raised` | `#fffdf8` | Cards, dialogs, raised inputs |
-| `--bg-muted` | `#efe9dd` | Quiet fills and hover |
-| `--bg-ink` | `#17140f` | Sidebar and ink panels |
-| `--fg` | `#1c1914` | Primary text |
-| `--fg-muted` | `#6b6457` | Secondary text |
-| `--fg-subtle` | `#938b7b` | Metadata and placeholders |
-| `--line` | `#e4ddcf` | Hairline rules and borders |
-| `--line-strong` | `#d2c8b5` | Input borders and stronger separation |
-| `--accent` | `#b4512c` | Primary action and attention |
-| `--accent-soft` | `#f4e3d8` | Selected and tinted surfaces |
-| `--success` | `#3d7350` | Completed / healthy state |
-| `--warning` | `#98680f` | Pending / caution state |
-| `--destructive` | `#a63a2c` | Failed / destructive state |
-| `--focus` | `#b4512c` | `:focus-visible` outline |
+| `--bg` | `#121212` (soot) | Page canvas |
+| `--bg-deep` | `#0c0c0c` | Sidebar, deepest surfaces |
+| `--bg-raised` | `#1f1f1f` (press) | Cards, dialogs, raised panels |
+| `--bg-panel` | `#1a1917` | Secondary panels and toasts |
+| `--bg-muted` | `#191817` | Quiet fills and hover |
+| `--bg-sheet` | `#f4f3e3` (cream) | Editorial cream sheets |
+| `--fg` | `#f4f3e3` | Primary text |
+| `--fg-muted` | `#b0afa4` | Secondary text |
+| `--fg-subtle` | `#8d887c` | Metadata and placeholders |
+| `--line` | `#2d2a25` | Hairline rules and borders |
+| `--line-strong` | `#46413a` | Input borders and stronger separation |
+| `--accent` | `#f51c20` (hero red) | Signal accent |
+| `--accent-fill` | `#d21016` | Filled buttons with accessible labels |
+| `--accent-text` | `#ff6f6b` | Red text on dark surfaces |
+| `--success` | `#86d3a1` | Completed / healthy |
+| `--warning` | `#ecbd62` | Pending / caution |
+| `--destructive` | `#ff7a72` | Failed / destructive |
+
+### Brand
+
+- One asset: `frontend/public/brand/growthos-mark.png` (cream G + red arrow).
+- The wordmark is **GrowthOS in cream**; the “OS” is not a separate red brand.
+- The mark is sized with its intrinsic 3:2 ratio and `object-contain`; negative margins trim only the asset's transparent padding.
 
 ### Layout and responsive rules
 
-- 4px spacing base; page content uses `px-4 sm:px-6 lg:px-8` and a `max-w-[84rem]` canvas.
-- Sidebar is visible from `md` (768px), collapsible on desktop and stored in `growthos:sidebar`. Below `md` it becomes a `Navigation` dialog on `Open menu`.
-- Header keeps the company switcher and sign-out on mobile; feedback and settings move into the navigation drawer below `sm` to avoid overflow at 375px.
-- Data tables scroll inside `.thin-scroll` wrappers; the document itself must never scroll horizontally.
-- Grids collapse from three or four columns to two and then one; dialogs cap at `calc(100%-2rem)` width and scroll internally.
+- Content canvas: `max-w-[1560px]`, `px-4 sm:px-6 lg:px-10`.
+- Sidebar is visible from `lg` (1024px), collapsible on desktop and stored in `growthos:sidebar`. Below `lg` it becomes a `Navigation` drawer on “Open menu”.
+- Header keeps the company switcher and account actions; the mobile header stays compact at 375px.
+- Data tables scroll inside `.scroll-x` / `.thin-scroll`; the document itself must never scroll horizontally.
+- Dialogs are bottom sheets on mobile and centred panels from `sm`; content scrolls internally.
 
 ### Surfaces, rules and focus
 
-- `.paper` — raised surface, 1px hairline border, `0.5rem` radius, near-invisible top highlight.
-- `.rule` — 1px divider for editorial sections.
-- `.thin-scroll` — warm, thin scrollbars on dense panels.
-- `.animate-rise` — 6px fade/rise, disabled under reduced motion.
+- `.sheet` / `.sheet-dark` — full-bleed editorial sheets with rounded top corners.
+- `.paper` / `.surface` — raised panel, hairline border, card radius.
+- `.surface-quiet` / `.surface-inset` — quieter and inset fills.
+- `.rule` / `.rule-ink` — editorial dividers.
+- `.thin-scroll` / `.scroll-x` — contained scrolling.
 - Every interactive element uses the shared `:focus-visible` outline and the same colour transition.
+
+### Motion
+
+Tokens live in `:root` (`--motion-fast/base/slow/sheet/drawer/reveal/intro/hero`, one easing curve and a 6px distance). Components consume recipes from `lib/motion.ts`; all animation is disabled or shortened under reduced motion.
 
 ## Components
 
 | Component | File | Notes |
 | --- | --- | --- |
-| Button | `components/ui/button.tsx` | Variants `primary`, `secondary`, `ghost`, `destructive`, `ink`; sizes `sm`, `md`, `lg`; squared `rounded-md`. |
-| Badge | `components/ui/badge.tsx` | Mono, squared; `default`, `blue`, `green`, `amber`, `red` map to semantic state. |
-| Card | `components/ui/card.tsx` | Hairline paper surface; no heavy shadow. |
-| Input / Textarea | `components/ui/input.tsx`, `textarea.tsx` | Label, hint and error slots; consistent height and border. |
-| Select | `components/ui/select.tsx` | Native select with shared styling and optional `aria-label`. |
-| Table | `components/ui/table.tsx` | Header rules, compact cells, wrapper owns horizontal scroll. |
-| Dialog | `components/ui/dialog.tsx` | Paper panel, mono eyebrow, internal scroll, capped mobile width. |
-| Empty state | `components/ui/empty-state.tsx` | Explicit title, explanation and optional action. |
-| Skeleton | `components/ui/skeleton.tsx` | Muted pulse used only while data is genuinely loading. |
-| Toast | `components/ui/toast.tsx` | Bottom-corner confirmation for real mutations. |
-| Page header | `components/layout/page-header.tsx` | Mono breadcrumb/eyebrow, serif title, description and actions. |
-| App shell | `components/layout/app-shell.tsx` | Ink grouped sidebar, collapse, mobile drawer, company switcher, account actions. |
+| Button | `components/ui/button.tsx` | Variants `primary`, `secondary`, `ghost`, `destructive`, `ink`; sizes `sm`, `md`, `lg`; shared `buttonClasses` for links. |
+| Badge | `components/ui/badge.tsx` | Uppercase, hairline, semantic colours. |
+| Card | `components/ui/card.tsx` | Raised border-only surface; `SectionHeading` keeps module rhythm. |
+| Input / Textarea / Select | `components/ui/*` | Shared height, radius, focus and error state; labels are associated even without an explicit id. |
+| Table | `components/ui/table.tsx` | Sticky-style header rule, compact cells; wrapper owns horizontal scroll. |
+| Dialog | `components/ui/dialog.tsx` | Mobile bottom sheet, centred desktop panel, internal scroll, focus trap. |
+| Empty state | `components/ui/empty-state.tsx` | Explicit title, explanation, framed icon and optional action. |
+| Skeleton | `components/ui/skeleton.tsx` | Muted pulse only while data is genuinely loading. |
+| Toast | `components/ui/toast.tsx` | Top-corner confirmation for real mutations. |
+| Page header | `components/layout/page-header.tsx` | Eyebrow with signal rule, display title, description and actions. |
+| App shell | `components/layout/app-shell.tsx` | Grouped sidebar, collapse, mobile drawer, company switcher, account actions. |
 | Research panel | `components/shared/research-panel.tsx` | Research run state, pages and evidence with honest polling states. |
 | Evidence viewer | `components/shared/evidence-viewer.tsx` | Read-only evidence rows used across diagnosis and opportunity detail. |
+| Metric chart | `components/analytics/metric-chart.tsx` | Dependency-free SVG trend from persisted observations. |
 
 ## Navigation model
 
 - **Workspace** — Overview, Companies
-- **Growth loop** — Business Intelligence, Growth Diagnosis, Opportunities, Experiments, Execution, Analytics
+- **Growth loop** — Business Intelligence, Growth Diagnosis, Opportunities, Experiments, Workflow Audit, Execution, Analytics
 - **Configure** — Integrations, Settings, and Admin for allowlisted product owners
 
-The company switcher is always visible in the header. The overview derives its next action only from persisted company data.
+The company switcher is always available. The overview derives its next action only from persisted company data.
 
 ## Screen coverage
 
-The redesign covers authentication (`/login`, `/register`), onboarding (`/companies/onboarding`), overview (`/`), companies (`/companies`, `/companies/[companyId]`), business intelligence (`/bi`), diagnosis (`/diagnosis`), opportunities (`/opportunities`), experiments (`/experiments`, `/experiments/[experimentId]`), execution (`/execution`), analytics (`/analytics`), integrations (`/integrations`), settings (`/settings`) and admin (`/admin`).
+Authentication (`/login`, `/register`), onboarding (`/companies/onboarding`), overview (`/`), companies (`/companies`, `/companies/[companyId]`), business intelligence (`/bi`), diagnosis (`/diagnosis`), opportunities (`/opportunities`), experiments (`/experiments`, `/experiments/[experimentId]`), workflow audit (`/workflow-audit`), execution (`/execution`), analytics (`/analytics`), integrations (`/integrations`), settings (`/settings`) and admin (`/admin`).
 
 ## Verification
 
 - `npm run typecheck` — passed.
 - `npx eslint app components lib hooks types` — 0 errors, 9 known React Compiler / `exhaustive-deps` warnings.
-- `npm run build` — 19 routes.
-- Backend `pytest` — 129 passed.
-- `npm run e2e` — 40 passed against isolated `backend/e2e.db` on ports 8301/3101.
-- Layout audit across 13 routes × desktop (1440px), tablet (768px) and mobile (375px): no document overflow, uncontained tables or clipped text.
+- `npm run build` — passed.
+- `npm run e2e` — 71 passed against the isolated `backend/e2e.db` on ports 8301/3101.
+- Backend SQLite and PostgreSQL integration suites pass; see `docs/PRODUCT_IMPLEMENTATION_STATUS.md` for current counts.
 
-The before/after capture set (45 images per state, plus `index.html` side-by-side gallery) lives in `frontend/visual-review/` and is intentionally gitignored. Playwright clears `frontend/test-results/` on every run, so visual artifacts are kept outside it.
+Visual artifacts are intentionally kept outside `frontend/test-results/`, which Playwright clears on every run.
