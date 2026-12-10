@@ -1,15 +1,18 @@
 """Stage 1 durability regressions: persist-before-checkpoint, leases and resume state."""
 
 import pytest
+from datetime import timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 
-from app.models import Evidence, ResearchPage, ResearchRun
+from app.models import Evidence, ResearchPage, ResearchRun, utc_now
 from app.research import jobs
 from app.research.agents import _Pool
 from app.research.crawler import CrawledPage
 from tests.conftest import TestSessionLocal
 from tests.helpers import make_company
+
+WORKER = "test-worker"
 
 LONG_TEXT = (
     "Acme is a workflow platform for product teams. It helps teams plan work, "
@@ -35,7 +38,13 @@ def _crawled(url="https://8.8.8.8/pricing", **overrides):
 
 
 def _run(db, company):
-    run = ResearchRun(company_id=company.id, source_url="https://8.8.8.8/", status="running")
+    run = ResearchRun(
+        company_id=company.id,
+        source_url="https://8.8.8.8/",
+        status="running",
+        worker_id=WORKER,
+        lease_expires_at=utc_now() + timedelta(minutes=5),
+    )
     db.add(run)
     db.commit()
     db.refresh(run)
@@ -48,8 +57,8 @@ def test_agent_output_is_durable_and_idempotent_before_checkpoint(db, monkeypatc
     run = _run(db, company)
     page = _crawled()
 
-    first = jobs.persist_agent_output(run.id, "website", [page])
-    second = jobs.persist_agent_output(run.id, "website", [page])
+    first = jobs.persist_agent_output(run.id, "website", [page], worker_id=WORKER)
+    second = jobs.persist_agent_output(run.id, "website", [page], worker_id=WORKER)
 
     assert first["persisted"] is True
     assert first["pages"] == 1
@@ -72,11 +81,14 @@ def test_lost_lease_blocks_output_and_checkpoint_writes(db, monkeypatch):
     company = make_company(db)
     run = _run(db, company)
 
-    result = jobs.persist_agent_output(run.id, "website", [_crawled()], lease_guard=lambda: False)
+    result = jobs.persist_agent_output(
+        run.id, "website", [_crawled()], worker_id=WORKER, lease_guard=lambda: False
+    )
     assert result["persisted"] is False
     merged = jobs.merge_agent_checkpoint(
         run.id,
         {"key": "website", "status": "completed"},
+        worker_id=WORKER,
         lease_guard=lambda: False,
     )
     assert merged is False
@@ -94,12 +106,48 @@ def test_concurrent_checkpoint_merges_are_serialised(db, monkeypatch):
     company = make_company(db)
     run = _run(db, company)
 
-    assert jobs.merge_agent_checkpoint(run.id, {"key": "website", "status": "completed", "outputPersistedAt": "x"})
-    assert jobs.merge_agent_checkpoint(run.id, {"key": "news", "status": "completed", "outputPersistedAt": "y"})
+    assert jobs.merge_agent_checkpoint(
+        run.id, {"key": "website", "status": "completed", "outputPersistedAt": "x"}, worker_id=WORKER
+    )
+    assert jobs.merge_agent_checkpoint(
+        run.id, {"key": "news", "status": "completed", "outputPersistedAt": "y"}, worker_id=WORKER
+    )
 
     db.expire_all()
     keys = [entry["key"] for entry in (db.get(ResearchRun, run.id).config_json or {})["agents"]]
     assert keys == ["website", "news"]
+
+
+def test_stale_worker_cannot_write_after_a_takeover(db, monkeypatch):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    company = make_company(db)
+    run = _run(db, company)
+    # Simulate another worker acquiring the run after the lease expired.
+    run.worker_id = "new-worker"
+    run.lease_expires_at = utc_now() + timedelta(minutes=5)
+    db.commit()
+
+    assert (
+        jobs.merge_agent_checkpoint(
+            run.id, {"key": "website", "status": "completed"}, worker_id=WORKER
+        )
+        is False
+    )
+    assert jobs.persist_agent_output(run.id, "website", [_crawled()], worker_id=WORKER)["persisted"] is False
+
+    session = TestSessionLocal()
+    try:
+        assert session.execute(select(ResearchPage).where(ResearchPage.run_id == run.id)).scalars().all() == []
+        assert (session.get(ResearchRun, run.id).config_json or {}).get("agents") in (None, [])
+    finally:
+        session.close()
+
+    assert (
+        jobs.merge_agent_checkpoint(
+            run.id, {"key": "website", "status": "completed"}, worker_id="new-worker"
+        )
+        is True
+    )
 
 
 def test_research_pages_are_unique_per_run_and_url(db):
@@ -139,6 +187,9 @@ def test_output_is_persisted_even_when_the_checkpoint_write_fails(db, monkeypatc
     monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
     company = make_company(db)
     run = _run(db, company)
+    run.worker_id = None
+    run.lease_expires_at = None
+    db.commit()
     page = _crawled("https://8.8.8.8/crash-window")
     outcome = ResearchOutcome(
         pages=[(page, "website")],
@@ -175,6 +226,51 @@ def test_user_safe_error_detail_never_leaks_internal_text():
     assert "C:\\" not in leaked
     assert user_safe_detail(AIError("provider body sk-secret", 500)).startswith("The AI step")
     assert user_safe_detail(SimpleNamespace(status_code=503)) == "The source returned HTTP 503."
+
+
+def test_mid_run_takeover_prevents_finalisation_and_page_writes(db, monkeypatch):
+    from app.research.agents import AgentOutcome, ResearchOutcome
+
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    company = make_company(db)
+    run = ResearchRun(company_id=company.id, source_url="https://8.8.8.8/", status="pending")
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    run_id = run.id
+    page = _crawled("https://8.8.8.8/takeover")
+
+    def fake_run_research(url, **kwargs):
+        # Another worker takes ownership while the agents are still running.
+        session = TestSessionLocal()
+        try:
+            row = session.get(ResearchRun, run_id)
+            row.worker_id = "new-worker"
+            row.lease_expires_at = utc_now() + timedelta(minutes=5)
+            row.status = "running"
+            session.commit()
+        finally:
+            session.close()
+        return ResearchOutcome(
+            pages=[(page, "website")],
+            agents=[AgentOutcome(key="website", label="Company website", status="completed", pages=1)],
+        )
+
+    monkeypatch.setattr(jobs, "run_research", fake_run_research)
+
+    jobs._execute_run(run_id)
+
+    session = TestSessionLocal()
+    try:
+        row = session.get(ResearchRun, run_id)
+        assert row.worker_id == "new-worker"
+        assert row.status == "running"
+        assert row.finished_at is None
+        assert session.execute(select(ResearchPage).where(ResearchPage.run_id == run_id)).scalars().all() == []
+        agents = (row.config_json or {}).get("agents") or []
+        assert not any(entry.get("status") == "completed" for entry in agents)
+    finally:
+        session.close()
 
 
 def test_should_stop_halts_further_work():

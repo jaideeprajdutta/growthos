@@ -45,14 +45,18 @@ def persist_agent_output(
     run_id: str,
     agent_key: str,
     crawled_pages: list,
+    *,
+    worker_id: str | None = None,
     session_factory=None,
     lease_guard=None,
 ) -> dict:
     """Persist one agent's pages and evidence and verify they are durable.
 
     The caller may mark the agent completed only when ``persisted`` is True.
-    Persistence is idempotent: an existing page row is reused and evidence is
-    upserted on its unique (run_id, source_url) key.
+    Ownership is verified in the same transaction (a shared row lock keeps a
+    takeover from committing underneath us). Persistence is idempotent: an
+    existing page row is reused and evidence is upserted on its unique
+    (run_id, source_url) key.
     """
     if lease_guard is not None and not lease_guard():
         return {
@@ -60,6 +64,13 @@ def persist_agent_output(
             "pages": 0,
             "evidence": 0,
             "detail": "Worker no longer owns this run; nothing was written.",
+        }
+    if not worker_id:
+        return {
+            "persisted": False,
+            "pages": 0,
+            "evidence": 0,
+            "detail": "No worker identity; nothing was written.",
         }
     unique: dict[str, object] = {}
     for page in crawled_pages or []:
@@ -69,9 +80,25 @@ def persist_agent_output(
 
     session = (session_factory or SessionLocal)()
     try:
-        run = session.get(ResearchRun, run_id)
+        # FOR SHARE holds ownership stable until this transaction commits; a
+        # takeover UPDATE must wait. SQLite ignores the lock (single writer).
+        run = session.execute(
+            select(ResearchRun)
+            .where(
+                ResearchRun.id == run_id,
+                ResearchRun.worker_id == worker_id,
+                ResearchRun.lease_expires_at > utc_now(),
+            )
+            .with_for_update(read=True)
+        ).scalar_one_or_none()
         if run is None:
-            return {"persisted": False, "pages": 0, "evidence": 0, "detail": "The research run no longer exists."}
+            session.rollback()
+            return {
+                "persisted": False,
+                "pages": 0,
+                "evidence": 0,
+                "detail": "This worker no longer owns the run; nothing was written.",
+            }
         expected_evidence = 0
         for page in unique.values():
             page_row = session.execute(
@@ -178,10 +205,16 @@ def persist_agent_output(
 def merge_agent_checkpoint(
     run_id: str,
     entry: dict,
+    *,
+    worker_id: str | None = None,
     session_factory=None,
     lease_guard=None,
 ) -> bool:
     """Merge one agent checkpoint under a row lock so concurrent agents cannot lose updates.
+
+    Ownership is verified inside the transaction: the run row must still name
+    this worker and have an unexpired lease. The in-memory heartbeat event is
+    only a fast pre-check, never the guarantee.
 
     Returns False when the run is gone, the lease is no longer valid, or the
     write failed. A failed checkpoint is logged, never raised: it must not abort
@@ -190,14 +223,30 @@ def merge_agent_checkpoint(
     if lease_guard is not None and not lease_guard():
         logger.warning("Skipped agent checkpoint %s: worker no longer owns the run", entry.get("key"))
         return False
+    if not worker_id:
+        logger.error("Refused agent checkpoint %s: no worker identity", entry.get("key"))
+        return False
     session = (session_factory or SessionLocal)()
     try:
         # Row lock serialises parallel agent completions on PostgreSQL; SQLite
-        # (tests) serialises writers at the database level.
+        # (tests) serialises writers at the database level. The ownership
+        # predicate is evaluated in the same transaction as the write.
         run = session.execute(
-            select(ResearchRun).where(ResearchRun.id == run_id).with_for_update()
+            select(ResearchRun)
+            .where(
+                ResearchRun.id == run_id,
+                ResearchRun.worker_id == worker_id,
+                ResearchRun.lease_expires_at > utc_now(),
+            )
+            .with_for_update()
         ).scalar_one_or_none()
         if run is None:
+            session.rollback()
+            logger.warning(
+                "Refused agent checkpoint %s: run %s is no longer owned by this worker",
+                entry.get("key"),
+                run_id[:8],
+            )
             return False
         state = dict(run.config_json or {})
         entries = {
@@ -511,7 +560,9 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
 
         def _merge_agent(entry: dict) -> bool:
             """Persist one agent entry under a row lock, never raising."""
-            return merge_agent_checkpoint(run_id, entry, lease_guard=_lease_valid)
+            return merge_agent_checkpoint(
+                run_id, entry, worker_id=worker_id, lease_guard=_lease_valid
+            )
 
         def checkpoint_started(spec) -> None:
             """Record that an agent really started, so the UI never guesses."""
@@ -535,7 +586,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             if not _lease_valid():
                 return
             persisted = persist_agent_output(
-                run_id, outcome.key, pages, lease_guard=_lease_valid
+                run_id, outcome.key, pages, worker_id=worker_id, lease_guard=_lease_valid
             )
             finished_at = utc_now()
             entry = {
@@ -563,7 +614,13 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             session = SessionLocal()
             try:
                 current = session.execute(
-                    select(ResearchRun).where(ResearchRun.id == run_id).with_for_update()
+                    select(ResearchRun)
+                    .where(
+                        ResearchRun.id == run_id,
+                        ResearchRun.worker_id == worker_id,
+                        ResearchRun.lease_expires_at > utc_now(),
+                    )
+                    .with_for_update()
                 ).scalar_one_or_none()
                 if current is None:
                     return
@@ -629,8 +686,27 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             reported_keys = {agent_outcome.key for agent_outcome in outcome.agents}
             for agent_key, agent_pages in pages_by_agent.items():
                 if agent_key not in reported_keys:
-                    persist_agent_output(run_id, agent_key, agent_pages, lease_guard=_lease_valid)
+                    persist_agent_output(
+                        run_id, agent_key, agent_pages, worker_id=worker_id, lease_guard=_lease_valid
+                    )
             finalize_agent_states()
+            # Ownership is re-verified inside the database transaction before
+            # any run-level state is written. A takeover must wait on this row
+            # lock, so a stale worker cannot commit after another owns the run.
+            owned = db.execute(
+                select(ResearchRun)
+                .where(
+                    ResearchRun.id == run_id,
+                    ResearchRun.worker_id == worker_id,
+                    ResearchRun.lease_expires_at > utc_now(),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if owned is None:
+                logger.warning("Research run %s is no longer owned; discarding final state", run_id[:8])
+                db.rollback()
+                return
+            run = owned
             if outcome.discovery is not None:
                 # Agent checkpoints were committed by other sessions while we
                 # ran. Reload first, or this write would erase them.
@@ -671,7 +747,19 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             if not _lease_valid():
                 logger.warning("Research run %s lost its lease while failing; not writing", run_id[:8])
                 return
-            run = db.get(ResearchRun, run_id) or run
+            owned = db.execute(
+                select(ResearchRun)
+                .where(
+                    ResearchRun.id == run_id,
+                    ResearchRun.worker_id == worker_id,
+                    ResearchRun.lease_expires_at > utc_now(),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if owned is None:
+                logger.warning("Research run %s is no longer owned; not recording failure", run_id[:8])
+                return
+            run = owned
             run.status = "failed"
             # Internal detail stays in the server log above.
             run.error_message = (
@@ -707,25 +795,36 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
         if _lease_valid() and run.status in ("completed", "partially_completed") and get_ai_client() is not None:
             # Best effort: the research result is already committed above, so a
             # failed report never discards collected evidence.
-            db.refresh(run, ["config_json"])
-            config = dict(run.config_json or {})
             try:
                 if ai_guard is not None:
                     report = generate_run_report(db, run, usage_guard=ai_guard)
                 else:
                     report = generate_run_report(db, run)
-                config["report"] = {"status": "generated", "reportId": report.id}
+                report_entry = {"status": "generated", "reportId": report.id}
             except Exception as exc:
                 db.rollback()
                 logger.warning("Report generation failed for run %s: %s", run_id[:8], exc)
-                config["report"] = {
+                report_entry = {
                     "status": "failed",
                     "detail": "Report generation failed. The research evidence is safe.",
                 }
-                run = db.get(ResearchRun, run_id) or run
-                db.refresh(run, ["config_json"])
-                config = dict(run.config_json or {}) | {"report": config["report"]}
-            run.config_json = config
+            # The config write is ownership-checked in its own transaction too:
+            # report generation is slow and a takeover may have happened.
+            owned_report = db.execute(
+                select(ResearchRun)
+                .where(
+                    ResearchRun.id == run_id,
+                    ResearchRun.worker_id == worker_id,
+                    ResearchRun.lease_expires_at > utc_now(),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if owned_report is None:
+                logger.warning("Research run %s is no longer owned; not recording report state", run_id[:8])
+                return
+            config = dict(owned_report.config_json or {})
+            config["report"] = report_entry
+            owned_report.config_json = config
             db.commit()
     finally:
         if heartbeat is not None:

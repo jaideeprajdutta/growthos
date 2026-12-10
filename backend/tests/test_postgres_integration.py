@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import threading
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -147,7 +148,13 @@ def test_concurrent_agent_checkpoints_keep_both_updates_on_postgres(pg_session):
     setup = factory()
     try:
         company = make_company(setup)
-        run = ResearchRun(company_id=company.id, source_url="https://acme.test/", status="running")
+        run = ResearchRun(
+            company_id=company.id,
+            source_url="https://acme.test/",
+            status="running",
+            worker_id="checkpoint-worker",
+            lease_expires_at=utc_now() + timedelta(minutes=5),
+        )
         setup.add(run)
         setup.commit()
         setup.refresh(run)
@@ -164,6 +171,7 @@ def test_concurrent_agent_checkpoints_keep_both_updates_on_postgres(pg_session):
             jobs.merge_agent_checkpoint(
                 run_id,
                 {"key": key, "status": "completed", "outputPersistedAt": "2026-01-01T00:00:00Z"},
+                worker_id="checkpoint-worker",
                 session_factory=factory,
             )
         )
@@ -283,6 +291,77 @@ def _temporary_database(pg_engine) -> tuple[str, str]:
 def _drop_database(pg_engine, database: str) -> None:
     with pg_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         connection.execute(text(f'DROP DATABASE IF EXISTS "{database}"'))
+
+
+def test_stale_worker_cannot_write_after_postgres_takeover(pg_session):
+    """After lease expiry + takeover, the old worker's writes must be refused."""
+    from app.research import jobs
+    from app.research.crawler import CrawledPage
+
+    _session, factory = pg_session
+    setup = factory()
+    try:
+        company = make_company(setup)
+        run = ResearchRun(
+            company_id=company.id,
+            source_url="https://acme.test/",
+            status="running",
+            worker_id="worker-a",
+            lease_expires_at=utc_now() - timedelta(seconds=1),
+        )
+        setup.add(run)
+        setup.commit()
+        setup.refresh(run)
+        run_id = run.id
+    finally:
+        setup.close()
+
+    takeover = factory()
+    try:
+        assert ownership.acquire(takeover, run_id, "worker-b") is True
+        takeover.commit()
+    finally:
+        takeover.close()
+
+    assert (
+        jobs.merge_agent_checkpoint(
+            run_id,
+            {"key": "website", "status": "completed"},
+            worker_id="worker-a",
+            session_factory=factory,
+        )
+        is False
+    )
+    page = CrawledPage(
+        url="https://acme.test/page",
+        status="scanned",
+        status_detail=None,
+        title="Page",
+        text="Acme builds workflow software for small teams. " * 4,
+        word_count=32,
+        duration_ms=1,
+        summary="Acme builds workflow software for small teams.",
+    )
+    result = jobs.persist_agent_output(
+        run_id, "website", [page], worker_id="worker-a", session_factory=factory
+    )
+    assert result["persisted"] is False
+
+    check = factory()
+    try:
+        assert check.execute(
+            text("SELECT count(*) FROM research_pages WHERE run_id = :run_id"), {"run_id": run_id}
+        ).scalar_one() == 0
+        assert (check.get(ResearchRun, run_id).config_json or {}).get("agents") in (None, [])
+    finally:
+        check.close()
+
+    assert jobs.merge_agent_checkpoint(
+        run_id,
+        {"key": "website", "status": "completed"},
+        worker_id="worker-b",
+        session_factory=factory,
+    )
 
 
 def test_migrations_upgrade_head_on_postgres(pg_engine):
