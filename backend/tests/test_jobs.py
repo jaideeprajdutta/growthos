@@ -559,7 +559,7 @@ def test_report_generation_runs_after_resumed_research(db, monkeypatch):
     monkeypatch.setattr(jobs, "run_research", lambda url, **kwargs: ResearchOutcome(pages=[(_crawled("https://8.8.8.8/ok"), "news")]))
     monkeypatch.setattr(jobs, "get_ai_client", lambda: object())
     generated = []
-    monkeypatch.setattr(jobs, "generate_run_report", lambda db, run: generated.append(run.id) or type("R", (), {"id": "rep-1"})())
+    monkeypatch.setattr(jobs, "generate_run_report", lambda db, run, **kwargs: generated.append(run.id) or type("R", (), {"id": "rep-1"})())
     session = TestSessionLocal()
     try:
         jobs.resume_run(session, run_id, company.id)

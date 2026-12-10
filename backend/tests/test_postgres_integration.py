@@ -27,6 +27,17 @@ from tests.helpers import make_company
 PG_URL = os.getenv("TEST_POSTGRES_URL")
 BACKEND = Path(__file__).resolve().parents[1]
 
+
+class _SyncThread:
+    """Run a background target inline for deterministic assertions."""
+
+    def __init__(self, target=None, args=(), kwargs=None, daemon=False, name=""):
+        self._target = target
+
+    def start(self):
+        if self._target is not None:
+            self._target()
+
 pytestmark = pytest.mark.skipif(
     not PG_URL,
     reason="TEST_POSTGRES_URL not set; PostgreSQL concurrency is not verified in this run",
@@ -362,6 +373,144 @@ def test_stale_worker_cannot_write_after_postgres_takeover(pg_session):
         worker_id="worker-b",
         session_factory=factory,
     )
+
+
+def test_report_guard_rejects_stale_worker_on_postgres(pg_session, monkeypatch):
+    from app.ai.client import StructuredResult, Usage
+    from app.models import Evidence, IntelligenceReport
+    from app.research import jobs, report as report_module
+    from app.research.report import (
+        IntelligenceReportDraft,
+        ReportFinding,
+        ReportGenerationError,
+        ReportSections,
+        generate_run_report,
+    )
+
+    _session, factory = pg_session
+    setup = factory()
+    try:
+        company = make_company(setup)
+        run = ResearchRun(
+            company_id=company.id,
+            source_url="https://pg.test/",
+            status="running",
+            worker_id="worker-a",
+            lease_expires_at=utc_now() - timedelta(seconds=1),
+        )
+        setup.add(run)
+        setup.flush()
+        evidence = Evidence(
+            run_id=run.id,
+            company_id=company.id,
+            source_url="https://pg.test/pricing",
+            source_type="website",
+            dimension="website",
+            extracted_statement="The pricing page lists Pro at $49 per month.",
+            classification="observed",
+            verification_status="unverified",
+        )
+        setup.add(evidence)
+        setup.commit()
+        run_id, evidence_id = run.id, evidence.id
+    finally:
+        setup.close()
+
+    takeover = factory()
+    try:
+        assert ownership.acquire(takeover, run_id, "worker-b") is True
+        takeover.commit()
+    finally:
+        takeover.close()
+
+    draft = IntelligenceReportDraft(
+        executive_summary="Pro costs $49 per month.",
+        sections=ReportSections(),
+        findings=[
+            ReportFinding(
+                title="Recorded pricing",
+                kind="fact",
+                description="Pro costs $49 per month.",
+                evidence_ids=[evidence_id],
+                confidence=0.6,
+            )
+        ],
+        confidence=0.5,
+    )
+    monkeypatch.setattr(
+        report_module,
+        "generate_structured",
+        lambda *args, **kwargs: StructuredResult(draft, Usage(1, 1, "test-model"), "test-model"),
+    )
+    session = factory()
+    try:
+        run = session.get(ResearchRun, run_id)
+        with pytest.raises(ReportGenerationError):
+            generate_run_report(
+                session,
+                run,
+                commit_guard=lambda db: jobs._lock_owned_run(db, run_id, "worker-a") is not None,
+            )
+        session.rollback()
+        assert session.execute(
+            text("SELECT count(*) FROM intelligence_reports WHERE run_id = :run_id"), {"run_id": run_id}
+        ).scalar_one() == 0
+    finally:
+        session.close()
+
+
+def test_retry_takeover_discards_write_on_postgres(pg_session, monkeypatch):
+    from app.research import jobs
+    from app.research.crawler import CrawledPage
+
+    _session, factory = pg_session
+    setup = factory()
+    try:
+        company = make_company(setup)
+        run = ResearchRun(company_id=company.id, source_url="https://pg.test/", status="partially_completed")
+        setup.add(run)
+        setup.flush()
+        page = ResearchPage(run_id=run.id, url="https://pg.test/retry-race", status="failed")
+        setup.add(page)
+        setup.commit()
+        run_id, page_id, company_id = run.id, page.id, company.id
+    finally:
+        setup.close()
+
+    monkeypatch.setattr(jobs, "SessionLocal", factory)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    monkeypatch.setattr(
+        jobs,
+        "fetch_robots_policy",
+        lambda url: type("P", (), {"allows": lambda self, target: True})(),
+    )
+
+    def fetch_with_takeover(url, **kwargs):
+        session = factory()
+        try:
+            row = session.get(ResearchRun, run_id)
+            row.worker_id = "worker-b"
+            row.lease_expires_at = utc_now() + timedelta(minutes=5)
+            session.commit()
+        finally:
+            session.close()
+        return "<html><title>Retry</title><p>" + ("Acme builds workflow software. " * 8) + "</p></html>", url
+
+    monkeypatch.setattr(jobs, "fetch_text", fetch_with_takeover)
+    db = factory()
+    try:
+        jobs.retry_failed_page(db, run_id, page_id, company_id)
+    finally:
+        db.close()
+
+    check = factory()
+    try:
+        stored = check.get(ResearchPage, page_id)
+        assert stored.status == "pending"  # the stale retry wrote nothing
+        assert stored.extracted_text is None
+        assert check.get(ResearchRun, run_id).worker_id == "worker-b"
+    finally:
+        check.close()
 
 
 def test_migrations_upgrade_head_on_postgres(pg_engine):

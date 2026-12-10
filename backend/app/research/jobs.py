@@ -282,6 +282,23 @@ def _crawl_for_agents(url: str, **options: object):
     return crawl_site(url, **allowed)
 
 
+def _lock_owned_run(db: Session, run_id: str, worker_id: str) -> ResearchRun | None:
+    """Lock a run only while this worker owns an unexpired lease.
+
+    The lock is held until the surrounding transaction commits, so a takeover
+    cannot commit between this check and the guarded write.
+    """
+    return db.execute(
+        select(ResearchRun)
+        .where(
+            ResearchRun.id == run_id,
+            ResearchRun.worker_id == worker_id,
+            ResearchRun.lease_expires_at > utc_now(),
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+
+
 def _recover_run(run: ResearchRun) -> str | None:
     """Pause or fail one run only when no live worker lease exists."""
     if run is None or run.status not in ACTIVE_STATUSES:
@@ -511,6 +528,17 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             run.started_at = utc_now()
         else:
             run.started_at = run.started_at or utc_now()
+        # A pending page belongs to an earlier worker that stopped before it
+        # finished (retry or research). This worker owns the run now, so reset
+        # those claims to failed and make them retryable instead of stuck.
+        db.execute(
+            update(ResearchPage)
+            .where(ResearchPage.run_id == run_id, ResearchPage.status == "pending")
+            .values(
+                status="failed",
+                status_detail="An earlier attempt was interrupted; retry this page.",
+            )
+        )
         db.commit()
 
         config = dict(run.config_json or {})
@@ -613,15 +641,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 return
             session = SessionLocal()
             try:
-                current = session.execute(
-                    select(ResearchRun)
-                    .where(
-                        ResearchRun.id == run_id,
-                        ResearchRun.worker_id == worker_id,
-                        ResearchRun.lease_expires_at > utc_now(),
-                    )
-                    .with_for_update()
-                ).scalar_one_or_none()
+                current = _lock_owned_run(session, run_id, worker_id)
                 if current is None:
                     return
                 state = dict(current.config_json or {})
@@ -693,15 +713,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             # Ownership is re-verified inside the database transaction before
             # any run-level state is written. A takeover must wait on this row
             # lock, so a stale worker cannot commit after another owns the run.
-            owned = db.execute(
-                select(ResearchRun)
-                .where(
-                    ResearchRun.id == run_id,
-                    ResearchRun.worker_id == worker_id,
-                    ResearchRun.lease_expires_at > utc_now(),
-                )
-                .with_for_update()
-            ).scalar_one_or_none()
+            owned = _lock_owned_run(db, run_id, worker_id)
             if owned is None:
                 logger.warning("Research run %s is no longer owned; discarding final state", run_id[:8])
                 db.rollback()
@@ -747,15 +759,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             if not _lease_valid():
                 logger.warning("Research run %s lost its lease while failing; not writing", run_id[:8])
                 return
-            owned = db.execute(
-                select(ResearchRun)
-                .where(
-                    ResearchRun.id == run_id,
-                    ResearchRun.worker_id == worker_id,
-                    ResearchRun.lease_expires_at > utc_now(),
-                )
-                .with_for_update()
-            ).scalar_one_or_none()
+            owned = _lock_owned_run(db, run_id, worker_id)
             if owned is None:
                 logger.warning("Research run %s is no longer owned; not recording failure", run_id[:8])
                 return
@@ -796,10 +800,11 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             # Best effort: the research result is already committed above, so a
             # failed report never discards collected evidence.
             try:
+                commit_guard = lambda session: _lock_owned_run(session, run_id, worker_id) is not None
                 if ai_guard is not None:
-                    report = generate_run_report(db, run, usage_guard=ai_guard)
+                    report = generate_run_report(db, run, usage_guard=ai_guard, commit_guard=commit_guard)
                 else:
-                    report = generate_run_report(db, run)
+                    report = generate_run_report(db, run, commit_guard=commit_guard)
                 report_entry = {"status": "generated", "reportId": report.id}
             except Exception as exc:
                 db.rollback()
@@ -810,15 +815,7 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 }
             # The config write is ownership-checked in its own transaction too:
             # report generation is slow and a takeover may have happened.
-            owned_report = db.execute(
-                select(ResearchRun)
-                .where(
-                    ResearchRun.id == run_id,
-                    ResearchRun.worker_id == worker_id,
-                    ResearchRun.lease_expires_at > utc_now(),
-                )
-                .with_for_update()
-            ).scalar_one_or_none()
+            owned_report = _lock_owned_run(db, run_id, worker_id)
             if owned_report is None:
                 logger.warning("Research run %s is no longer owned; not recording report state", run_id[:8])
                 return
@@ -903,10 +900,10 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
 
     def _retry() -> None:
         db2 = SessionLocal()
+        heartbeat = ownership.LeaseHeartbeat(run_id, worker_id, SessionLocal).start()
         try:
             page2 = db2.get(ResearchPage, page_id)
-            run2 = db2.get(ResearchRun, run_id)
-            if page2 is None or run2 is None:
+            if page2 is None:
                 return
             existing = db2.execute(
                 select(Evidence).where(Evidence.run_id == run_id, Evidence.source_url == page2.url)
@@ -920,11 +917,37 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
                 "image_analysis_detail": reliability.get("imageAnalysisDetail"),
             }
             started = time.perf_counter()
+            extracted = None
+            fetch_error: Exception | None = None
             try:
                 if not fetch_robots_policy(page2.url).allows(page2.url):
                     raise ValueError("Disallowed by robots.txt.")
                 raw_text, final_url = fetch_text(page2.url)
                 extracted = extract_page_content(raw_text, final_url)
+            except Exception as exc:
+                fetch_error = exc
+
+            # The write happens only after the fetch, in a transaction that
+            # locks the run under an ownership predicate. A takeover cannot
+            # commit between the check and this write.
+            db2.rollback()
+            if heartbeat.lost.is_set():
+                logger.warning("Retry worker lost the lease for run %s; discarding result", run_id[:8])
+                return
+            owned = _lock_owned_run(db2, run_id, worker_id)
+            if owned is None:
+                db2.rollback()
+                logger.warning("Retry worker no longer owns run %s; nothing written", run_id[:8])
+                return
+            page2 = db2.get(ResearchPage, page_id)
+            if page2 is None:
+                db2.rollback()
+                return
+            if fetch_error is not None:
+                page2.status = "failed"
+                page2.status_detail = user_safe_detail(fetch_error, "The page could not be fetched.")
+                logger.warning("Retry failed for page %s: %s", page_id[:8], fetch_error)
+            elif extracted is not None:
                 page2.status = "scanned"
                 page2.status_detail = None
                 page2.title = extracted.title or None
@@ -932,23 +955,15 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
                 page2.word_count = len(extracted.text.split())
                 page2.extracted_at = utc_now()
                 page2.duration_ms = int((time.perf_counter() - started) * 1000)
-                db2.commit()
                 if page2.word_count >= MIN_EVIDENCE_WORDS and len(extracted.text or "") >= MIN_EVIDENCE_CHARS:
                     evidence_repository.create_page_evidence(
                         db2,
-                        run=run2,
+                        run=owned,
                         page=page2,
                         statement=extracted.summary,
                         **provenance,
                     )
-            except Exception as exc:
-                page2.status = "failed"
-                page2.status_detail = user_safe_detail(exc, "The page could not be fetched.")
-                logger.exception("Retry failed for page %s", page_id[:8])
-            if not ownership.owns(run2, worker_id):
-                logger.warning("Retry worker lost the lease for run %s; not finalising", run_id[:8])
-                return
-            _refresh_run_status(db2, run2)
+            _refresh_run_status(db2, owned)
             db2.commit()
         except Exception:
             # A background retry must never surface as an unhandled thread
@@ -956,6 +971,7 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
             db2.rollback()
             logger.exception("Retry worker failed for page %s", page_id[:8])
         finally:
+            heartbeat.stop()
             try:
                 ownership.release(db2, run_id, worker_id)
                 db2.commit()

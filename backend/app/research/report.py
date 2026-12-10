@@ -12,6 +12,7 @@ lifecycle.
 """
 
 import logging
+from collections.abc import Callable
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -254,9 +255,13 @@ def generate_run_report(
     retries: int = 3,
     usage_guard=None,
     timeout: float = REPORT_AI_TIMEOUT_SECONDS,
+    commit_guard: Callable[[Session], bool] | None = None,
 ) -> IntelligenceReport:
     """Generate and persist one report for ``run`` (idempotent per run).
 
+    ``commit_guard`` runs in the same transaction immediately before the report
+    is inserted (typically a row-lock ownership check). Returning False raises
+    ``ReportGenerationError`` so a worker that lost ownership cannot persist.
     Raises ``ReportGenerationError`` when there is no evidence, and the AI
     layer's ``AIError`` when no provider can answer - in both cases nothing is
     persisted and the research results stay intact.
@@ -345,6 +350,10 @@ def generate_run_report(
     existing = find_run_report(db, run)
     if existing is not None:
         return existing
+    if commit_guard is not None and not commit_guard(db):
+        raise ReportGenerationError(
+            "Research ownership changed before the report could be saved; nothing was persisted."
+        )
 
     report = IntelligenceReport(
         company_id=run.company_id,

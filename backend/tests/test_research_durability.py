@@ -14,6 +14,15 @@ from tests.helpers import make_company
 
 WORKER = "test-worker"
 
+
+class _SyncThread:
+    def __init__(self, target=None, args=(), kwargs=None, daemon=False, name=""):
+        self._target = target
+
+    def start(self):
+        if self._target is not None:
+            self._target()
+
 LONG_TEXT = (
     "Acme is a workflow platform for product teams. It helps teams plan work, "
     "track delivery and keep customers informed throughout the product lifecycle. "
@@ -271,6 +280,101 @@ def test_mid_run_takeover_prevents_finalisation_and_page_writes(db, monkeypatch)
         assert not any(entry.get("status") == "completed" for entry in agents)
     finally:
         session.close()
+
+
+def test_report_commit_guard_blocks_persistence_after_a_takeover(db, monkeypatch):
+    from app.ai.client import StructuredResult, Usage
+    from app.models import IntelligenceReport
+    from app.research import report as report_module
+    from app.research.report import (
+        IntelligenceReportDraft,
+        ReportFinding,
+        ReportGenerationError,
+        ReportSections,
+        generate_run_report,
+    )
+
+    company = make_company(db)
+    run = _run(db, company)
+    evidence = Evidence(
+        run_id=run.id,
+        company_id=company.id,
+        source_url="https://8.8.8.8/pricing",
+        source_type="website",
+        dimension="website",
+        extracted_statement="The pricing page lists Pro at $49 per month.",
+        classification="observed",
+        verification_status="unverified",
+    )
+    db.add(evidence)
+    db.commit()
+    db.refresh(evidence)
+
+    draft = IntelligenceReportDraft(
+        executive_summary="Pro costs $49 per month.",
+        sections=ReportSections(),
+        findings=[
+            ReportFinding(
+                title="Recorded pricing",
+                kind="fact",
+                description="Pro costs $49 per month.",
+                evidence_ids=[evidence.id],
+                confidence=0.6,
+            )
+        ],
+        confidence=0.5,
+    )
+    monkeypatch.setattr(
+        report_module,
+        "generate_structured",
+        lambda *args, **kwargs: StructuredResult(draft, Usage(1, 1, "test-model"), "test-model"),
+    )
+    # Ownership moves to another worker before the report transaction.
+    run.worker_id = "new-worker"
+    run.lease_expires_at = utc_now() + timedelta(minutes=5)
+    db.commit()
+
+    with pytest.raises(ReportGenerationError, match="ownership changed"):
+        generate_run_report(
+            db,
+            run,
+            commit_guard=lambda session: jobs._lock_owned_run(session, run.id, WORKER) is not None,
+        )
+
+    assert db.execute(select(IntelligenceReport).where(IntelligenceReport.run_id == run.id)).scalars().all() == []
+
+
+def test_retry_discards_its_result_after_a_takeover_during_fetch(db, monkeypatch):
+    monkeypatch.setattr(jobs, "SessionLocal", TestSessionLocal)
+    monkeypatch.setattr(jobs, "threading", type("T", (), {"Thread": _SyncThread}))
+    monkeypatch.setattr(jobs, "fetch_robots_policy", lambda url: type("P", (), {"allows": lambda self, target: True})())
+    company = make_company(db)
+    run = ResearchRun(company_id=company.id, source_url="https://8.8.8.8/", status="partially_completed")
+    db.add(run)
+    db.flush()
+    page = ResearchPage(run_id=run.id, url="https://8.8.8.8/retry-takeover", status="failed")
+    db.add(page)
+    db.commit()
+
+    def fetch_with_takeover(url, **kwargs):
+        session = TestSessionLocal()
+        try:
+            row = session.get(ResearchRun, run.id)
+            row.worker_id = "new-worker"
+            row.lease_expires_at = utc_now() + timedelta(minutes=5)
+            session.commit()
+        finally:
+            session.close()
+        return "<html><title>Retry</title><p>" + LONG_TEXT + "</p></html>", url
+
+    monkeypatch.setattr(jobs, "fetch_text", fetch_with_takeover)
+
+    jobs.retry_failed_page(db, run.id, page.id, company.id)
+
+    db.expire_all()
+    stored = db.get(ResearchPage, page.id)
+    assert stored.status == "pending"  # the stale retry wrote nothing
+    assert stored.extracted_text is None
 
 
 def test_should_stop_halts_further_work():
