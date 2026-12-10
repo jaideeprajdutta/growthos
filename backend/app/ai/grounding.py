@@ -180,6 +180,31 @@ _NEGATED_EXISTENCE_RE = re.compile(
     r"\bno\b[^.;]{0,90}\b(exists|programme|program|feature|integration|option|tool|alternative|support|capability|product|service|market)\b",
     re.IGNORECASE,
 )
+#: Absolute claims with a company subject. Deliberately syntactic and narrow:
+#: it does not fire on evidence-corpus limitations (those are skipped earlier)
+#: and qualified statements ("reportedly", "according to the evidence") pass.
+_COMPANY_ABSOLUTE_RE = re.compile(
+    # The company has no/never/not <claim noun>
+    r"\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,60}?"
+    r"\b(?:has|have|had)\b[^.;]{0,25}?\b(?:no|never|not)\b[^.;]{0,30}?"
+    r"\b(?:funding|competitors?|customers?|revenue|product updates?|announced|launched)\b"
+    # The company does not have any <claim noun>
+    r"|\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,60}?"
+    r"\b(?:does not have|did not have|doesn't have|didn't have)\b[^.;]{0,25}?\bany\b[^.;]{0,30}?"
+    r"\b(?:funding|competitors?|customers?|revenue|product updates?)\b"
+    # There are no competitors/alternatives
+    r"|\bthere\s+(?:are|is|were|was)\s+(?:currently\s+|presently\s+)?no\b[^.;]{0,30}?"
+    r"\b(?:competitors?|alternatives?)\b"
+    # We operate/serve/sell exclusively|solely|only
+    r"|\b(?:the company|the business|we)\b[^.;]{0,60}?"
+    r"\b(?:operates?|serves?|sells?|does business)\b[^.;]{0,30}?"
+    r"\b(?:exclusively|solely|only)\b"
+    # We exclusively|solely|only operate/serve/sell
+    r"|\b(?:the company|the business|we)\b[^.;]{0,60}?"
+    r"\b(?:exclusively|solely|only)\b[^.;]{0,30}?"
+    r"\b(?:operates?|serves?|sells?)\b",
+    re.IGNORECASE,
+)
 # "The evidence contains no market share data" is a limitation statement, not
 # a negative claim about the company. Genuine "no X exists" claims do not
 # mention evidence/data and are still flagged.
@@ -369,6 +394,8 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
         if _has_absolute_claim(lowered) and not _is_qualified(lowered):
             _flag(sentence)
         if _NEGATED_EXISTENCE_RE.search(lowered) and not _is_qualified(lowered):
+            _flag(sentence)
+        if _COMPANY_ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)
 
     return unsupported

@@ -317,6 +317,45 @@ def test_corpus_date_stripping_does_not_apply_to_company_claims():
         assert _without_corpus_dates(claim) == claim
 
 
+def test_company_absolute_company_claims_are_rejected():
+    rejected = [
+        "The company has no funding.",
+        "The company has never announced a product update.",
+        "There are no competitors.",
+        "The company operates exclusively in India.",
+        "The company had no funding.",
+        "The company does not have any funding.",
+        "The company has not announced a product update.",
+        "We have never launched a product update.",
+        "There were no competitors.",
+        "There are currently no alternatives.",
+        "The business serves exclusively enterprise customers.",
+        "The company exclusively operates in India.",
+        "We sell only to enterprise customers.",
+    ]
+    for text in rejected:
+        assert find_unsupported_claims(text, []) != [], text
+
+
+def test_company_absolute_rules_spare_corpus_limitations_and_qualified_claims():
+    accepted = [
+        "The evidence contains no information about funding.",
+        "The evidence never mentions competitors.",
+        "The research did not cover product updates.",
+        "No funding information was found in the sources.",
+        "The company reportedly has no funding.",
+        "According to the evidence, there are no competitors.",
+        "The evidence is exclusively from the company website.",
+        "The company operates in India, the US and the UK.",
+        "The company serves enterprise customers.",
+        "We have funding from two investors.",
+        "The research evidence exclusively covers public pages.",
+        "The evidence observed on 2026-12-10 contains no information regarding recent corporate developments, funding rounds, strategic announcements, or product updates.",
+    ]
+    for text in accepted:
+        assert find_unsupported_claims(text, []) == [], text
+
+
 def test_corpus_dates_are_not_persisted_as_numeric_fingerprints():
     fingerprint = classify_unsupported_claim(
         "The evidence observed on 2026-12-10 shows revenue of $92B.", []
