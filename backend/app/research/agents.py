@@ -14,6 +14,7 @@ crawler, and the pool fetches each URL once no matter how many agents find it.
 The AI layer can summarise this evidence later; it never invents findings.
 """
 
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,6 +24,7 @@ from urllib.parse import urlparse
 from app.ai.client import ImageInput
 from app.research.crawler import CrawledPage, crawl_site, normalize_url
 from app.research.discovery import DiscoveryResult, SearchHit, discover_sources
+from app.research.errors import user_safe_detail
 from app.research.extractor import extract_page_content
 from app.research.extractors import extract_pdf, is_pdf
 from app.research.robots import fetch_robots_policy
@@ -35,6 +37,8 @@ DEFAULT_TIME_BUDGET = 90.0
 # for evidence, and it is skipped when the run is nearly out of time.
 MAX_VISION_IMAGES_PER_DOCUMENT = 3
 MIN_VISION_SECONDS = 5.0
+
+logger = logging.getLogger("growthos.research.agents")
 
 NEWS_HINTS = ("news", "press", "blog", "update", "announcement", "media", "release")
 MARKET_HINTS = ("about", "customer", "industry", "solution", "use-case", "case-stud", "sector")
@@ -183,6 +187,8 @@ class _Pool:
         known_urls: set[str] | None = None,
         vision_analyzer=None,
         max_vision_images: int = MAX_VISION_IMAGES_PER_DOCUMENT,
+        should_stop=None,
+        prior_pages: list[tuple[CrawledPage, str]] | None = None,
     ) -> None:
         self.source_url = normalize_url(source_url)
         self.host = _host(self.source_url)
@@ -193,6 +199,7 @@ class _Pool:
         self.max_pages = max_pages
         self._clock = clock
         self._deadline = clock() + time_budget_seconds
+        self._should_stop = should_stop or (lambda: False)
         self._fetcher = fetcher
         self._robots = robots
         self._extractor = extractor
@@ -206,6 +213,13 @@ class _Pool:
         self._seen: set[str] = {normalize_url(url) for url in (known_urls or set())}
         self._policies: dict[str, object] = {}
         self.pages: list[tuple[CrawledPage, str]] = []
+        # Rehydrated pages carry their persisted text and links, so downstream
+        # agents keep the dependency graph after a process restart.
+        for page, agent in prior_pages or []:
+            key = normalize_url(page.url)
+            self._seen.add(key)
+            if len(self.pages) < self.max_pages:
+                self.pages.append((page, agent))
 
     def is_company_host(self, url: str) -> bool:
         return _host(url) == self.host
@@ -214,16 +228,28 @@ class _Pool:
         return max(0.0, self._deadline - self._clock())
 
     def has_budget(self) -> bool:
-        return len(self.pages) < self.max_pages and self.remaining_seconds() > 0
+        return (
+            not self._should_stop()
+            and len(self.pages) < self.max_pages
+            and self.remaining_seconds() > 0
+        )
+
+    def stopped(self) -> bool:
+        return self._should_stop()
 
     def register(self, page: CrawledPage, agent: str) -> None:
         with self._lock:
-            self._seen.add(normalize_url(page.url))
+            key = normalize_url(page.url)
+            if key in self._seen:
+                return
+            self._seen.add(key)
             # A resumed crawl may revisit known pages; never grow past the cap.
             if len(self.pages) < self.max_pages:
                 self.pages.append((page, agent))
 
     def claim(self, url: str) -> bool:
+        if self._should_stop():
+            return False
         with self._lock:
             key = normalize_url(url)
             if key in self._seen or len(self._seen) >= self.max_pages:
@@ -241,6 +267,8 @@ class _Pool:
 
     def run_discovery(self) -> list[str]:
         """Discover external sources once; every agent shares the outcome."""
+        if self._should_stop():
+            return []
         try:
             result = self._discover(self.company_name, self.source_url)
         except Exception:  # discovery is best effort, never fatal
@@ -315,6 +343,8 @@ class _Pool:
 
     def fetch(self, url: str, agent: str) -> CrawledPage | None:
         """Fetch one URL unless another agent already claimed it."""
+        if self._should_stop():
+            return None
         normalized = normalize_url(url)
         if not self.claim(normalized):
             return None
@@ -358,7 +388,8 @@ class _Pool:
                 summary = extracted.summary or None
                 words = len(extracted.text.split())
         except Exception as exc:  # one bad source never aborts an agent
-            detail = str(exc)[:300] or "Fetch failed."
+            logger.warning("Fetch failed for %s (%s): %s", normalized, type(exc).__name__, str(exc)[:300])
+            detail = user_safe_detail(exc, "The source could not be fetched.")
         page = CrawledPage(
             url=normalized,
             status=status,
@@ -535,15 +566,17 @@ def run_research(
     on_agent_started=None,
     vision_analyzer=None,
     max_vision_images: int = MAX_VISION_IMAGES_PER_DOCUMENT,
+    should_stop=None,
+    prior_pages: list[tuple[CrawledPage, str]] | None = None,
 ) -> ResearchOutcome:
     """Run the five agents: crawl the site first, then discover in parallel.
 
     ``completed_agents`` and ``known_urls`` make the call resumable: finished
     agents are skipped and already-collected URLs are never fetched again.
-    ``on_agent_done`` is invoked as each agent finishes so callers can persist
-    a checkpoint instead of waiting for the whole run. ``vision_analyzer`` is
-    optional: when omitted (or when it fails) embedded images are simply not
-    interpreted and text research continues.
+    ``on_agent_done`` receives ``(outcome, pages_for_that_agent)`` as each agent
+    finishes so callers can persist durable output before recording completion.
+    ``vision_analyzer`` is optional: when omitted (or when it fails) embedded
+    images are simply not interpreted and text research continues.
     """
     pool = _Pool(
         source_url,
@@ -559,13 +592,17 @@ def run_research(
         known_urls=known_urls,
         vision_analyzer=vision_analyzer,
         max_vision_images=max_vision_images,
+        should_stop=should_stop,
+        prior_pages=prior_pages,
     )
     outcomes: list[AgentOutcome] = []
 
     def record(outcome: AgentOutcome) -> None:
         outcomes.append(outcome)
         if on_agent_done is not None:
-            on_agent_done(outcome)
+            # The agent's own pages are handed over so the caller can persist
+            # them durably before marking the agent completed.
+            on_agent_done(outcome, pool.pages_for(outcome.key))
 
     def start(spec: AgentSpec) -> None:
         if on_agent_started is not None:
@@ -587,8 +624,9 @@ def run_research(
         start(AGENTS[0])
         record(_run_agent(AGENTS[0], pool, crawler))
     # Discover external sources once, before the parallel discovery agents.
-    pool.run_discovery()
-    pending = [spec for spec in AGENTS[1:] if spec.key not in completed_agents]
+    if not pool.stopped():
+        pool.run_discovery()
+    pending = [spec for spec in AGENTS[1:] if spec.key not in completed_agents and not pool.stopped()]
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="research-agent") as executor:
         futures = [executor.submit(run_pending, spec) for spec in pending]
         for future in as_completed(futures):

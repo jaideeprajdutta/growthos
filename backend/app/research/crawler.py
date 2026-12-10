@@ -1,10 +1,12 @@
 """Site crawler: BFS over a website's public pages, resilient to failures."""
 
+import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse, urlunsplit
 
+from app.research.errors import user_safe_detail
 from app.research.extractor import extract_page_content
 from app.research.robots import RobotsPolicy, fetch_robots_policy
 from app.research.sitemap import parse_sitemap
@@ -13,6 +15,8 @@ from app.research.url_safety import fetch_text
 DEFAULT_MAX_PAGES = 30
 DEFAULT_MAX_DEPTH = 3
 MAX_TEXT_CHARS = 20_000
+
+logger = logging.getLogger("growthos.research.crawler")
 
 # Paths that rarely carry useful company evidence (auth walls, carts).
 LOW_VALUE_PATHS = (
@@ -172,7 +176,8 @@ def crawl_site(
                             internal_links.append(normalized_link)
             except Exception as exc:
                 duration_ms = int((time.perf_counter() - started) * 1000)
-                status_detail = str(exc)[:500] or "Fetch failed."
+                logger.warning("Crawl failed for %s (%s): %s", normalized, type(exc).__name__, str(exc)[:300])
+                status_detail = user_safe_detail(exc, "The page could not be fetched.")
 
         pages.append(
             CrawledPage(

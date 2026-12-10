@@ -21,8 +21,10 @@ from app.models import Company, Evidence, ResearchPage, ResearchRun, User, utc_n
 from app.repositories import evidence_repository
 from app.research.agents import AGENTS, AGENT_BY_KEY, run_research
 from app.research.crawler import crawl_site
+from app.research.crawler import CrawledPage
 from app.research.discovery import discover_sources
 from app.research import ownership
+from app.research.errors import user_safe_detail
 from app.research.extractor import extract_page_content
 from app.research.report import generate_run_report
 from app.research.robots import fetch_robots_policy
@@ -39,6 +41,183 @@ INTERRUPTED_MESSAGE = "Research was interrupted by a server restart. Start a new
 PAUSED_MESSAGE = "Research was paused by a server restart. Resume it to continue where it stopped."
 
 
+def persist_agent_output(
+    run_id: str,
+    agent_key: str,
+    crawled_pages: list,
+    session_factory=None,
+    lease_guard=None,
+) -> dict:
+    """Persist one agent's pages and evidence and verify they are durable.
+
+    The caller may mark the agent completed only when ``persisted`` is True.
+    Persistence is idempotent: an existing page row is reused and evidence is
+    upserted on its unique (run_id, source_url) key.
+    """
+    if lease_guard is not None and not lease_guard():
+        return {
+            "persisted": False,
+            "pages": 0,
+            "evidence": 0,
+            "detail": "Worker no longer owns this run; nothing was written.",
+        }
+    unique: dict[str, object] = {}
+    for page in crawled_pages or []:
+        unique.setdefault(page.url, page)
+    if not unique:
+        return {"persisted": True, "pages": 0, "evidence": 0, "detail": None}
+
+    session = (session_factory or SessionLocal)()
+    try:
+        run = session.get(ResearchRun, run_id)
+        if run is None:
+            return {"persisted": False, "pages": 0, "evidence": 0, "detail": "The research run no longer exists."}
+        expected_evidence = 0
+        for page in unique.values():
+            page_row = session.execute(
+                select(ResearchPage).where(
+                    ResearchPage.run_id == run_id, ResearchPage.url == page.url
+                )
+            ).scalar_one_or_none()
+            values = {
+                "status": page.status,
+                "status_detail": page.status_detail,
+                "title": page.title,
+                "extracted_text": page.text,
+                "word_count": page.word_count,
+                "duration_ms": page.duration_ms,
+                "agent_key": agent_key,
+                "links_json": page.links or None,
+            }
+            if page.status == "scanned":
+                values["extracted_at"] = utc_now()
+            if page_row is None:
+                page_row = ResearchPage(run_id=run_id, url=page.url, **values)
+                try:
+                    with session.begin_nested():
+                        session.add(page_row)
+                        session.flush()
+                except IntegrityError:
+                    # Another agent persisted the same URL first: reuse it.
+                    page_row = session.execute(
+                        select(ResearchPage).where(
+                            ResearchPage.run_id == run_id, ResearchPage.url == page.url
+                        )
+                    ).scalar_one()
+            else:
+                # Never downgrade a scanned page; fill missing provenance.
+                for field, value in values.items():
+                    if field == "status" and page_row.status == "scanned":
+                        continue
+                    if getattr(page_row, field, None) in (None, "") and value not in (None, ""):
+                        setattr(page_row, field, value)
+                if page_row.agent_key is None:
+                    page_row.agent_key = agent_key
+                if not page_row.links_json and page.links:
+                    page_row.links_json = page.links
+
+            has_text_evidence = (
+                page.word_count >= MIN_EVIDENCE_WORDS and len(page.text or "") >= MIN_EVIDENCE_CHARS
+            )
+            if page.status == "scanned" and (has_text_evidence or page.image_analyses):
+                expected_evidence += 1
+                source_type = AGENT_BY_KEY[agent_key].source_type if agent_key in AGENT_BY_KEY else "website"
+                evidence_repository.create_page_evidence(
+                    session,
+                    run=run,
+                    page=page_row,
+                    statement=page.summary,
+                    source_type=source_type,
+                    agent=agent_key,
+                    discovery=page.discovery,
+                    image_analyses=page.image_analyses or None,
+                    image_analysis_detail=page.vision_detail,
+                    classification="observed" if has_text_evidence else "interpreted",
+                )
+        session.commit()
+
+        urls = list(unique)
+        page_count = int(
+            session.execute(
+                select(func.count(ResearchPage.id)).where(
+                    ResearchPage.run_id == run_id, ResearchPage.url.in_(urls)
+                )
+            ).scalar_one()
+            or 0
+        )
+        evidence_count = int(
+            session.execute(
+                select(func.count(Evidence.id)).where(
+                    Evidence.run_id == run_id, Evidence.source_url.in_(urls)
+                )
+            ).scalar_one()
+            or 0
+        )
+        persisted = page_count == len(urls) and evidence_count >= expected_evidence
+        return {
+            "persisted": persisted,
+            "pages": page_count,
+            "evidence": evidence_count,
+            "detail": None
+            if persisted
+            else "Some collected pages or evidence were not durably saved; the agent will be retried.",
+        }
+    except Exception:
+        session.rollback()
+        logger.exception("Could not persist research output for agent %s", agent_key)
+        return {
+            "persisted": False,
+            "pages": 0,
+            "evidence": 0,
+            "detail": "Collected research could not be saved. It will be retried on resume.",
+        }
+    finally:
+        session.close()
+
+
+def merge_agent_checkpoint(
+    run_id: str,
+    entry: dict,
+    session_factory=None,
+    lease_guard=None,
+) -> bool:
+    """Merge one agent checkpoint under a row lock so concurrent agents cannot lose updates.
+
+    Returns False when the run is gone, the lease is no longer valid, or the
+    write failed. A failed checkpoint is logged, never raised: it must not abort
+    the agents or discard pages they already fetched.
+    """
+    if lease_guard is not None and not lease_guard():
+        logger.warning("Skipped agent checkpoint %s: worker no longer owns the run", entry.get("key"))
+        return False
+    session = (session_factory or SessionLocal)()
+    try:
+        # Row lock serialises parallel agent completions on PostgreSQL; SQLite
+        # (tests) serialises writers at the database level.
+        run = session.execute(
+            select(ResearchRun).where(ResearchRun.id == run_id).with_for_update()
+        ).scalar_one_or_none()
+        if run is None:
+            return False
+        state = dict(run.config_json or {})
+        entries = {
+            item.get("key"): item
+            for item in state.get("agents", [])
+            if isinstance(item, dict) and item.get("key")
+        }
+        entries[entry["key"]] = entry
+        state["agents"] = [entries[agent.key] for agent in AGENTS if agent.key in entries]
+        run.config_json = state
+        session.commit()
+        return True
+    except Exception:
+        session.rollback()
+        logger.exception("Could not persist research agent checkpoint %s", entry.get("key"))
+        return False
+    finally:
+        session.close()
+
+
 def _crawl_for_agents(url: str, **options: object):
     """Adapter so ``jobs.crawl_site`` stays the single crawl entry point.
 
@@ -52,6 +231,40 @@ def _crawl_for_agents(url: str, **options: object):
         if key in ("max_pages", "max_depth", "time_budget_seconds")
     }
     return crawl_site(url, **allowed)
+
+
+def _recover_run(run: ResearchRun) -> str | None:
+    """Pause or fail one run only when no live worker lease exists."""
+    if run is None or run.status not in ACTIVE_STATUSES:
+        return None
+    if ownership.has_live_lease(run):
+        return None
+    if (run.config_json or {}).get("agents"):
+        run.status = "paused"
+        run.error_message = PAUSED_MESSAGE
+        # An agent interrupted mid-flight is not running any more.
+        state = dict(run.config_json or {})
+        state["agents"] = [
+            {
+                **entry,
+                "status": "pending",
+                "detail": "Interrupted by a server restart; will run on resume.",
+                "completedAt": entry.get("completedAt"),
+            }
+            if isinstance(entry, dict) and entry.get("status") == "running"
+            else entry
+            for entry in state.get("agents", [])
+        ]
+        run.config_json = state
+        result = "paused"
+    else:
+        run.status = "failed"
+        run.error_message = INTERRUPTED_MESSAGE
+        result = "failed"
+    run.worker_id = None
+    run.lease_expires_at = None
+    run.finished_at = utc_now()
+    return result
 
 
 def recover_interrupted_runs() -> int:
@@ -72,42 +285,37 @@ def recover_interrupted_runs() -> int:
             run = db.execute(
                 select(ResearchRun).where(ResearchRun.id == run_id).with_for_update()
             ).scalar_one_or_none()
-            if run is None or run.status not in ACTIVE_STATUSES:
-                continue
-            if ownership.has_live_lease(run):
-                continue  # another process is actively working: never pause it
-            if (run.config_json or {}).get("agents"):
-                run.status = "paused"
-                run.error_message = PAUSED_MESSAGE
-                # An agent interrupted mid-flight is not running any more.
-                # Mark it pending so the UI stays truthful and resume runs it.
-                state = dict(run.config_json or {})
-                state["agents"] = [
-                    {
-                        **entry,
-                        "status": "pending",
-                        "detail": "Interrupted by a server restart; will run on resume.",
-                        "completedAt": entry.get("completedAt"),
-                    }
-                    if isinstance(entry, dict) and entry.get("status") == "running"
-                    else entry
-                    for entry in state.get("agents", [])
-                ]
-                run.config_json = state
+            result = _recover_run(run)
+            if result == "paused":
                 paused += 1
-            else:
-                run.status = "failed"
-                run.error_message = INTERRUPTED_MESSAGE
+            elif result == "failed":
                 failed += 1
-            run.worker_id = None
-            run.lease_expires_at = None
-            run.finished_at = utc_now()
         db.commit()
         if paused or failed:
             logger.warning("Recovered interrupted research runs: %s paused, %s failed", paused, failed)
         return paused + failed
     finally:
         db.close()
+
+
+def recover_stale_runs_for_company(db: Session, company_id: str) -> int:
+    """Recover dead runs on a legitimate request, without a background reaper.
+
+    A thread that died while the process stayed alive leaves a ``running`` row
+    whose lease has expired. Recovering it here (under row locks) prevents it
+    from blocking new research forever. Runs with a live heartbeat are left
+    untouched.
+    """
+    runs = db.execute(
+        select(ResearchRun)
+        .where(ResearchRun.company_id == company_id, ResearchRun.status.in_(ACTIVE_STATUSES))
+        .with_for_update()
+    ).scalars().all()
+    recovered = sum(1 for run in runs if _recover_run(run))
+    if recovered:
+        db.commit()
+        logger.warning("Recovered %s stale research run(s) for company %s", recovered, company_id[:8])
+    return recovered
 
 
 def start_research_job(
@@ -119,6 +327,9 @@ def start_research_job(
     """Create a ``pending`` ResearchRun and start background execution; returns the run id."""
     db = SessionLocal()
     try:
+        # A dead thread while the process stayed alive would otherwise block
+        # this company forever. Live leases are never touched.
+        recover_stale_runs_for_company(db, company_id)
         active = db.execute(
             select(ResearchRun).where(
                 ResearchRun.company_id == company_id,
@@ -259,39 +470,48 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             for entry in config.get("agents", [])
             if isinstance(entry, dict) and entry.get("key")
         }
-        # A resumed run skips finished agents and pages a previous execution
-        # already collected.
-        completed_agents = {key for key, entry in persisted_agents.items() if entry.get("status") == "completed"}
+        # A resumed run skips an agent only when its checkpoint says its output
+        # was durably persisted. Legacy "completed" entries without the marker
+        # are rerun; idempotent page/evidence persistence prevents duplicates.
+        completed_agents = {
+            key
+            for key, entry in persisted_agents.items()
+            if entry.get("status") == "completed" and entry.get("outputPersistedAt")
+        }
         known_urls = set(
             db.execute(select(ResearchPage.url).where(ResearchPage.run_id == run.id)).scalars().all()
         )
+        prior_pages: list[tuple[CrawledPage, str]] = []
+        if resumed:
+            # Rebuild the dependency graph from PostgreSQL: text and links, not
+            # just the seen-URL set.
+            for row in db.execute(
+                select(ResearchPage)
+                .where(ResearchPage.run_id == run.id)
+                .order_by(ResearchPage.created_at, ResearchPage.id)
+            ).scalars().all():
+                prior_pages.append(
+                    (
+                        CrawledPage(
+                            url=row.url,
+                            status=row.status,
+                            status_detail=row.status_detail,
+                            title=row.title,
+                            text=row.extracted_text,
+                            word_count=row.word_count,
+                            duration_ms=row.duration_ms,
+                            links=list(row.links_json or []),
+                        ),
+                        row.agent_key or "website",
+                    )
+                )
 
-        def _merge_agent(entry: dict) -> None:
-            """Persist one agent entry immediately, merging with earlier agents.
+        def _lease_valid() -> bool:
+            return heartbeat is None or not heartbeat.lost.is_set()
 
-            A checkpoint failure is logged, never raised: it must not abort the
-            agents or discard the pages they already fetched.
-            """
-            session = SessionLocal()
-            try:
-                current = session.get(ResearchRun, run_id)
-                if current is None:
-                    return
-                state = dict(current.config_json or {})
-                entries = {
-                    item.get("key"): item
-                    for item in state.get("agents", [])
-                    if isinstance(item, dict) and item.get("key")
-                }
-                entries[entry["key"]] = entry
-                state["agents"] = [entries[agent.key] for agent in AGENTS if agent.key in entries]
-                current.config_json = state
-                session.commit()
-            except Exception:
-                session.rollback()
-                logger.exception("Could not persist research agent checkpoint %s", entry.get("key"))
-            finally:
-                session.close()
+        def _merge_agent(entry: dict) -> bool:
+            """Persist one agent entry under a row lock, never raising."""
+            return merge_agent_checkpoint(run_id, entry, lease_guard=_lease_valid)
 
         def checkpoint_started(spec) -> None:
             """Record that an agent really started, so the UI never guesses."""
@@ -310,22 +530,41 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 }
             )
 
-        def checkpoint(outcome) -> None:
-            """Persist one agent's finished state immediately."""
-            finished_at = utc_now()
-            _merge_agent(
-                {
-                    **outcome.as_dict(),
-                    "startedAt": (finished_at - timedelta(milliseconds=outcome.duration_ms)).isoformat(),
-                    "completedAt": finished_at.isoformat(),
-                }
+        def checkpoint(outcome, pages) -> None:
+            """Persist the agent's output durably, then record its finished state."""
+            if not _lease_valid():
+                return
+            persisted = persist_agent_output(
+                run_id, outcome.key, pages, lease_guard=_lease_valid
             )
+            finished_at = utc_now()
+            entry = {
+                **outcome.as_dict(),
+                "startedAt": (finished_at - timedelta(milliseconds=outcome.duration_ms)).isoformat(),
+                "completedAt": finished_at.isoformat(),
+            }
+            if persisted["persisted"]:
+                # Durability marker: resume may skip this agent only now.
+                entry["outputPersistedAt"] = utc_now().isoformat()
+                entry["outputPageCount"] = persisted["pages"]
+                entry["outputEvidenceCount"] = persisted["evidence"]
+            else:
+                if entry.get("status") != "failed":
+                    entry["status"] = "failed"
+                entry["detail"] = persisted["detail"] or (
+                    "Collected output could not be saved; it will be retried on resume."
+                )
+            _merge_agent(entry)
 
         def finalize_agent_states() -> None:
             """No agent may stay ``running`` once the run has stopped executing."""
+            if not _lease_valid():
+                return
             session = SessionLocal()
             try:
-                current = session.get(ResearchRun, run_id)
+                current = session.execute(
+                    select(ResearchRun).where(ResearchRun.id == run_id).with_for_update()
+                ).scalar_one_or_none()
                 if current is None:
                     return
                 state = dict(current.config_json or {})
@@ -372,14 +611,26 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                 # Optional: None when no provider is configured or none of the
                 # configured models can see images. Text research continues.
                 vision_analyzer=build_vision_analyzer(get_ai_client(), usage_guard=ai_guard),
+                should_stop=lambda: not _lease_valid(),
+                prior_pages=prior_pages,
             )
+            if not _lease_valid():
+                logger.warning("Research run %s lost its lease; not finalising", run_id[:8])
+                return
             # Reconcile with the actual outcomes: a checkpoint write can fail
             # mid-run, and the run must still end with the true agent statuses.
+            pages_by_agent: dict[str, list] = {}
+            for crawled, agent_key in outcome.pages:
+                pages_by_agent.setdefault(agent_key, []).append(crawled)
             for agent_outcome in outcome.agents:
-                checkpoint(agent_outcome)
+                checkpoint(agent_outcome, pages_by_agent.get(agent_outcome.key, []))
+            # Defensive sweep: a page must never be lost just because its agent
+            # outcome was missing from a partial/failed orchestration result.
+            reported_keys = {agent_outcome.key for agent_outcome in outcome.agents}
+            for agent_key, agent_pages in pages_by_agent.items():
+                if agent_key not in reported_keys:
+                    persist_agent_output(run_id, agent_key, agent_pages, lease_guard=_lease_valid)
             finalize_agent_states()
-            pages = [page for page, _agent in outcome.pages]
-            agent_by_url = {page.url: agent for page, agent in outcome.pages}
             if outcome.discovery is not None:
                 # Agent checkpoints were committed by other sessions while we
                 # ran. Reload first, or this write would erase them.
@@ -391,47 +642,6 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                     "diversity": outcome.discovery.diversity,
                 }
                 run.config_json = config
-            for crawled in pages:
-                if crawled.url in known_urls:
-                    # Never re-record a page (or duplicate its evidence) when a
-                    # resumed run sees a URL collected earlier.
-                    continue
-                known_urls.add(crawled.url)
-                agent_key = agent_by_url.get(crawled.url)
-                page_row = ResearchPage(
-                    run_id=run.id,
-                    url=crawled.url,
-                    status=crawled.status,
-                    status_detail=crawled.status_detail,
-                    title=crawled.title,
-                    extracted_text=crawled.text,
-                    word_count=crawled.word_count,
-                    extracted_at=utc_now() if crawled.status == "scanned" else None,
-                    duration_ms=crawled.duration_ms,
-                )
-                db.add(page_row)
-                db.flush()
-                if crawled.status == "scanned":
-                    has_text_evidence = (
-                        crawled.word_count >= MIN_EVIDENCE_WORDS
-                        and len(crawled.text or "") >= MIN_EVIDENCE_CHARS
-                    )
-                    if has_text_evidence or crawled.image_analyses:
-                        evidence_repository.create_page_evidence(
-                            db,
-                            run=run,
-                            page=page_row,
-                            statement=crawled.summary,
-                            source_type=AGENT_BY_KEY[agent_key].source_type if agent_key else "website",
-                            agent=agent_key,
-                            discovery=crawled.discovery,
-                            image_analyses=crawled.image_analyses or None,
-                            image_analysis_detail=crawled.vision_detail,
-                            # Image-only pages are interpretations, never
-                            # textual observations.
-                            classification="observed" if has_text_evidence else "interpreted",
-                        )
-                db.commit()
             # Status reflects everything collected for the run, not just this
             # execution, so a resumed run that adds nothing new stays accurate.
             total_pages = db.execute(
@@ -458,12 +668,27 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             # A database error leaves the session unusable: roll back, then
             # record the failure on a fresh load so completed work stays.
             db.rollback()
+            if not _lease_valid():
+                logger.warning("Research run %s lost its lease while failing; not writing", run_id[:8])
+                return
             run = db.get(ResearchRun, run_id) or run
             run.status = "failed"
-            run.error_message = str(exc)[:2000]
+            # Internal detail stays in the server log above.
+            run.error_message = (
+                "Research failed because of a server error. Collected evidence is safe; "
+                "resume the run or start a new one."
+            )
+        if not _lease_valid():
+            logger.warning("Research run %s lost its lease; not finalising", run_id[:8])
+            return
         run.finished_at = utc_now()
         db.commit()
-        if run.status in ("completed", "partially_completed") and run.requested_by_user_id and run.workspace_id:
+        if (
+            _lease_valid()
+            and run.status in ("completed", "partially_completed")
+            and run.requested_by_user_id
+            and run.workspace_id
+        ):
             user = db.get(User, run.requested_by_user_id)
             if user is not None:
                 analytics_service.track_record(
@@ -479,9 +704,10 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
                     },
                 )
 
-        if run.status in ("completed", "partially_completed") and get_ai_client() is not None:
+        if _lease_valid() and run.status in ("completed", "partially_completed") and get_ai_client() is not None:
             # Best effort: the research result is already committed above, so a
             # failed report never discards collected evidence.
+            db.refresh(run, ["config_json"])
             config = dict(run.config_json or {})
             try:
                 if ai_guard is not None:
@@ -492,8 +718,13 @@ def _execute_run(run_id: str, resumed: bool = False) -> None:
             except Exception as exc:
                 db.rollback()
                 logger.warning("Report generation failed for run %s: %s", run_id[:8], exc)
-                config["report"] = {"status": "failed", "detail": str(exc)[:300]}
+                config["report"] = {
+                    "status": "failed",
+                    "detail": "Report generation failed. The research evidence is safe.",
+                }
                 run = db.get(ResearchRun, run_id) or run
+                db.refresh(run, ["config_json"])
+                config = dict(run.config_json or {}) | {"report": config["report"]}
             run.config_json = config
             db.commit()
     finally:
@@ -535,11 +766,12 @@ def _refresh_run_status(db: Session, run: ResearchRun) -> None:
 
 
 def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -> ResearchPage:
-    """Re-fetch a failed page in the background without discarding old data.
+    """Re-fetch a failed page under the run's ownership lease.
 
-    The failed -> pending transition is a single conditional UPDATE, so two
-    retry submissions cannot both start a worker. Extracted text and evidence
-    are kept until the re-fetch actually succeeds.
+    The failed -> pending transition is a single conditional UPDATE, and the
+    retry worker holds the run lease for its duration, so it cannot race an
+    active research worker. Extracted text and evidence are kept until the
+    re-fetch actually succeeds.
     """
     run = db.get(ResearchRun, run_id)
     if run is None or run.company_id != company_id:
@@ -547,15 +779,24 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
     page = db.get(ResearchPage, page_id)
     if page is None or page.run_id != run_id:
         raise NotFoundError(f"Research page {page_id} not found.")
+    if page.status != "failed":
+        raise DomainValidationError("Only a failed research page can be retried.")
+    if ownership.has_live_lease(run):
+        raise DomainValidationError("The research run is still active; wait for it to finish before retrying a page.")
 
+    worker_id = ownership.current_worker_id()
+    if not ownership.acquire(db, run_id, worker_id):
+        raise DomainValidationError("The research run is owned by another worker; retry later.")
     claimed = db.execute(
         update(ResearchPage)
         .where(ResearchPage.id == page_id, ResearchPage.status == "failed")
         .values(status="pending", status_detail=None)
     ).rowcount
     if not claimed:
+        # Rolls back the lease claim as well: nothing was committed yet.
         db.rollback()
         raise DomainValidationError("Only a failed research page can be retried.")
+    run = db.get(ResearchRun, run_id) or run
     run.status = "running"
     run.finished_at = None
     run.error_message = None
@@ -603,7 +844,11 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
                     )
             except Exception as exc:
                 page2.status = "failed"
-                page2.status_detail = str(exc)[:500] or "Fetch failed."
+                page2.status_detail = user_safe_detail(exc, "The page could not be fetched.")
+                logger.exception("Retry failed for page %s", page_id[:8])
+            if not ownership.owns(run2, worker_id):
+                logger.warning("Retry worker lost the lease for run %s; not finalising", run_id[:8])
+                return
             _refresh_run_status(db2, run2)
             db2.commit()
         except Exception:
@@ -612,7 +857,18 @@ def retry_failed_page(db: Session, run_id: str, page_id: str, company_id: str) -
             db2.rollback()
             logger.exception("Retry worker failed for page %s", page_id[:8])
         finally:
+            try:
+                ownership.release(db2, run_id, worker_id)
+                db2.commit()
+            except Exception:
+                db2.rollback()
+                logger.exception("Could not release the retry lease for run %s", run_id[:8])
             db2.close()
 
-    threading.Thread(target=_retry, daemon=True, name=f"retry-{page_id[:8]}").start()
+    try:
+        threading.Thread(target=_retry, daemon=True, name=f"retry-{page_id[:8]}").start()
+    except Exception:
+        ownership.release(db, run_id, worker_id)
+        db.commit()
+        raise
     return page
