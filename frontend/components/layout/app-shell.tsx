@@ -160,9 +160,10 @@ function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boole
                   key={item.href}
                   href={item.href}
                   title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "group relative flex items-center gap-2.5 rounded-[0.3rem] text-[11.5px] font-semibold uppercase tracking-[0.055em] motion-colors",
+                    "group relative flex items-center gap-2.5 rounded-[var(--radius-xs)] text-[11.5px] font-semibold uppercase tracking-[0.055em] motion-colors",
                     collapsed ? "justify-center px-0 py-2.5" : "px-2.5 py-2.5",
                     active
                       ? "bg-fg text-bg"
@@ -640,7 +641,7 @@ function MobileNav({
                         aria-current={active ? "page" : undefined}
                         onClick={onClose}
                         className={cn(
-                          "flex min-h-11 items-center gap-3 rounded-[0.3rem] px-2.5 text-[12px] font-semibold uppercase tracking-[0.055em] motion-colors",
+                          "flex min-h-11 items-center gap-3 rounded-[var(--radius-xs)] px-2.5 text-[12px] font-semibold uppercase tracking-[0.055em] motion-colors",
                           active ? "bg-fg text-bg" : "text-fg-muted hover:bg-bg-raised hover:text-fg"
                         )}
                       >

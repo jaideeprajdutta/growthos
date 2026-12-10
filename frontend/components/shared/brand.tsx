@@ -16,13 +16,13 @@ export const BRAND_MARK_INTRINSIC = { width: 1536, height: 1024 } as const;
 
 const MARK_SIZES = {
   /** Default inline mark used by the editorial wordmark. */
-  inline: "h-8",
+  inline: "h-8 -mx-[15px]",
   /** Landing navbar and auth lockups. */
-  nav: "h-12 -mx-[23px]",
+  nav: "h-10 -mx-[19px]",
   /** Expanded dashboard sidebar. */
-  rail: "h-10 -mx-[19px]",
+  rail: "h-9 -mx-[17px]",
   /** Collapsed sidebar and mobile header. */
-  compact: "h-9 -mx-[17px]",
+  compact: "h-8 -mx-[15px]",
   /** Large authentication statement panel. */
   auth: "h-12 -mx-[23px]",
   /** Loading screens: mark only, centred. */
@@ -58,7 +58,7 @@ export function BrandMark({
       height={BRAND_MARK_INTRINSIC.height}
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : "auto"}
-      className={cn("w-auto max-w-none shrink-0", MARK_SIZES[size], className)}
+      className={cn("aspect-[3/2] w-auto max-w-none shrink-0 object-contain", MARK_SIZES[size], className)}
     />
   );
 }
@@ -93,7 +93,7 @@ export function BrandLockup({
             labelClassName
           )}
         >
-          Growth<span className="ml-[0.12em] text-hero-red">OS</span>
+          Growth<span className="ml-[0.12em]">OS</span>
         </span>
       ) : null}
     </span>

@@ -26,7 +26,10 @@
   /* Surfaces */
   --bg: var(--soot);
   --bg-deep: #0c0c0c;
+  --bg-sunken: #090909;
   --bg-raised: var(--press);
+  --bg-panel: #1a1917;
+  --bg-elevated: #211f1c;
   --bg-muted: #191817;
   --bg-sheet: var(--cream);
   --bg-bone: var(--bone);
@@ -47,6 +50,8 @@
 
   /* Rules */
   --line: #2d2a25;
+  --line-soft: #24211d;
+  --line-faint: #1d1b18;
   --line-strong: #46413a;
   --line-ink: #d9d6c2;
   --border: var(--line);
@@ -79,6 +84,11 @@
   --radius-sheet: 2.34375rem;
   --radius-card: 1rem;
   --radius-btn: 0.5rem;
+  --radius-xs: 0.3rem;
+  --radius-sm: 0.45rem;
+  --radius-md: 0.65rem;
+  --radius-lg: 1rem;
+  --radius-pill: 999px;
 
   /* Motion vocabulary: three speeds, one curve, one small distance.
      Components reference these through lib/motion.ts recipes. */
@@ -105,7 +115,10 @@
 
   --color-bg: var(--bg);
   --color-bg-deep: var(--bg-deep);
+  --color-bg-sunken: var(--bg-sunken);
   --color-bg-raised: var(--bg-raised);
+  --color-bg-panel: var(--bg-panel);
+  --color-bg-elevated: var(--bg-elevated);
   --color-bg-muted: var(--bg-muted);
   --color-bg-sheet: var(--bg-sheet);
   --color-bg-bone: var(--bg-bone);
@@ -123,6 +136,8 @@
   --color-fg-on-ink-muted: var(--fg-on-ink-muted);
 
   --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-faint: var(--line-faint);
   --color-line-strong: var(--line-strong);
   --color-line-ink: var(--line-ink);
   --color-border: var(--border);
@@ -179,6 +194,24 @@ body {
 ::selection {
   background: var(--hero-red);
   color: var(--cream);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li,
+dd {
+  text-wrap: pretty;
+}
+
+@media (min-width: 1024px) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -274,6 +307,25 @@ body {
   background: var(--bg-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+}
+
+/* Quiet panel: one step above the canvas without shouting. */
+.surface {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.surface-quiet {
+  background: var(--bg-muted);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+}
+
+.surface-inset {
+  background: var(--bg-deep);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
 }
 
 /* Hairline rule used to divide editorial sections. */
