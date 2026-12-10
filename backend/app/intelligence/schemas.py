@@ -5,6 +5,12 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 FindingsCategory = Literal["strength", "weakness", "gap"]
+ClaimType = Literal[
+    "verified_fact",
+    "evidence_backed_interpretation",
+    "hypothesis",
+    "recommendation",
+]
 Dimensions = Literal[
     "positioning", "product", "audience", "acquisition", "conversion", "retention", "monetisation", "competitive"
 ]
@@ -41,6 +47,14 @@ class IntelligenceFindingPayload(BaseModel):
     validation_method: str = Field(default="", max_length=4000)
     suggested_next_step: str = Field(default="", max_length=2000)
     evidence_ids: list[str] = Field(default_factory=list)
+    #: Epistemic classification. A verified fact requires cited evidence; a
+    #: hypothesis is explicitly unproven; a recommendation is a proposal.
+    claim_type: ClaimType = "evidence_backed_interpretation"
+    evidence_basis: str = Field(default="", max_length=3000)
+    why_it_matters: str = Field(default="", max_length=3000)
+    missing_information: str = Field(default="", max_length=3000)
+    recommended_experiment: str = Field(default="", max_length=3000)
+    success_criteria: str = Field(default="", max_length=2000)
 
 
 class IntelligenceSections(BaseModel):
@@ -65,3 +79,5 @@ class IntelligenceReportPayload(BaseModel):
     sections: IntelligenceSections = Field(default_factory=IntelligenceSections)
     profile_update: CompanyIntelligenceUpdatePayload = Field(default_factory=CompanyIntelligenceUpdatePayload)
     findings: list[IntelligenceFindingPayload] = Field(default_factory=list)
+    #: Explicit unknowns the evidence could not resolve.
+    research_gaps: list[str] = Field(default_factory=list)

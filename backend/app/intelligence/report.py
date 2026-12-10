@@ -49,6 +49,14 @@ FALLBACK_SUMMARY_SECTIONS = (
     "growth_diagnosis",
     "strategic_recommendations",
 )
+CLAIM_TYPES = ("verified_fact", "evidence_backed_interpretation", "hypothesis", "recommendation")
+#: Deterministic ceilings by epistemic type - a model cannot claim certainty.
+CONFIDENCE_CAPS = {
+    "verified_fact": 0.90,
+    "evidence_backed_interpretation": 0.75,
+    "hypothesis": 0.50,
+    "recommendation": 0.60,
+}
 
 
 def _valid_evidence_ids(db: Session, company_id: str) -> set[str]:
@@ -113,6 +121,60 @@ def _summary_from_sections(sections, section_statements: list[str]) -> str:
     return candidate
 
 
+def _research_gaps(payload: IntelligenceReportPayload, statements: list[str]) -> tuple[list[str], int]:
+    """Keep only gaps whose text introduces no unsupported number/absolute."""
+    kept: list[str] = []
+    rejected = 0
+    for raw in payload.research_gaps[:10]:
+        text = " ".join((raw or "").split())[:500]
+        if not text:
+            continue
+        if find_unsupported_claims(text, statements):
+            rejected += 1
+            continue
+        kept.append(text)
+    return kept, rejected
+
+
+def _epistemic_metadata(finding, valid_evidence_count: int) -> tuple[float, dict, dict | None]:
+    """Bound a finding's confidence by its epistemic type and evidence.
+
+    This is a deterministic ceiling, not a new probability estimate. The
+    model's own value is retained in metadata for audit.
+    """
+    model_type = finding.claim_type if finding.claim_type in CLAIM_TYPES else "evidence_backed_interpretation"
+    claim_type = model_type
+    downgrade = None
+    if claim_type in ("verified_fact", "evidence_backed_interpretation") and valid_evidence_count == 0:
+        claim_type = "hypothesis"
+        downgrade = {
+            "from": model_type,
+            "to": claim_type,
+            "reason": "No valid evidence was cited, so the claim was treated as a hypothesis.",
+        }
+    cap = CONFIDENCE_CAPS[claim_type]
+    if valid_evidence_count == 0:
+        cap = min(cap, 0.30)
+    model_confidence = max(0.0, min(1.0, float(finding.confidence)))
+    confidence = round(min(model_confidence, cap), 2)
+    missing = finding.missing_information
+    if claim_type == "hypothesis" and not missing:
+        missing = "Not specified by the model."
+    metadata = {
+        "claimType": claim_type,
+        "modelClaimType": model_type,
+        "evidenceBasis": finding.evidence_basis,
+        "whyItMatters": finding.why_it_matters,
+        "missingInformation": missing,
+        "recommendedExperiment": finding.recommended_experiment,
+        "successCriteria": finding.success_criteria,
+        "modelConfidence": model_confidence,
+        "confidenceCap": cap,
+        "downgradeReason": downgrade["reason"] if downgrade else "",
+    }
+    return confidence, metadata, downgrade
+
+
 def _grounding_issues(
     payload: IntelligenceReportPayload,
     section_evidence: list[Evidence],
@@ -158,6 +220,11 @@ def _grounding_issues(
             "root_cause_hypothesis",
             "validation_method",
             "suggested_next_step",
+            "evidence_basis",
+            "why_it_matters",
+            "missing_information",
+            "recommended_experiment",
+            "success_criteria",
         ):
             check("finding", str(index), getattr(finding, field_name, None), statements, finding.title)
     return issues
@@ -274,14 +341,27 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
         "- When a pricing model includes usage or transaction-based revenue, state that alongside any flat fee rather than calling it flat SaaS.",
         "- Mark assumptions and unverified causal links explicitly as assumptions or hypotheses.",
         "",
+        "## Epistemic standard (required)",
+        "Every finding must set claim_type to exactly one of:",
+        "- verified_fact: directly stated by the cited evidence; cite the evidence ids.",
+        "- evidence_backed_interpretation: an inference from cited evidence; explain the inference in evidence_basis.",
+        "- hypothesis: unproven; use missing_information and do not present it as established.",
+        "- recommendation: a proposed action derived from findings, not a fact about the company.",
+        "Findings that claim verified_fact or evidence_backed_interpretation without valid evidence ids will be downgraded.",
+        "Also fill evidence_basis, why_it_matters, missing_information, and - where justified - recommended_experiment and success_criteria.",
+        "Recommendations must name a measurable experiment and success criterion when the evidence supports one; otherwise say what must be measured first.",
+        "In recommended_experiment and success_criteria, name the metric and desired direction; do not invent numeric thresholds unless the evidence states them.",
+        "",
         "## Report sections",
         "Fill every field of the `sections` object with 2–4 evidence-grounded sentences:",
-        "- market_context: the market, demand and competitive context.",
-        "- competitive_landscape: how the company is positioned versus alternatives.",
-        "- growth_diagnosis: the most important growth constraints, ordered by expected impact.",
-        "- strategic_recommendations: concrete, prioritised next moves.",
-        "- risks_and_assumptions: what is uncertain, what must be validated, and which assumptions the analysis rests on.",
+        "- market_context: the market, customer segments and evidenced demand drivers. Do not assert market size without evidence.",
+        "- competitive_landscape: named alternatives only when the evidence names them; explain evidenced differentiation rather than generic claims.",
+        "- growth_diagnosis: the most important growth constraints, ordered by expected impact, each tied to a finding.",
+        "- strategic_recommendations: concrete, prioritised next moves. For each, say why it follows from a finding and - where evidence supports it - name a measurable experiment and success criterion.",
+        "- risks_and_assumptions: separate evidenced risks, untested assumptions and research gaps. State what would resolve each.",
+        "Also return research_gaps: a short list of the specific unknowns the evidence could not resolve.",
         "If the evidence does not cover a section, say so explicitly instead of inventing detail. Never leave a section empty.",
+        "Avoid generic filler ('focus on customers', 'improve marketing') and never state a causal relationship as proven without evidence.",
         "",
         "## Company identity",
         f"- Name: {company.name}",
@@ -430,6 +510,19 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
         if fallback_summary:
             payload = payload.model_copy(update={"executive_summary": fallback_summary})
             grounding_audit["summaryFallbackFromSections"] = True
+    section_statements = _statements(list(evidence_rows))
+    research_gaps, rejected_gaps = _research_gaps(payload, section_statements)
+    grounding_audit["rejectedResearchGaps"] = rejected_gaps
+    epistemic_downgrades: list[dict] = []
+    finding_metadata: list[dict] = []
+    for index, finding in enumerate(payload.findings):
+        valid_cited = [evidence_id for evidence_id in finding.evidence_ids if evidence_id in valid_ids]
+        confidence, metadata, downgrade = _epistemic_metadata(finding, len(valid_cited))
+        finding.confidence = confidence
+        finding_metadata.append(metadata)
+        if downgrade is not None:
+            epistemic_downgrades.append({"scope": f"finding:{index}", **downgrade})
+    grounding_audit["epistemicDowngrades"] = epistemic_downgrades
     if grounding_issues:
         logger.warning(
             "Intelligence grounding withheld %s unsupported claim(s): sections=%s summary=%s "
@@ -488,6 +581,7 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
         executive_summary=payload.executive_summary or None,
         sections=payload.sections.model_dump(),
         findings_count=len(payload.findings),
+        research_gaps=research_gaps or None,
         ai_usage_json={
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
@@ -499,7 +593,7 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     )
     db.add(report)
     db.flush()
-    for finding in payload.findings:
+    for index, finding in enumerate(payload.findings):
         db.add(
             IntelligenceFinding(
                 company_id=company_id,
@@ -515,6 +609,7 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
                 root_cause_hypothesis=finding.root_cause_hypothesis or None,
                 validation_method=finding.validation_method or None,
                 suggested_next_step=finding.suggested_next_step or None,
+                metadata_json=finding_metadata[index],
                 status="active",
             )
         )

@@ -68,6 +68,7 @@ class IntelligenceFindingOut(BaseModel):
     rootCauseHypothesis: Optional[str]
     validationMethod: Optional[str]
     suggestedNextStep: Optional[str]
+    metadata: Optional[dict] = None
     status: str
 
 
@@ -86,6 +87,7 @@ def intelligence_finding_out(finding: IntelligenceFinding) -> IntelligenceFindin
         rootCauseHypothesis=finding.root_cause_hypothesis,
         validationMethod=finding.validation_method,
         suggestedNextStep=finding.suggested_next_step,
+        metadata=finding.metadata_json,
         status=finding.status,
     )
 
@@ -100,6 +102,7 @@ class IntelligenceReportOut(BaseModel):
     sections: dict
     findings: list[IntelligenceFindingOut]
     findingsCount: int
+    researchGaps: list[str] = []
     aiUsageJson: Optional[dict]
 
 
@@ -114,5 +117,6 @@ def intelligence_report_out(report: IntelligenceReport, findings: list[Intellige
         sections=report.sections,
         findings=[intelligence_finding_out(finding) for finding in findings],
         findingsCount=report.findings_count,
+        researchGaps=report.research_gaps or [],
         aiUsageJson=report.ai_usage_json,
     )

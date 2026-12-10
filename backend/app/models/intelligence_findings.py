@@ -27,4 +27,7 @@ class IntelligenceFinding(Base, TimestampMixin):
     root_cause_hypothesis: Mapped[str | None] = mapped_column(Text, nullable=True)
     validation_method: Mapped[str | None] = mapped_column(Text, nullable=True)
     suggested_next_step: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Epistemic type, evidence basis, why it matters, missing information,
+    #: recommended experiment and success criteria. Nullable for older rows.
+    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="draft")

@@ -21,5 +21,7 @@ class IntelligenceReport(Base, TimestampMixin):
     executive_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     sections: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     findings_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Explicit unknowns the research could not resolve (JSON list of strings).
+    research_gaps: Mapped[list | None] = mapped_column(JSON, nullable=True)
     ai_usage_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
