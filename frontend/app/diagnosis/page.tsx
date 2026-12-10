@@ -420,6 +420,7 @@ function IntelligenceReportSection({ companyId }: { companyId: string }) {
       withheldSections?: string[];
       rejectedFindingCount?: number;
       clearedProfileFields?: string[];
+      summaryFallbackFromSections?: boolean;
     };
   } | null)?.grounding;
   return (
@@ -440,6 +441,7 @@ function IntelligenceReportSection({ companyId }: { companyId: string }) {
                   {grounding.withheldSections?.length ? ` Withheld sections: ${grounding.withheldSections.join(", ")}.` : ""}
                   {grounding.rejectedFindingCount ? ` Rejected findings: ${grounding.rejectedFindingCount}.` : ""}
                   {grounding.clearedProfileFields?.length ? ` Cleared profile fields: ${grounding.clearedProfileFields.join(", ")}.` : ""}
+                  {grounding.summaryFallbackFromSections ? " The executive summary was rebuilt only from grounded sections." : ""}
                   {" "}Nothing unverified was saved as fact.
                 </p>
               </div>

@@ -12,6 +12,7 @@ claims were unsupported. These tests pin the corrected behaviour:
 """
 
 from datetime import datetime, timedelta, timezone
+import json
 from unittest.mock import patch
 
 from sqlalchemy import select
@@ -199,6 +200,72 @@ def test_unsupported_profile_pricing_is_cleared(db):
     assert report.ai_usage_json["grounding"]["clearedProfileFields"] == ["pricing_model"]
 
 
+def test_unsupported_summary_is_replaced_by_grounded_section_fallback(db):
+    company = make_company(db, name="Fallback Co", website="https://fallback.example")
+    run = _run(db, company)
+    _evidence(db, company, run, "https://fallback.example/pricing", "Pro costs $49 per month.")
+
+    report = _generate(
+        db,
+        company,
+        _payload(
+            summary="Growth costs $999 per month.",
+            sections=IntelligenceSections(
+                market_context="Pro costs $49 per month.",
+                growth_diagnosis="The pricing page lists a Pro plan.",
+            ),
+        ),
+    )
+
+    assert report.executive_summary != WITHHELD_SUMMARY
+    assert report.executive_summary.startswith("Market context:")
+    assert "$49" in report.executive_summary
+    assert "Growth diagnosis:" in report.executive_summary
+    assert "$999" not in report.executive_summary
+    audit = report.ai_usage_json["grounding"]
+    assert audit["summaryWithheld"] is True
+    assert audit["summaryFallbackFromSections"] is True
+
+
+def test_valid_summary_is_preserved(db):
+    company = make_company(db, name="Valid Summary Co", website="https://valid.example")
+    run = _run(db, company)
+    _evidence(db, company, run, "https://valid.example/pricing", "Pro costs $49 per month.")
+
+    report = _generate(db, company, _payload(summary="Pro costs $49 per month."))
+
+    assert report.executive_summary == "Pro costs $49 per month."
+    audit = report.ai_usage_json["grounding"]
+    assert audit["summaryWithheld"] is False
+    assert audit["summaryFallbackFromSections"] is False
+
+
+def test_claim_fingerprints_are_sanitized(db):
+    company = make_company(db, name="Fingerprint Co", website="https://fingerprint.example")
+    run = _run(db, company)
+    _evidence(db, company, run, "https://fingerprint.example/pricing", "Pro costs $49 per month.")
+
+    report = _generate(
+        db,
+        company,
+        _payload(
+            summary="Growth costs $999 per month and is the best platform.",
+            profile=CompanyIntelligenceUpdatePayload(pricing_model="Growth costs $999 per month."),
+        ),
+    )
+
+    fingerprints = report.ai_usage_json["grounding"]["claimFingerprints"]
+    summary_print = next(item for item in fingerprints if item["scope"] == "summary:executive_summary")
+    assert summary_print["claimClass"] == "numeric+absolute"
+    assert summary_print["numericTokens"] == ["999|mo"]
+    profile_print = next(item for item in fingerprints if item["scope"] == "profile:pricing_model")
+    assert profile_print["claimClass"] == "numeric"
+    assert profile_print["numericTokens"] == ["999|mo"]
+    serialized = json.dumps(fingerprints)
+    for forbidden in ("$999", "Growth costs", "best platform"):
+        assert forbidden not in serialized
+
+
 def test_all_unsupported_content_still_persists_an_honest_report(db):
     company = make_company(db, name="Unsupported Co", website="https://unsupported.example")
 
@@ -223,5 +290,6 @@ def test_all_unsupported_content_still_persists_an_honest_report(db):
     assert all(report.sections[name] == WITHHELD_SECTION for name in report.sections)
     assert report.findings_count == 0
     assert report.ai_usage_json["grounding"]["unsupportedClaimCount"] >= 6
+    assert report.ai_usage_json["grounding"]["summaryFallbackFromSections"] is False
     assert "$999" not in str(report.sections)
     assert "$777" not in str(report.sections)

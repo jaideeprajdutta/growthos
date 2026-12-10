@@ -292,3 +292,31 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
 def validate_claims_grounded(text: str, supporting_statements: Sequence[str]) -> list[str]:
     """Public wrapper: return unsupported claims for ``text`` (empty when grounded)."""
     return find_unsupported_claims(text, supporting_statements)
+
+
+def classify_unsupported_claim(text: str, supporting_statements: Sequence[str]) -> dict:
+    """Sanitized fingerprint for one rejected claim.
+
+    Returns only a claim class and canonical numeric tokens - never the claim
+    text itself - so the audit can be persisted without storing AI free text.
+    """
+    supported = supporting_tokens(supporting_statements)
+    numeric = sorted(numeric_tokens(text) - supported)
+    absolute = False
+    for sentence in _claim_sentences(text):
+        lowered = sentence.lower()
+        if (
+            (_ABSOLUTE_RE.search(lowered) or _NEGATED_EXISTENCE_RE.search(lowered))
+            and not _is_qualified(lowered)
+        ):
+            absolute = True
+            break
+    if numeric and absolute:
+        claim_class = "numeric+absolute"
+    elif numeric:
+        claim_class = "numeric"
+    elif absolute:
+        claim_class = "absolute"
+    else:
+        claim_class = "other"
+    return {"claimClass": claim_class, "numericTokens": numeric, "absolute": absolute}

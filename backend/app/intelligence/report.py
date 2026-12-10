@@ -6,12 +6,13 @@ reference exists for the company (invalid references are flagged/filtered).
 """
 
 import logging
+import re
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.ai.grounding import find_unsupported_claims
+from app.ai.grounding import classify_unsupported_claim, find_unsupported_claims
 from app.ai.prompts import UNTRUSTED_EVIDENCE_INSTRUCTION
 from app.ai.structured import generate_structured
 from app.intelligence.schemas import CompanyIntelligenceUpdatePayload, IntelligenceReportPayload
@@ -34,6 +35,19 @@ WITHHELD_SECTION = (
 )
 WITHHELD_SUMMARY = (
     "The generated summary contained claims not supported by the recorded evidence and was withheld."
+)
+SECTION_LABELS = {
+    "market_context": "Market context",
+    "competitive_landscape": "Competitive landscape",
+    "growth_diagnosis": "Growth diagnosis",
+    "strategic_recommendations": "Strategic recommendations",
+    "risks_and_assumptions": "Risks and assumptions",
+}
+FALLBACK_SUMMARY_SECTIONS = (
+    "market_context",
+    "competitive_landscape",
+    "growth_diagnosis",
+    "strategic_recommendations",
 )
 
 
@@ -63,6 +77,42 @@ def _statements(rows: list[Evidence]) -> list[str]:
     return [text for text in (_evidence_statement(row) for row in rows) if text]
 
 
+def _first_sentence(text: str, limit: int = 400) -> str:
+    cleaned = " ".join((text or "").split())
+    if not cleaned:
+        return ""
+    match = re.search(r"(?<=[.!?])\s+", cleaned)
+    sentence = cleaned[: match.start() + 1] if match else cleaned
+    return sentence[:limit].strip()
+
+
+def _summary_from_sections(sections, section_statements: list[str]) -> str:
+    """Deterministic summary that only restates already-grounded sections.
+
+    Each part is a verbatim first sentence of a section that survived
+    grounding. The composed text is validated again before use; if it fails,
+    no summary is produced.
+    """
+    parts: list[str] = []
+    seen: set[str] = set()
+    for field_name in FALLBACK_SUMMARY_SECTIONS:
+        text = getattr(sections, field_name, "") or ""
+        if not text or text == WITHHELD_SECTION:
+            continue
+        sentence = _first_sentence(text)
+        key = sentence.lower()
+        if not sentence or key in seen:
+            continue
+        seen.add(key)
+        parts.append(f"{SECTION_LABELS[field_name]}: {sentence}")
+    if not parts:
+        return ""
+    candidate = " ".join(parts)[:4000]
+    if find_unsupported_claims(candidate, section_statements):
+        return ""
+    return candidate
+
+
 def _grounding_issues(
     payload: IntelligenceReportPayload,
     section_evidence: list[Evidence],
@@ -74,8 +124,19 @@ def _grounding_issues(
 
     def check(kind: str, key: str, text: str | None, statements: list[str], title: str | None = None) -> None:
         for claim in find_unsupported_claims(text or "", statements):
+            classification = classify_unsupported_claim(claim, statements)
             issues.append(
-                {"kind": kind, "key": key, "title": (title or key)[:200], "claim": claim}
+                {
+                    "kind": kind,
+                    "key": key,
+                    "title": (title or key)[:200],
+                    "claim": claim,
+                    "fingerprint": {
+                        "scope": f"{kind}:{key}",
+                        "claimClass": classification["claimClass"],
+                        "numericTokens": classification["numericTokens"],
+                    },
+                }
             )
 
     check("summary", "executive_summary", payload.executive_summary, section_statements)
@@ -157,12 +218,36 @@ def _sanitize_payload(
     audit = {
         "withheldSections": withheld_sections,
         "summaryWithheld": summary_withheld,
+        "summaryFallbackFromSections": False,
         "clearedProfileFields": cleared_profile_fields,
         "rejectedFindings": rejected_findings,
         "rejectedFindingCount": len(rejected_findings),
         "unsupportedClaimCount": len(issues),
+        "claimFingerprints": _claim_fingerprints(issues),
     }
     return sanitized, audit
+
+
+def _claim_fingerprints(issues: list[dict], limit: int = 50) -> list[dict]:
+    """Unique sanitized fingerprints: scope, claim class, numeric tokens only."""
+    fingerprints: list[dict] = []
+    seen: set[tuple] = set()
+    for issue in issues:
+        fingerprint = issue.get("fingerprint")
+        if not fingerprint:
+            continue
+        key = (
+            fingerprint["scope"],
+            fingerprint["claimClass"],
+            tuple(fingerprint["numericTokens"]),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        fingerprints.append(fingerprint)
+        if len(fingerprints) >= limit:
+            break
+    return fingerprints
 
 
 def _update_profile_fields(profile: CompanyIntelligenceProfile, update: CompanyIntelligenceUpdatePayload) -> None:
@@ -180,6 +265,7 @@ def build_intelligence_prompt(company: Company, profile: CompanyIntelligenceProf
         "",
         "## Grounding rules",
         "- Ground every factual claim in the evidence list. Do not invent prices, metrics, percentages, baselines, timelines or customer counts.",
+        "- The executive summary may ONLY restate claims already present in the report sections. It must not introduce a new number, price, customer name, metric or absolute claim.",
         "- Pricing claims must match a recorded price in the evidence exactly. If a plan's price is not in the evidence, say it is not recorded.",
         "- Any sentence with a number or absolute claim that the evidence does not support will be withheld from the saved report.",
         "- Do not convert stated intent or possibility (\"would\", \"can\", \"plans to\") into realized behavior or trust.",
@@ -337,13 +423,21 @@ def generate_intelligence_report(db: Session, company_id: str, force_refresh: bo
     }
     grounding_issues = _grounding_issues(payload, list(evidence_rows), evidence_for_grounding)
     payload, grounding_audit = _sanitize_payload(payload, grounding_issues)
+    if grounding_audit["summaryWithheld"]:
+        # Deterministic fallback: restate only sections that already survived
+        # grounding. It is re-validated inside _summary_from_sections.
+        fallback_summary = _summary_from_sections(payload.sections, _statements(list(evidence_rows)))
+        if fallback_summary:
+            payload = payload.model_copy(update={"executive_summary": fallback_summary})
+            grounding_audit["summaryFallbackFromSections"] = True
     if grounding_issues:
         logger.warning(
             "Intelligence grounding withheld %s unsupported claim(s): sections=%s summary=%s "
-            "profile=%s findings=%s",
+            "fallbackSummary=%s profile=%s findings=%s",
             len(grounding_issues),
             grounding_audit["withheldSections"],
             grounding_audit["summaryWithheld"],
+            grounding_audit["summaryFallbackFromSections"],
             grounding_audit["clearedProfileFields"],
             grounding_audit["rejectedFindingCount"],
         )
