@@ -11,7 +11,7 @@ def test_ai_status_reports_configuration(client):
     assert isinstance(body["configured"], bool)
     assert "provider" in body
     assert "model" in body
-    assert body["model_source"] in (None, "env", "default")
+    assert body["model_source"] in (None, "env", "provider-env", "default")
 
 
 class FakeStatusClient:
@@ -84,3 +84,18 @@ def test_resolve_model_maps_retired_gemini_to_current_model(monkeypatch):
 def test_resolve_model_keeps_valid_env_override(monkeypatch):
     monkeypatch.setattr(settings, "ai_model", "gemini-3.8-flash")
     assert ai_service.resolve_model("gemini") == ("gemini-3.8-flash", "env")
+
+
+def test_describe_model_explains_a_retired_gemini_substitution(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "ai_model", "gemini-2.5-flash")
+    diagnostics = ai_service.describe_model("gemini")
+    assert diagnostics == {
+        "model": "gemini-3.6-flash",
+        "source": "env",
+        "requested": "gemini-2.5-flash",
+        "note": (
+            "The configured Gemini model gemini-2.5-flash is retired for new API keys; "
+            "GrowthOS uses gemini-3.6-flash instead."
+        ),
+    }

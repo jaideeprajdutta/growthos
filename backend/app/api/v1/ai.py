@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from app.ai import get_ai_client
-from app.ai.service import resolve_model
+from app.ai.service import describe_model
 from app.schemas.ai import AIProviderStatusOut, AIStatusOut
 
 router = APIRouter(tags=["ai"])
@@ -18,6 +18,7 @@ def ai_status() -> AIStatusOut:
     order = list(capabilities)
     provider = order[0] if order else None
     model = client.model if client is not None else None
+    diagnostics = describe_model(provider) if client is not None and provider else {}
     tiers = client.tiers() if client is not None and hasattr(client, "tiers") else {}
     providers = [
         AIProviderStatusOut(
@@ -37,7 +38,9 @@ def ai_status() -> AIStatusOut:
         configured=client is not None,
         provider=provider,
         model=model,
-        model_source=resolve_model(provider)[1] if client is not None and provider else None,
+        model_source=diagnostics.get("source"),
+        requested_model=diagnostics.get("requested"),
+        model_note=diagnostics.get("note"),
         fallbackOrder=order,
         providers=providers,
     )

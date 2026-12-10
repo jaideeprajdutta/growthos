@@ -41,6 +41,8 @@ CIRCUIT_FAILURE_THRESHOLD = 3
 CIRCUIT_COOLDOWN_SECONDS = 60.0
 MIN_COOLDOWN_SECONDS = 2.0
 MAX_COOLDOWN_SECONDS = 900.0
+#: Do not start a retry that cannot plausibly finish inside the request budget.
+MIN_RETRY_WINDOW_SECONDS = 5.0
 
 # Providers often include a retry hint (Retry-After text, "try again in 10s").
 _RETRY_HINT_RE = re.compile(
@@ -92,6 +94,7 @@ class FailureKind(str, Enum):
     QUOTA = "quota"
     RATE_LIMIT = "rate_limit"
     TRANSIENT = "transient"
+    TIMEOUT = "timeout"
     AUTH = "auth"
     INVALID_OUTPUT = "invalid_output"
     UNKNOWN = "unknown"
@@ -109,7 +112,9 @@ def classify_failure(status_code: int | None, message: str) -> FailureKind:
     if status_code in (401, 403, 404):
         # Bad key or model not available to this key: another provider may work.
         return FailureKind.AUTH
-    if status_code is None or status_code >= 500 or status_code in (408, 409, 425):
+    if status_code in (408, 504):
+        return FailureKind.TIMEOUT
+    if status_code is None or status_code >= 500 or status_code in (409, 425):
         return FailureKind.TRANSIENT
     return FailureKind.UNKNOWN
 
@@ -122,6 +127,7 @@ FAILURE_COOLDOWNS: dict[str, float] = {
     FailureKind.RATE_LIMIT.value: 60.0,
     FailureKind.AUTH.value: 600.0,
     FailureKind.TRANSIENT.value: 30.0,
+    FailureKind.TIMEOUT.value: 30.0,
     FailureKind.INVALID_OUTPUT.value: 120.0,
     FailureKind.UNKNOWN.value: 60.0,
 }
@@ -306,14 +312,19 @@ class AIService:
                         # The circuit now has a cooldown: do not hammer a
                         # still-limited provider inside this request.
                         break
-                    self._sleep(self._backoff(attempt))
+                    pause = self._backoff(attempt)
+                    if remaining - pause < MIN_RETRY_WINDOW_SECONDS:
+                        failures.append(f"{entry.name}:deadline")
+                        break
+                    self._sleep(pause)
                     continue
                 except Exception as exc:  # unexpected provider bug: never take the app down
-                    kind = (
-                        FailureKind.TRANSIENT
-                        if isinstance(exc, (httpx.TimeoutException, httpx.TransportError))
-                        else FailureKind.UNKNOWN
-                    )
+                    if isinstance(exc, httpx.TimeoutException):
+                        kind = FailureKind.TIMEOUT
+                    elif isinstance(exc, httpx.TransportError):
+                        kind = FailureKind.TRANSIENT
+                    else:
+                        kind = FailureKind.UNKNOWN
                     logger.warning(
                         "AI provider %s raised %s (%s): %s",
                         entry.name,
@@ -323,8 +334,12 @@ class AIService:
                     )
                     self._record_failure(entry.name, kind, f"{type(exc).__name__}: {exc}")
                     failures.append(f"{entry.name}:{kind.value}")
-                    if kind is FailureKind.TRANSIENT and attempt + 1 < self._max_attempts:
-                        self._sleep(self._backoff(attempt))
+                    if kind in (FailureKind.TRANSIENT, FailureKind.TIMEOUT) and attempt + 1 < self._max_attempts:
+                        pause = self._backoff(attempt)
+                        if remaining - pause < MIN_RETRY_WINDOW_SECONDS:
+                            failures.append(f"{entry.name}:deadline")
+                            break
+                        self._sleep(pause)
                         continue
                     break
                 try:
@@ -346,6 +361,10 @@ class AIService:
                 return validated.model_dump(), usage
 
         logger.warning("All AI providers failed: %s", ", ".join(failures) or "no eligible provider")
+        if failures and all(
+            item.endswith(":timeout") or item.endswith(":deadline") for item in failures
+        ):
+            raise AIUnavailableError("The AI provider took too long to respond. Please try again.")
         raise AIUnavailableError("AI is temporarily unavailable. Please try again later.")
 
     # -- internals ---------------------------------------------------------

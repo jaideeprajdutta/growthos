@@ -28,6 +28,10 @@ class AIStatusOut(BaseModel):
     #: <PROVIDER>_MODEL override, "default" for the built-in fallback, None
     #: when no provider is configured.
     model_source: Optional[str] = None
+    #: What the environment requested (may differ from the resolved model).
+    requested_model: Optional[str] = None
+    #: Safe explanation of a model substitution, e.g. a retired model id.
+    model_note: Optional[str] = None
     #: Configured provider priority (preferred first).
     fallbackOrder: list[str] = []
     #: Health for each configured provider (in-memory, per process).

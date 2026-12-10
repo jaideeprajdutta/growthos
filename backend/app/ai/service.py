@@ -121,6 +121,25 @@ def resolve_model(provider: str) -> tuple[str, str]:
     return model, source
 
 
+def describe_model(provider: str) -> dict:
+    """Resolved model plus the raw request and a safe explanation.
+
+    ``requested`` is what the environment asked for (never a key), ``model`` is
+    what GrowthOS will actually call, and ``note`` explains a retirement
+    substitution so operators are not surprised by a different model id.
+    """
+    model, source = resolve_model(provider)
+    explicit = settings.ai_model if (not settings.ai_provider or provider == settings.ai_provider) else ""
+    requested = explicit or settings.ai_provider_models.get(provider, "") or None
+    note = None
+    if provider == "gemini" and requested in _RETIRED_GEMINI_MODELS:
+        note = (
+            f"The configured Gemini model {requested} is retired for new API keys; "
+            f"GrowthOS uses {model} instead."
+        )
+    return {"model": model, "source": source, "requested": requested, "note": note}
+
+
 def _build_provider_client(provider: str, api_key: str, model: str) -> AIClient | None:
     structured = settings.ai_provider_structured_modes.get(provider) or None
     if provider == "openai":

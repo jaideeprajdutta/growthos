@@ -15,6 +15,7 @@ from app.ai.client import (
     parse_json_content,
 )
 from app.ai.service import (
+    describe_model,
     get_ai_client,
     provider_eligible,
     provider_tier,
@@ -224,6 +225,47 @@ def test_paid_and_trial_providers_remain_available_in_development(monkeypatch):
     )
     try:
         assert get_ai_client().providers == ["openai", "cohere", "nvidia"]
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_valid_gemini_configuration_resolves_a_retired_model(monkeypatch):
+    _clear_caches(
+        monkeypatch,
+        keys={"gemini": "test-key"},
+        models={},
+        order=["gemini"],
+        environment="production",
+    )
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "ai_model", "gemini-2.5-flash")
+    try:
+        client = get_ai_client()
+        assert client is not None
+        assert client.providers == ["gemini"]
+        assert client.model == "gemini-3.6-flash"
+        diagnostics = describe_model("gemini")
+        assert diagnostics["requested"] == "gemini-2.5-flash"
+        assert diagnostics["model"] == "gemini-3.6-flash"
+        assert "retired" in (diagnostics["note"] or "")
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_missing_gemini_credentials_means_not_configured(monkeypatch):
+    _clear_caches(monkeypatch, keys={}, models={}, order=["gemini"], environment="production")
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    try:
+        assert get_ai_client() is None
+    finally:
+        get_ai_client.cache_clear()
+
+
+def test_invalid_provider_never_creates_a_client(monkeypatch):
+    _clear_caches(monkeypatch, keys={}, models={}, order=["not-a-provider"], environment="production")
+    monkeypatch.setattr(settings, "ai_provider", "not-a-provider")
+    try:
+        assert get_ai_client() is None
     finally:
         get_ai_client.cache_clear()
 

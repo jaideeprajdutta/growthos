@@ -187,6 +187,20 @@ def test_transport_timeout_is_retried_then_falls_back():
     assert secondary.calls == 1
 
 
+def test_timeout_only_failure_is_reported_as_a_timeout():
+    client = RaisingClient(httpx.ReadTimeout("read timed out"))
+    service = AIService(
+        [ProviderEntry(name="timeout", client=client, model="t")],
+        max_attempts_per_provider=1,
+        sleep=lambda seconds: None,
+        clock=lambda: 1000.0,
+        rng=lambda: 0.5,
+    )
+    with pytest.raises(AIUnavailableError) as error:
+        service.generate_json(Answer, "prompt")
+    assert "took too long" in str(error.value)
+
+
 def test_unknown_provider_exception_is_not_retried():
     broken = RaisingClient(RuntimeError("unexpected bug"))
     secondary = FakeClient("secondary", [{"value": 10}])
@@ -426,6 +440,8 @@ def test_concurrent_requests_are_isolated():
         (429, "quota exceeded", FailureKind.QUOTA),
         (429, "rate limit reached", FailureKind.RATE_LIMIT),
         (503, "unavailable", FailureKind.TRANSIENT),
+        (504, "gateway timeout", FailureKind.TIMEOUT),
+        (408, "request timeout", FailureKind.TIMEOUT),
         (None, "connection reset", FailureKind.TRANSIENT),
         (401, "bad key", FailureKind.AUTH),
         (400, "bad request", FailureKind.UNKNOWN),
