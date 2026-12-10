@@ -247,6 +247,14 @@ def test_market_uniqueness_first_claim_is_still_flagged():
     assert unsupported == ["We are the first native billing integration."]
 
 
+def test_only_evidence_meta_statements_are_not_absolute_company_claims():
+    assert find_unsupported_claims("The only evidence supplied is a self-published statement.", []) == []
+    assert find_unsupported_claims("The sole record is the company website.", []) == []
+    # A real uniqueness claim about the product is still rejected.
+    assert find_unsupported_claims("We offer the only billing integration.", []) != []
+    assert find_unsupported_claims("The only source of revenue is subscriptions.", []) != []
+
+
 def test_temporal_first_still_checks_numbers():
     # The ordinal exemption is about absolutes; an unsupported number is still rejected.
     assert find_unsupported_claims("In the first session, 40% of users churn.", []) != []

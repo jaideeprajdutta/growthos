@@ -78,8 +78,9 @@ _UNCERTAINTY_MARKERS: tuple[str, ...] = (
 _ABSOLUTE_RE = re.compile(r"\bthe\s+(first|only|sole|largest|biggest|best|cheapest|fastest|most[a-z]*)\b", re.IGNORECASE)
 
 # "The first session/dashboard/30 days" is an ordinal in a sequence, not a
-# market-uniqueness claim. "The first native billing integration" stays
-# absolute. Only clearly temporal/experimental nouns are exempted.
+# market-uniqueness claim. "The only evidence supplied is..." is a statement
+# about the evidence corpus, not a claim about the company. "The first native
+# billing integration" and "the only billing integration" stay absolute.
 _TEMPORAL_FIRST_FOLLOWERS = frozenset(
     {
         "time",
@@ -108,6 +109,9 @@ _TEMPORAL_FIRST_FOLLOWERS = frozenset(
         "version",
     }
 )
+_EVIDENCE_NOUNS = frozenset(
+    {"evidence", "data", "record", "records", "information", "document", "documents"}
+)
 
 
 def _next_token(text: str) -> str:
@@ -116,12 +120,14 @@ def _next_token(text: str) -> str:
 
 
 def _has_absolute_claim(sentence: str) -> bool:
-    """True when the sentence asserts an absolute, ignoring temporal ordinals."""
+    """True when the sentence asserts an absolute, ignoring meta exemptions."""
     for match in _ABSOLUTE_RE.finditer(sentence):
-        if match.group(1).lower() == "first":
-            follower = _next_token(sentence[match.end() :])
-            if follower.isdigit() or follower in _TEMPORAL_FIRST_FOLLOWERS:
-                continue
+        keyword = match.group(1).lower()
+        follower = _next_token(sentence[match.end() :])
+        if keyword == "first" and (follower.isdigit() or follower in _TEMPORAL_FIRST_FOLLOWERS):
+            continue
+        if keyword in ("only", "sole") and follower in _EVIDENCE_NOUNS:
+            continue
         return True
     return False
 
