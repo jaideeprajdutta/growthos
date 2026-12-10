@@ -253,8 +253,8 @@ def test_corpus_meta_statements_require_explicit_context():
         "The only evidence available is the pricing page.",
         "The only evidence cited is the company website.",
         "The only source supplied is example.com, which states that its domain is intended exclusively for documentation examples without requiring permission and is not a service.",
+        "The only source supplied is example.com, which describes itself as a documentation domain.",
         "The only source provided is the company website.",
-        "The only sources available are the pricing and docs pages.",
     ]
     for text in accepted:
         assert find_unsupported_claims(text, []) == [], text
@@ -267,8 +267,12 @@ def test_corpus_meta_statements_require_explicit_context():
         "The only record of revenue is subscriptions.",
         "The only source of revenue is subscriptions.",
         "The only source of our product data is X.",
+        "The only source of customer data is our internal database.",
         "We are the only source of this service.",
         "The only source is the company website.",
+        "The only source available is subscriptions for revenue.",
+        "The only source provided for our revenue is subscriptions.",
+        "The only source available is example.com for revenue.",
         "We offer the only billing integration.",
     ]
     for text in rejected:

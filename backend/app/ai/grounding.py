@@ -110,10 +110,9 @@ _TEMPORAL_FIRST_FOLLOWERS = frozenset(
         "version",
     }
 )
-_EVIDENCE_NOUNS = frozenset({"evidence", "source", "sources"})
-#: "The only evidence/source supplied/available/cited…" is a meta statement
-#: about the corpus. The noun alone is not enough: "the only source of revenue"
-#: or "the only data center" remain company claims.
+_EVIDENCE_NOUNS = frozenset({"evidence"})
+#: "The only evidence supplied/available/cited…" is a meta statement. The noun
+#: alone is not enough: "the only evidence of revenue" remains a company claim.
 _EVIDENCE_META_CONTEXT = frozenset(
     {
         "supplied",
@@ -129,6 +128,17 @@ _EVIDENCE_META_CONTEXT = frozenset(
         "submitted",
         "present",
     }
+)
+#: A source-meta statement must name an actual corpus object (a domain or the
+#: company website) and stop there. "The only source available is subscriptions
+#: for revenue" and "example.com for revenue" do not qualify.
+_SOURCE_META_RE = re.compile(
+    r"the only sources?\s+"
+    r"(?:supplied|provided|available|cited|recorded|collected|gathered|reviewed|listed|shown|submitted|present)\b"
+    r"[^.;]{0,60}?\b(?:is|are)\s+"
+    r"(?:[a-z0-9][a-z0-9.-]*\.(?:com|org|net|io|ai|co|dev|app|test|example)|the company website)\b"
+    r"(?=\s*(?:[,.;]|$|\bwhich\b|\bthat\b))",
+    re.IGNORECASE,
 )
 #: Units that cannot by themselves turn a number into an identifier. Tokens
 #: without one of these are omitted from fingerprints entirely.
@@ -160,6 +170,8 @@ def _has_absolute_claim(sentence: str) -> bool:
                 and len(tokens) > 1
                 and tokens[1] in _EVIDENCE_META_CONTEXT
             ):
+                continue
+            if _SOURCE_META_RE.match(sentence, match.start()):
                 continue
         return True
     return False
