@@ -247,23 +247,36 @@ def test_market_uniqueness_first_claim_is_still_flagged():
     assert unsupported == ["We are the first native billing integration."]
 
 
-def test_only_evidence_meta_statements_require_context():
-    assert find_unsupported_claims("The only evidence supplied is a self-published statement.", []) == []
-    assert find_unsupported_claims("The only evidence available is the pricing page.", []) == []
-    assert find_unsupported_claims("The only evidence cited is the company website.", []) == []
-    # The noun alone, or any other noun, remains a company claim.
-    for text in (
+def test_corpus_meta_statements_require_explicit_context():
+    accepted = [
+        "The only evidence supplied is a self-published statement.",
+        "The only evidence available is the pricing page.",
+        "The only evidence cited is the company website.",
+        "The only source supplied is example.com, which states that its domain is intended exclusively for documentation examples without requiring permission and is not a service.",
+        "The only source provided is the company website.",
+        "The only sources available are the pricing and docs pages.",
+    ]
+    for text in accepted:
+        assert find_unsupported_claims(text, []) == [], text
+
+    rejected = [
         "The only evidence is the company website.",
         "The only evidence of revenue is subscriptions.",
         "The only record is the company website.",
         "The only data center is in Ohio.",
         "The only record of revenue is subscriptions.",
-        "We offer the only billing integration.",
         "The only source of revenue is subscriptions.",
-    ):
+        "The only source of our product data is X.",
+        "We are the only source of this service.",
+        "The only source is the company website.",
+        "We offer the only billing integration.",
+    ]
+    for text in rejected:
         assert find_unsupported_claims(text, []) != [], text
+
     # Numeric validation still applies to exempt meta statements.
     assert find_unsupported_claims("The only evidence supplied shows $92B in revenue.", []) != []
+    assert find_unsupported_claims("The only source supplied reports $92B in revenue.", []) != []
 
 
 def test_numeric_fingerprints_omit_identifiers_and_bucket_metrics():

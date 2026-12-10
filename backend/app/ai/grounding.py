@@ -110,10 +110,10 @@ _TEMPORAL_FIRST_FOLLOWERS = frozenset(
         "version",
     }
 )
-_EVIDENCE_NOUNS = frozenset({"evidence"})
-#: "The only evidence supplied/available/cited…" is a meta statement. The noun
-#: alone is not enough: "the only evidence of revenue" or "the only data center"
-#: remain company claims.
+_EVIDENCE_NOUNS = frozenset({"evidence", "source", "sources"})
+#: "The only evidence/source supplied/available/cited…" is a meta statement
+#: about the corpus. The noun alone is not enough: "the only source of revenue"
+#: or "the only data center" remain company claims.
 _EVIDENCE_META_CONTEXT = frozenset(
     {
         "supplied",
