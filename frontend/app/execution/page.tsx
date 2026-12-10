@@ -252,6 +252,20 @@ export default function ExecutionPage() {
 
       {companyId ? <ExecutionWorkbench companyId={companyId} /> : null}
 
+      <section className="space-y-5 border-t border-line pt-7" aria-labelledby="supporting-execution-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow">Stage 05 · Supporting surfaces</p>
+            <h2 id="supporting-execution-heading" className="mt-1 font-display text-xl leading-tight text-fg">
+              Experiment tasks &amp; recorded actions
+            </h2>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-fg-muted">
+              Approval-gated tasks created from experiments and the manual action ledger remain available here,
+              alongside the work items above.
+            </p>
+          </div>
+        </div>
+
       <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-2xl text-xs leading-relaxed text-fg-muted">
           Approval and completion record the actor and time. GrowthOS does not contact external systems on your behalf.
@@ -497,6 +511,7 @@ export default function ExecutionPage() {
           </section>
         </div>
       )}
+      </section>
 
       {selectedExperimentId ? (
         <TaskFormDialog
