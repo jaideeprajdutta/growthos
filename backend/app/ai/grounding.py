@@ -186,21 +186,23 @@ _NEGATED_EXISTENCE_RE = re.compile(
 _COMPANY_ABSOLUTE_RE = re.compile(
     # The company has no/never/not <claim noun>
     r"\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,60}?"
-    r"\b(?:has|have|had)\b[^.;]{0,25}?\b(?:no|never|not)\b[^.;]{0,30}?"
+    r"\b(?:has|have|had)\b[^.;]{0,25}?\b(?:no|never|not|zero)\b[^.;]{0,30}?"
     r"\b(?:funding|competitors?|customers?|revenue|product updates?|announced|launched)\b"
+    r"(?!\s+(?:information|data|records?)\b)"
     # The company does not have any <claim noun>
     r"|\b(?:the company|the business|the firm|we|our company)\b[^.;]{0,60}?"
     r"\b(?:does not have|did not have|doesn't have|didn't have)\b[^.;]{0,25}?\bany\b[^.;]{0,30}?"
     r"\b(?:funding|competitors?|customers?|revenue|product updates?)\b"
+    r"(?!\s+(?:information|data|records?)\b)"
     # There are no competitors/alternatives
     r"|\bthere\s+(?:are|is|were|was)\s+(?:currently\s+|presently\s+)?no\b[^.;]{0,30}?"
     r"\b(?:competitors?|alternatives?)\b"
     # We operate/serve/sell exclusively|solely|only
-    r"|\b(?:the company|the business|we)\b[^.;]{0,60}?"
+    r"|\b(?:the company|the business|our company|we)\b[^.;]{0,60}?"
     r"\b(?:operates?|serves?|sells?|does business)\b[^.;]{0,30}?"
     r"\b(?:exclusively|solely|only)\b"
     # We exclusively|solely|only operate/serve/sell
-    r"|\b(?:the company|the business|we)\b[^.;]{0,60}?"
+    r"|\b(?:the company|the business|our company|we)\b[^.;]{0,60}?"
     r"\b(?:exclusively|solely|only)\b[^.;]{0,30}?"
     r"\b(?:operates?|serves?|sells?)\b",
     re.IGNORECASE,
@@ -363,6 +365,32 @@ def _is_qualified(sentence: str) -> bool:
     return any(marker in lowered for marker in _UNCERTAINTY_MARKERS)
 
 
+def _company_claim_qualified(sentence: str) -> bool:
+    """Attribution is a qualifier only when it names the evidence corpus.
+
+    "According to available sources" is a vague attribution and must not by
+    itself excuse an absolute company claim; "according to the evidence" is an
+    explicit evidence attribution. Other hedges ("reportedly", "suggest") keep
+    working.
+    """
+    lowered = sentence.lower()
+    if "according" in lowered and "evidence" not in lowered:
+        return any(marker in lowered for marker in _UNCERTAINTY_MARKERS if marker != "according")
+    return _is_qualified(lowered)
+
+
+def _company_absolute_claim(sentence: str) -> bool:
+    """True for an unqualified absolute claim asserted with a company subject."""
+    lowered = sentence.lower()
+    match = _COMPANY_ABSOLUTE_RE.search(lowered)
+    if match is None or _company_claim_qualified(lowered):
+        return False
+    # A claim embedded after "that ..." is attributed to the outer statement
+    # (often an evidence limitation), not asserted directly.
+    prefix = lowered[max(0, match.start() - 5) : match.start()]
+    return not prefix.endswith("that ")
+
+
 def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> list[str]:
     """Return sentences containing unsupported numeric or absolute claims.
 
@@ -386,7 +414,7 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
             _flag(sentence)
 
     for sentence in _claim_sentences(text):
-        if _EVIDENCE_LIMITATION_RE.search(sentence):
+        if _EVIDENCE_LIMITATION_RE.search(sentence) and not _COMPANY_ABSOLUTE_RE.search(sentence):
             # Honest statement about what the evidence lacks; numeric claims
             # were already checked in the loop above.
             continue
@@ -395,7 +423,8 @@ def find_unsupported_claims(text: str, supporting_statements: Sequence[str]) -> 
             _flag(sentence)
         if _NEGATED_EXISTENCE_RE.search(lowered) and not _is_qualified(lowered):
             _flag(sentence)
-        if _COMPANY_ABSOLUTE_RE.search(lowered) and not _is_qualified(lowered):
+        company_match = _COMPANY_ABSOLUTE_RE.search(lowered)
+        if _company_absolute_claim(sentence):
             _flag(sentence)
 
     return unsupported
@@ -441,9 +470,11 @@ def classify_unsupported_claim(text: str, supporting_statements: Sequence[str]) 
     for sentence in _claim_sentences(text):
         lowered = sentence.lower()
         if (
-            (_ABSOLUTE_RE.search(lowered) or _NEGATED_EXISTENCE_RE.search(lowered))
+            (
+                _ABSOLUTE_RE.search(lowered) or _NEGATED_EXISTENCE_RE.search(lowered)
+            )
             and not _is_qualified(lowered)
-        ):
+        ) or _company_absolute_claim(sentence):
             absolute = True
             break
     if numeric and absolute:

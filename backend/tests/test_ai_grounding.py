@@ -332,6 +332,9 @@ def test_company_absolute_company_claims_are_rejected():
         "The business serves exclusively enterprise customers.",
         "The company exclusively operates in India.",
         "We sell only to enterprise customers.",
+        "Our company only operates in Europe.",
+        "The company has zero funding.",
+        "According to available sources, the company has no funding.",
     ]
     for text in rejected:
         assert find_unsupported_claims(text, []) != [], text
@@ -350,10 +353,21 @@ def test_company_absolute_rules_spare_corpus_limitations_and_qualified_claims():
         "The company serves enterprise customers.",
         "We have funding from two investors.",
         "The research evidence exclusively covers public pages.",
+        "The evidence contains no information that the company has no funding.",
         "The evidence observed on 2026-12-10 contains no information regarding recent corporate developments, funding rounds, strategic announcements, or product updates.",
     ]
     for text in accepted:
         assert find_unsupported_claims(text, []) == [], text
+
+
+def test_company_absolute_claims_are_classified_as_absolute():
+    assert classify_unsupported_claim("The company has no funding.", [])["claimClass"] == "absolute"
+    assert (
+        classify_unsupported_claim("According to available sources, the company has no funding.", [])[
+            "claimClass"
+        ]
+        == "absolute"
+    )
 
 
 def test_corpus_dates_are_not_persisted_as_numeric_fingerprints():
