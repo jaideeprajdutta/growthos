@@ -111,10 +111,6 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
       {/* Editorial statement panel — hidden on small screens so the form leads. */}
       <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-bg-deep px-10 py-10 lg:flex xl:px-14">
         <div className="pointer-events-none absolute inset-0 hairline-grid opacity-60" aria-hidden="true" />
-        <div
-          className="pointer-events-none absolute -bottom-40 -left-32 h-[28rem] w-[28rem] rounded-full bg-[radial-gradient(circle,rgba(245,28,32,0.22),transparent_68%)]"
-          aria-hidden="true"
-        />
 
         <div className="relative">
           <BrandLockup />
@@ -125,7 +121,7 @@ function AuthFormFields({ mode }: { mode: "login" | "register" }) {
           <h2 className="mt-5 font-display display-xl text-fg">
             Evidence in.
             <span className="mt-[0.07em] block">
-              <span className="relative inline-block text-accent glow-red">
+              <span className="relative inline-block text-accent">
                 Growth
                 <MarkerUnderline className="absolute -bottom-[0.16em] left-0 h-4 w-full" color="var(--cream)" />
               </span>{" "}

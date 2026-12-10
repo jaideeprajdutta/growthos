@@ -150,7 +150,7 @@ function RollingHeadline({ revealed }: { revealed: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(4.1rem,21vw,15rem)] leading-[0.9] text-hero-red glow-red-soft sm:text-[clamp(4.3rem,18vw,15rem)] sm:leading-[0.82]",
+          "mt-[clamp(1.5rem,0.2em,3rem)] block text-[clamp(4.1rem,21vw,15rem)] leading-[0.9] text-hero-red sm:text-[clamp(4.3rem,18vw,15rem)] sm:leading-[0.82]",
           entranceClass(ENTRANCE.growth).className
         )}
         style={entranceClass(ENTRANCE.growth).style}
@@ -236,7 +236,7 @@ export function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="flex h-16 items-center gap-4 px-5 sm:px-8 lg:px-[2.34375rem]">
           <Link href="/" aria-label="GrowthOS home" className="min-w-0">
-            <Wordmark priority markClassName="h-12 -mx-[23px]" />
+            <Wordmark priority markClassName="h-10 -mx-[19px]" />
           </Link>
 
           <nav aria-label="Landing" className="ml-6 hidden items-center gap-1 lg:flex">
@@ -363,9 +363,14 @@ export function LandingPage() {
                 <Reveal key={capability.name} delay={index < 4 ? index * 50 : 0}>
                   <div className="group flex h-full flex-col gap-2 border-b border-line px-2 py-6 transition-colors hover:bg-bg-raised sm:px-4">
                     <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="text-[14px] font-semibold uppercase tracking-[0.1em] text-fg">
-                        {capability.name}
-                      </h3>
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-mono text-[10px] tracking-[0.14em] text-fg-subtle" aria-hidden="true">
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                        <h3 className="text-[14px] font-semibold uppercase tracking-[0.1em] text-fg">
+                          {capability.name}
+                        </h3>
+                      </div>
                       <ArrowRight
                         className="h-3.5 w-3.5 shrink-0 text-fg-subtle transition-transform duration-200 group-hover:translate-x-1 group-hover:text-accent-text"
                         aria-hidden="true"
