@@ -53,6 +53,10 @@ class ResearchReportOut(BaseModel):
     status: str
     reportId: Optional[str] = None
     detail: Optional[str] = None
+    # Why generation failed (validation / generation / ai_provider / internal).
+    reason: Optional[str] = None
+    # Sanitized claim classes/scopes for the rejected content, never raw text.
+    claimFingerprints: list[dict] = Field(default_factory=list)
 
 
 class ResearchProgressOut(BaseModel):
@@ -172,6 +176,10 @@ def research_run_out(run: ResearchRun) -> ResearchRunOut:
             status=str(report_raw.get("status")),
             reportId=report_raw.get("reportId"),
             detail=report_raw.get("detail"),
+            reason=report_raw.get("reason"),
+            claimFingerprints=[
+                item for item in (report_raw.get("claimFingerprints") or []) if isinstance(item, dict)
+            ][:10],
         )
 
     completed = sum(1 for agent in agents if agent.status == "completed")

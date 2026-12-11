@@ -608,6 +608,8 @@ export interface ResearchReportStatus {
   status: string;
   reportId: string | null;
   detail: string | null;
+  reason?: string | null;
+  claimFingerprints?: Array<Record<string, unknown>>;
 }
 
 export interface ResearchProgress {

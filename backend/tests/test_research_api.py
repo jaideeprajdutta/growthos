@@ -32,6 +32,39 @@ def test_start_research_creates_run(client, monkeypatch):
     assert detail.json()["sourceUrl"] == "https://8.8.8.8/"
 
 
+def test_run_detail_exposes_report_failure_diagnostics(client, db):
+    company = client.post("/api/v1/companies", json={"name": "Alpha"}).json()
+    run = ResearchRun(
+        company_id=company["id"],
+        source_url="https://8.8.8.8/",
+        status="partially_completed",
+        config_json={
+            "report": {
+                "status": "failed",
+                "reason": "validation",
+                "detail": "Report generation failed. The research evidence is safe.",
+                "claimFingerprints": [
+                    {
+                        "scope": "section:market_context",
+                        "claimClass": "numeric",
+                        "numericTokens": ["9e+01|b"],
+                    }
+                ],
+            }
+        },
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    detail = client.get(f"/api/v1/companies/{company['id']}/research/runs/{run.id}")
+    assert detail.status_code == 200
+    report = detail.json()["report"]
+    assert report["status"] == "failed"
+    assert report["reason"] == "validation"
+    assert report["claimFingerprints"][0]["scope"] == "section:market_context"
+
+
 def test_list_research_pages_endpoint(client, db):
     company = client.post("/api/v1/companies", json={"name": "Alpha"}).json()
     run = ResearchRun(company_id=company["id"], source_url="https://8.8.8.8/")

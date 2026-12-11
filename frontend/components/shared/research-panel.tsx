@@ -265,7 +265,7 @@ function ResearchReportView({
       ) : !report ? (
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {status?.status === "failed"
-            ? `Report generation failed: ${status.detail ?? "the AI provider did not return a valid report."}`
+            ? `Report generation failed${status.reason ? ` (${status.reason})` : ""}: ${status.detail ?? "the AI provider did not return a valid report."}`
             : TERMINAL_STATUSES.has(run.status)
               ? "No report was generated for this run. Evidence and pages above are still available."
               : "The report is generated after the research run finishes."}
