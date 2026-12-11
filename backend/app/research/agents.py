@@ -214,6 +214,10 @@ class _Pool:
         self._seen: set[str] = {normalize_url(url) for url in (known_urls or set())}
         self._policies: dict[str, object] = {}
         self.pages: list[tuple[CrawledPage, str]] = []
+        # Pages another agent already fetched, attributed to this agent without
+        # a second fetch. Kept apart from ``pages`` so reuse never consumes the
+        # shared page budget.
+        self.reused: list[tuple[CrawledPage, str]] = []
         # Rehydrated pages carry their persisted text and links, so downstream
         # agents keep the dependency graph after a process restart.
         for page, agent in prior_pages or []:
@@ -262,9 +266,35 @@ class _Pool:
         with self._lock:
             return [page for page, _agent in self.pages]
 
+    def adopt(self, url: str, agent: str) -> CrawledPage | None:
+        """Attribute an already-fetched page to another agent, without fetching.
+
+        Cross-agent dedupe must never starve an agent of evidence another agent
+        already collected: the page was fetched once under the same robots and
+        budget rules, so reusing its text costs nothing and preserves the URL
+        provenance. Returns ``None`` when the URL was not fetched yet.
+        """
+        key = normalize_url(url)
+        with self._lock:
+            found = next(
+                ((page, owner) for page, owner in self.pages if normalize_url(page.url) == key),
+                None,
+            )
+            if found is None:
+                return None
+            page, owner = found
+            if owner == agent or any(
+                reuse.url == page.url and reuse_agent == agent for reuse, reuse_agent in self.reused
+            ):
+                return None
+            self.reused.append((page, agent))
+            return page
+
     def pages_for(self, agent: str) -> list[CrawledPage]:
         with self._lock:
-            return [page for page, owner in self.pages if owner == agent]
+            owned = [page for page, owner in self.pages if owner == agent]
+            reused = [page for page, owner in self.reused if owner == agent]
+            return owned + reused
 
     def run_discovery(self) -> list[str]:
         """Discover external sources once; every agent shares the outcome."""
@@ -487,6 +517,8 @@ def _vision_summary(pool: _Pool, agent: str) -> tuple[int, str | None]:
 def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
     started = time.perf_counter()
     fetched = 0
+    fresh = 0
+    reused = 0
     external = 0
     detail: str | None = None
     last_url: str | None = None
@@ -501,6 +533,7 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
             for page in site_pages:
                 pool.register(page, spec.key)
                 fetched += 1
+                fresh += 1
         else:
             hints = _HINTS[spec.key] + (REVIEW_DOMAINS if spec.key == "customer_voice" else ())
             if spec.key == "competitors":
@@ -543,6 +576,17 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
                 if pool.is_company_host(target) or pool.relevance(target) != "low"
             ]
             for target in targets:
+                # Reuse is free: attribute an already-fetched page before the
+                # budget check so a full pool cannot starve this agent.
+                page = pool.adopt(target, spec.key)
+                if page is not None:
+                    reused += 1
+                    last_url = target
+                    if page.status == "scanned":
+                        fetched += 1
+                    if not pool.is_company_host(target):
+                        external += 1
+                    continue
                 if not pool.has_budget():
                     detail = "Time or page budget exhausted."
                     break
@@ -552,6 +596,7 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
                 last_url = target
                 if page.status == "scanned":
                     fetched += 1
+                    fresh += 1
                 if not pool.is_company_host(target):
                     external += 1
     except Exception as exc:  # isolated: other agents keep their results
@@ -575,7 +620,7 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
     failed_pages = [page for page in agent_pages if page.status == "failed"]
     first_failure = (failed_pages[0].status_detail if failed_pages else None) or "unknown failure"
 
-    if fetched == 0:
+    if fresh == 0:
         if attempted == 0:
             status = "skipped"
             if detail is None:
@@ -590,7 +635,12 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
                     detail = "No credible sources were discovered for this agent."
         elif scanned_pages:
             status = "partial"
-            detail = "No new sources were scanned; previously collected pages were reused."
+            detail = (
+                f"No new source was scanned; {reused} already-collected page(s) were reused "
+                "without a second fetch."
+            )
+            if spec.key == "customer_voice":
+                detail += " Company-published customer stories are not independent reviews."
         else:
             status = "partial"
             detail = f"{attempted} source(s) attempted, none could be scanned. First failure: {first_failure}"
@@ -714,4 +764,6 @@ def run_research(
                 )
     order = {agent.key: index for index, agent in enumerate(AGENTS)}
     outcomes.sort(key=lambda outcome: order[outcome.key])
-    return ResearchOutcome(pages=list(pool.pages), agents=outcomes, discovery=pool.discovery)
+    return ResearchOutcome(
+        pages=list(pool.pages) + list(pool.reused), agents=outcomes, discovery=pool.discovery
+    )

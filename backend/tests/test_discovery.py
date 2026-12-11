@@ -158,6 +158,16 @@ def test_discover_sources_resolves_before_fetching_and_reports_failures():
     assert "could not be resolved" in (news_entry["detail"] or "")
 
 
+def test_resolve_hit_rejects_a_redirector_that_stays_on_its_own_host():
+    """Production evidence: Google News serves a JS page instead of redirecting."""
+    hit = SearchHit("https://news.google.com/rss/articles/x", "Acme in the press", "google-news", "Acme")
+
+    resolved = resolve_hit(hit, resolve=lambda url: (url, 200))
+
+    assert resolved.fetchable is False
+    assert "did not expose a publisher URL" in (resolved.resolution_error or "")
+
+
 def test_relevance_uses_site_context_to_reject_namesakes():
     context = (
         "Sherpa is an AI website builder for marketing teams. "

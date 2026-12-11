@@ -515,7 +515,7 @@ def discover_sources(
             "independent",
             lambda: bing_news_hits(
                 company_name,
-                query=f'"{company_name}" reviews OR complaints',
+                query=f'"{company_name}" reviews',
                 provider="bing-news-reviews",
                 fetch=fetch,
                 validator=validator,
@@ -539,7 +539,7 @@ def discover_sources(
             "independent",
             lambda: bing_news_hits(
                 company_name,
-                query=f'"{company_name}" reviews OR complaints OR reddit OR G2 OR Trustpilot OR Capterra',
+                query=f'"{company_name}" complaints',
                 provider="bing-news-voice",
                 fetch=fetch,
                 validator=validator,

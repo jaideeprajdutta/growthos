@@ -194,6 +194,23 @@ def test_customer_voice_follows_a_discovered_review_source():
     assert hit.url in harness.fetched
 
 
+def test_customer_voice_reuses_a_page_already_claimed_by_another_agent():
+    site = [
+        make_page("https://acme.test/", ["https://acme.test/customers"]),
+        make_page("https://acme.test/customers", []),
+    ]
+    harness = Harness(crawler=lambda url, **kwargs: site)
+    outcome = harness.run()
+
+    voice = next(agent for agent in outcome.agents if agent.key == "customer_voice")
+    assert voice.status == "partial", voice.detail
+    assert voice.pages == 1
+    assert "reused" in (voice.detail or "")
+    assert "not independent reviews" in (voice.detail or "")
+    owners = {agent for page, agent in outcome.pages if page.url == "https://acme.test/customers"}
+    assert {"website", "customer_voice"} <= owners
+
+
 def test_unrelated_namesake_discovery_is_not_followed():
     from app.research.discovery import discover_sources
 
