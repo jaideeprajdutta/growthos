@@ -5,9 +5,6 @@
 GrowthOS turns company research into evidence-backed growth decisions and measurable execution. It is not a chatbot, a dashboard template, or a collection of automation scripts: it is a structured operating system that carries a company from public-source research through diagnosis, prioritisation, experiment design, execution, measurement and outcome review.
 
 - **Live application:** <https://growthos-woad.vercel.app>
-- **Backend API:** <https://growthos-api-l2v8.onrender.com>
-- **Repository:** <https://github.com/jaideeprajdutta/growthos>
-
 ---
 
 ## Table of contents
