@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { motion } from "@/lib/motion";
 import { usePresence } from "@/lib/use-presence";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/scroll-lock";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
@@ -17,37 +19,64 @@ interface DialogProps {
   "aria-label"?: string;
 }
 
+// One shared stack for every dialog. Only the topmost dialog reacts to
+// Escape/Tab, so a confirmation opened from another dialog never closes both.
+const modalStack: string[] = [];
+
+function pushModal(id: string) {
+  modalStack.push(id);
+}
+
+function popModal(id: string) {
+  const index = modalStack.lastIndexOf(id);
+  if (index >= 0) modalStack.splice(index, 1);
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const subscribeNoop = () => () => {};
+
 export function Dialog({ open, onClose, title, description, children, className, "aria-label": ariaLabel }: DialogProps) {
+  const id = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const { present, exiting } = usePresence(open);
+  // The portal target only exists in the browser. The server snapshot is
+  // false, so the first client pass matches the server HTML exactly.
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
+    pushModal(id);
+    lockBodyScroll();
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
-    const selector =
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const focusable = Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? []);
+    const focusable = Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
     (focusable.find((element) => element.getAttribute("aria-label") === "Close") ?? focusable[0] ?? panel)?.focus();
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
     const onKeyDown = (event: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== id) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
         return;
       }
-      if (event.key !== "Tab" || focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
+      if (event.key !== "Tab") return;
+      // Recompute on every Tab: dialogs add and remove controls while open.
+      const current = Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+      if (current.length === 0) {
+        event.preventDefault();
+        panel?.focus();
+        return;
+      }
+      const first = current[0];
+      const last = current[current.length - 1];
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -59,14 +88,15 @@ export function Dialog({ open, onClose, title, description, children, className,
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      popModal(id);
+      unlockBodyScroll();
       previousFocusRef.current?.focus();
     };
-  }, [open]);
+  }, [open, mounted, id]);
 
-  if (!present) return null;
+  if (!present || !mounted) return null;
 
-  return (
+  return createPortal(
     <div
       className={cn("fixed inset-0 z-50", exiting && "pointer-events-none")}
       role="dialog"
@@ -79,14 +109,14 @@ export function Dialog({ open, onClose, title, description, children, className,
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="thin-scroll absolute inset-0 overflow-y-auto">
+      <div className="thin-scroll absolute inset-0 overflow-y-auto overscroll-contain">
         <div className="flex min-h-full items-end justify-center sm:items-center sm:p-6">
           <div
             ref={panelRef}
             tabIndex={-1}
             className={cn(
               "relative w-full max-w-md rounded-t-[1.75rem] border border-line-strong bg-bg-raised outline-none sm:rounded-[1rem] sm:shadow-[0_0_0_1px_rgba(0,0,0,0.6)]",
-              "max-h-[92dvh] overflow-y-auto thin-scroll",
+              "max-h-[92dvh] overflow-y-auto overscroll-contain thin-scroll",
               exiting ? motion.panelExit : motion.panel,
               className
             )}
@@ -111,6 +141,7 @@ export function Dialog({ open, onClose, title, description, children, className,
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

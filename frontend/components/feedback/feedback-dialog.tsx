@@ -62,6 +62,9 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
   }
 
   function handleClose() {
+    // A request in flight must finish; dismissing the dialog would reset the
+    // form while the submission is still pending.
+    if (submitting) return;
     resetForm();
     onClose();
   }

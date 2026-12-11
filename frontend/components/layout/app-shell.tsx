@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, growthosApi } from "@/lib/api";
 import { motion } from "@/lib/motion";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/scroll-lock";
 import { usePresence } from "@/lib/use-presence";
 import { cn } from "@/lib/utils";
 import type { Company } from "@/types";
@@ -534,9 +535,8 @@ function MobileNav({
 
   useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
+    lockBodyScroll();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    document.body.style.overflow = "hidden";
     closeRef.current?.focus();
 
     const panel = closeRef.current?.closest<HTMLElement>('[role="dialog"]');
@@ -563,7 +563,7 @@ function MobileNav({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
       window.removeEventListener("keydown", onKeyDown);
       previousFocus?.focus();
     };

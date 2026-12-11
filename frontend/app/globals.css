@@ -476,7 +476,10 @@ dd {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    /* `none`, not translateY(0): any transform, even identity, makes this
+       wrapper a containing block for position: fixed descendants. Dialogs are
+       portaled now, but other fixed UI must not be captured either. */
+    transform: none;
   }
 }
 
