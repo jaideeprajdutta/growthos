@@ -50,6 +50,22 @@ COMMUNITY_DOMAINS = (
     "capterra.com",
     "getapp.com",
 )
+#: Review/community sources where a bare company-name title is expected and
+#: should not be downgraded by the topical identity filter.
+VOICE_DOMAINS = COMMUNITY_DOMAINS + ("gartner.com", "softwareadvice.com", "trustradius.com")
+_IDENTITY_STOPWORDS = frozenset(
+    "the and for with from into your their our this that company platform software website web app "
+    "apps online service services business reviews review customers customer best top about more "
+    "read all new".split()
+)
+
+
+def _identity_tokens(text: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z]{4,}", (text or "").lower())
+        if token not in _IDENTITY_STOPWORDS
+    }
 
 
 def source_domain(url: str) -> str:
@@ -76,25 +92,39 @@ def domain_kind(domain: str, company_url: str) -> str:
     return "independent"
 
 
-def hit_relevance(hit: "SearchHit", company_name: str) -> str:
+def hit_relevance(hit: "SearchHit", company_name: str, company_context: str = "") -> str:
     """Honest relevance hint; never used to invent coverage.
 
     Company-sitemap URLs are company-owned by definition. A news title naming
     the company is high; a partial name match is medium; anything else is low
     (namesake ambiguity for generic company names).
+
+    When the site's own scanned text is available, an external hit that
+    mentions the company name but shares no meaningful vocabulary with the
+    company is downgraded to low. Review/community domains are exempt because
+    their titles are often just "Company reviews".
     """
     if hit.provider == "company-sitemap":
         return "high"
     title = (hit.title or "").lower()
     name = (company_name or "").strip().lower()
     if not title:
-        return "medium" if hit.provider == "wikipedia" else "low"
-    if name and name in title:
-        return "high"
-    tokens = [token for token in re.split(r"\W+", name) if len(token) >= 4]
-    if tokens and any(token in title for token in tokens):
-        return "medium"
-    return "low"
+        relevance = "medium" if hit.provider == "wikipedia" else "low"
+    elif name and name in title:
+        relevance = "high"
+    else:
+        tokens = [token for token in re.split(r"\W+", name) if len(token) >= 4]
+        relevance = "medium" if tokens and any(token in title for token in tokens) else "low"
+
+    if relevance != "low" and company_context:
+        domain = source_domain(hit.url)
+        if not _matches(domain, VOICE_DOMAINS):
+            company_tokens = _identity_tokens(company_name)
+            title_tokens = _identity_tokens(title) - company_tokens
+            context_tokens = _identity_tokens(company_context) - company_tokens
+            if title_tokens and context_tokens and not (title_tokens & context_tokens):
+                return "low"
+    return relevance
 
 
 @dataclass(frozen=True)
@@ -168,6 +198,16 @@ def resolve_hit(hit: SearchHit, *, resolve=_safe_resolve_url) -> SearchHit:
     if source_domain(final_url) in REDIRECTOR_HOSTS or final_url == hit.url:
         return replace(hit, resolution_error="The redirector did not expose a publisher URL.")
     return replace(hit, url=normalize_url(final_url), discovery_url=hit.url)
+
+
+_RETRYABLE_RESOLUTION_RE = re.compile(
+    r"\b(?:429|500|502|503|504)\b|timed?\s*out|timeout|temporar", re.IGNORECASE
+)
+
+
+def is_retryable_resolution(error: str | None) -> bool:
+    """Whether a publisher-resolution failure is worth one bounded retry."""
+    return bool(error and _RETRYABLE_RESOLUTION_RE.search(error))
 
 
 def source_diversity(hits: list[SearchHit], company_url: str) -> dict:
@@ -418,6 +458,9 @@ def discover_sources(
     validator=is_safe_url,
     limit: int = MAX_RESULTS_PER_PROVIDER,
     resolver=resolve_hit,
+    company_context: str = "",
+    resolve_retries: int = 1,
+    sleep=time.sleep,
 ) -> DiscoveryResult:
     """Run every provider independently, dedupe URLs and report each outcome.
 
@@ -479,6 +522,30 @@ def discover_sources(
                 limit=limit,
             ),
         ),
+        (
+            "google-news-voice",
+            "independent",
+            lambda: news_rss_hits(
+                company_name,
+                query=f'"{company_name}" reviews OR complaints OR reddit OR G2 OR Trustpilot OR Capterra',
+                provider="google-news-voice",
+                fetch=fetch,
+                validator=validator,
+                limit=limit,
+            ),
+        ),
+        (
+            "bing-news-voice",
+            "independent",
+            lambda: bing_news_hits(
+                company_name,
+                query=f'"{company_name}" reviews OR complaints OR reddit OR G2 OR Trustpilot OR Capterra',
+                provider="bing-news-voice",
+                fetch=fetch,
+                validator=validator,
+                limit=limit,
+            ),
+        ),
         ("wikipedia", "supplementary", lambda: wikipedia_hits(company_name, fetch=fetch, validator=validator)),
     )
     for name, role, run in providers:
@@ -517,11 +584,32 @@ def discover_sources(
 
     # Redirectors (Google News) must become publisher URLs before robots or
     # content fetching. Re-dedupe afterwards: two redirects can share a target.
+    resolved_hits = [
+        replace(resolver(hit), relevance=hit_relevance(hit, company_name, company_context))
+        for hit in result.hits
+    ]
+    # A 429/5xx/timeout from the redirector is transient. Retry the failed set
+    # once after a single shared pause instead of hammering each URL.
+    for attempt in range(max(0, resolve_retries)):
+        retryable = [
+            index
+            for index, hit in enumerate(resolved_hits)
+            if not hit.fetchable and is_retryable_resolution(hit.resolution_error)
+        ]
+        if not retryable:
+            break
+        sleep(0.5 * (attempt + 1))
+        for index in retryable:
+            original = result.hits[index]
+            resolved_hits[index] = replace(
+                resolver(original),
+                relevance=hit_relevance(original, company_name, company_context),
+            )
+
     resolved: list[SearchHit] = []
     seen_resolved: set[str] = set()
     seen_titles: set[tuple[str, str]] = set()
-    for hit in result.hits:
-        resolved_hit = replace(resolver(hit), relevance=hit_relevance(hit, company_name))
+    for resolved_hit in resolved_hits:
         key = resolved_hit.url if resolved_hit.fetchable else (resolved_hit.discovery_url or resolved_hit.url)
         if key in seen_resolved:
             continue

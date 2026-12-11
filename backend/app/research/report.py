@@ -34,6 +34,13 @@ MAX_EVIDENCE_RECORDS = 60
 MAX_EVIDENCE_CHARS = 40_000
 MAX_EXCERPT_CHARS = 800
 
+WITHHELD_SECTION_TEXT = (
+    "Not reported: the generated text contained claims not supported by the recorded evidence."
+)
+WITHHELD_SUMMARY_TEXT = (
+    "Summary withheld: the generated summary contained claims not supported by the recorded evidence."
+)
+
 SECTION_NAMES = (
     "company_overview",
     "products_and_services",
@@ -252,6 +259,76 @@ def _next_version(db: Session, company_id: str) -> int:
 REPORT_AI_TIMEOUT_SECONDS = 180.0
 
 
+def _sanitize_unsupported(draft: IntelligenceReportDraft, statements: list[str]):
+    """Withhold only unsupported content, keeping a clearly partial report.
+
+    Sections that fail grounding become an explicit withheld notice, findings
+    are dropped individually, and the summary is withheld. Nothing that failed
+    grounding is persisted. The sanitized audit stores scopes, classes and
+    canonical numeric tokens only.
+    """
+    fingerprints: list[dict] = []
+    unsupported_count = 0
+
+    def check(scope: str, text: str | None) -> int:
+        nonlocal unsupported_count
+        claims = find_unsupported_claims(text or "", statements)
+        for claim in claims:
+            unsupported_count += 1
+            classification = classify_unsupported_claim(claim, statements)
+            fingerprints.append(
+                {
+                    "scope": scope,
+                    "claimClass": classification["claimClass"],
+                    "numericTokens": classification["numericTokens"],
+                }
+            )
+        return len(claims)
+
+    sections = draft.sections.model_copy()
+    withheld_sections: list[str] = []
+    for name in draft.sections.model_dump():
+        if check(f"section:{name}", getattr(sections, name)):
+            setattr(sections, name, WITHHELD_SECTION_TEXT)
+            withheld_sections.append(name)
+
+    summary = draft.executive_summary
+    summary_withheld = bool(check("executive_summary", summary))
+    if summary_withheld:
+        summary = WITHHELD_SUMMARY_TEXT
+
+    kept = []
+    rejected = []
+    for index, finding in enumerate(draft.findings, start=1):
+        if check(f"finding:{index}", finding.description):
+            rejected.append({"title": finding.title[:200]})
+        else:
+            kept.append(finding)
+
+    if (
+        not kept
+        and len(withheld_sections) == len(draft.sections.model_dump())
+        and (summary_withheld or not summary.strip())
+    ):
+        raise ReportValidationError(
+            "Report rejected: no section or finding could be grounded in the supplied evidence."
+        )
+
+    sanitized = draft.model_copy(
+        update={"executive_summary": summary, "sections": sections, "findings": kept}
+    )
+    audit = {
+        "withheldSections": withheld_sections,
+        "summaryWithheld": summary_withheld,
+        "rejectedFindingCount": len(rejected),
+        "rejectedFindings": rejected,
+        "unsupportedClaimCount": unsupported_count,
+        "claimFingerprints": fingerprints[:50],
+    }
+    return sanitized, audit
+
+
+
 def generate_run_report(
     db: Session,
     run: ResearchRun,
@@ -339,32 +416,8 @@ def generate_run_report(
         " ".join(filter(None, [row.extracted_statement or "", row.supporting_excerpt or ""]))
         for row in evidence_rows
     ]
-    unsupported: list[str] = []
-    fingerprints: list[dict] = []
-    scoped_blocks = [
-        ("executive_summary", draft.executive_summary),
-        *[(f"section:{name}", text) for name, text in draft.sections.model_dump().items()],
-        *[
-            (f"finding:{index}", finding.description)
-            for index, finding in enumerate(draft.findings, start=1)
-        ],
-    ]
-    for scope, block in scoped_blocks:
-        for claim in find_unsupported_claims(block or "", statements):
-            unsupported.append(claim)
-            classification = classify_unsupported_claim(claim, statements)
-            fingerprints.append(
-                {
-                    "scope": scope,
-                    "claimClass": classification["claimClass"],
-                    "numericTokens": classification["numericTokens"],
-                }
-            )
-    if unsupported:
-        raise ReportValidationError(
-            "Report rejected: unsupported numeric or absolute claims: " + "; ".join(unsupported[:5]),
-            fingerprints=fingerprints[:10],
-        )
+    draft, grounding_audit = _sanitize_unsupported(draft, statements)
+    partial = grounding_audit["unsupportedClaimCount"] > 0
 
     # Another worker may have written the report while the model was running.
     existing = find_run_report(db, run)
@@ -392,6 +445,8 @@ def generate_run_report(
             "evidence_limitations": draft.evidence_limitations,
             "source_diversity": diversity,
             "cited_evidence_ids": sorted({eid for finding in draft.findings for eid in finding.evidence_ids}),
+            "partial": partial,
+            "grounding": grounding_audit,
         },
         model=usage.model or None,
     )

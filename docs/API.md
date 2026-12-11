@@ -61,6 +61,8 @@ Fields: `objectiveType` (`revenue`, `customer_acquisition`, `conversion`, `reten
 
 Run status: `pending` → `running` → `completed` / `partially_completed` (some pages failed) / `failed`. Interrupted runs (e.g. after a backend restart) are marked failed on startup. Research is SSRF-safe (public hosts only), fetches `robots.txt` once per site (RFC 9309 semantics), prefers main/article content, skips auth/cart paths and thin pages.
 
+Agent status: `completed` / `partially_completed` / `failed` / `skipped`. `skipped` is reserved for an agent with no credible sources (the reason is recorded); an agent that attempted sources but scanned none is `partially_completed` with the first failure reason. Run-scoped reports can be partial: unsupported sections are withheld, findings are dropped individually, and the audit is stored in `aiUsageJson.grounding` with `aiUsageJson.partial = true`.
+
 ## Evidence
 
 - `GET /companies/{id}/evidence` (200) — traceable evidence for the company, newest first.

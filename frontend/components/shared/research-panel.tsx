@@ -83,9 +83,17 @@ function isImageDerived(item: Evidence): boolean {
 }
 
 function reportLimitations(report: IntelligenceReport): string[] {
-  const usage = report.aiUsageJson as { evidence_limitations?: unknown } | null;
+  const usage = report.aiUsageJson as { evidence_limitations?: unknown; partial?: unknown } | null;
   const raw = usage?.evidence_limitations;
-  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string" && Boolean(item.trim())) : [];
+  const limitations = Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+    : [];
+  if (usage?.partial === true) {
+    limitations.unshift(
+      "This report is partial: some generated claims were withheld because the recorded evidence did not support them."
+    );
+  }
+  return limitations;
 }
 
 function apiErrorMessage(error: unknown, fallback: string): string {

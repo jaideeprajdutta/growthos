@@ -158,6 +158,60 @@ def test_discover_sources_resolves_before_fetching_and_reports_failures():
     assert "could not be resolved" in (news_entry["detail"] or "")
 
 
+def test_relevance_uses_site_context_to_reject_namesakes():
+    context = (
+        "Sherpa is an AI website builder for marketing teams. "
+        "Build and manage websites with AI agents and custom code."
+    )
+    mountaineering = SearchHit(
+        "https://gear.example/sherpa-review", "Sherpa expedition backpack review", "google-news", "Sherpa"
+    )
+    review_site = SearchHit(
+        "https://www.trustpilot.com/review/withsherpa.ai", "Sherpa Reviews", "google-news-voice", "Sherpa"
+    )
+    relevant = SearchHit(
+        "https://tech.example/sherpa-ai", "Sherpa launches an AI website builder", "google-news", "Sherpa"
+    )
+
+    assert hit_relevance(mountaineering, "Sherpa", context) == "low"
+    # Review domains are exempt from the title-based identity filter.
+    assert hit_relevance(review_site, "Sherpa", context) != "low"
+    assert hit_relevance(relevant, "Sherpa", context) == "high"
+
+
+def test_transient_publisher_resolution_is_retried_once():
+    fetch = make_fetch(
+        {
+            "acme.test/sitemap.xml": SITEMAP,
+            "news.google.com": rss(
+                [("Acme in the press", "https://news.google.com/rss/articles/x", "Tue, 01 Dec 2026 10:00:00 GMT")]
+            ),
+        }
+    )
+    calls = {"count": 0}
+
+    def resolver(hit):
+        if "news.google.com" in hit.url:
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return replace(hit, resolution_error="Publisher resolution returned HTTP 429.")
+            return replace(hit, url="https://publisher.example/story", discovery_url=hit.url)
+        return hit
+
+    result = discover_sources(
+        "Acme",
+        "https://acme.test/",
+        fetch=fetch,
+        validator=allow,
+        resolver=resolver,
+        resolve_retries=1,
+        sleep=lambda _seconds: None,
+    )
+
+    assert "https://publisher.example/story" in result.urls
+    assert calls["count"] == 2
+
+
 def test_source_diversity_separates_company_and_independent_domains():
     hits = [
         SearchHit("https://acme.test/a", "A", "company-sitemap", "Acme"),

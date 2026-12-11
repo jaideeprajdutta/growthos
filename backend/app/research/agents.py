@@ -14,6 +14,7 @@ crawler, and the pool fetches each URL once no matter how many agents find it.
 The AI layer can summarise this evidence later; it never invents findings.
 """
 
+import inspect
 import logging
 import threading
 import time
@@ -269,13 +270,38 @@ class _Pool:
         """Discover external sources once; every agent shares the outcome."""
         if self._should_stop():
             return []
+        kwargs = {}
         try:
-            result = self._discover(self.company_name, self.source_url)
+            if "company_context" in inspect.signature(self._discover).parameters:
+                kwargs["company_context"] = self.company_context()
+        except (TypeError, ValueError):
+            pass
+        try:
+            result = self._discover(self.company_name, self.source_url, **kwargs)
         except Exception:  # discovery is best effort, never fatal
             result = DiscoveryResult()
         self._discovery = result
         self._discovery_meta = {hit.url: hit.as_metadata() for hit in result.hits}
         return result.urls
+
+    def company_context(self) -> str:
+        """Text from the scanned site used for company-identity filtering."""
+        with self._lock:
+            pages = [page for page, _agent in self.pages if page.status == "scanned"]
+        parts = []
+        for page in pages[:8]:
+            parts.append(
+                " ".join(
+                    part
+                    for part in ((page.title or ""), (page.summary or ""), (page.text or "")[:400])
+                    if part
+                )
+            )
+        return " ".join(parts)[:4000]
+
+    def relevance(self, url: str) -> str:
+        meta = self._discovery_meta.get(normalize_url(url), {})
+        return str(meta.get("relevance") or "unknown")
 
     @property
     def discovery(self) -> DiscoveryResult | None:
@@ -464,6 +490,7 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
     external = 0
     detail: str | None = None
     last_url: str | None = None
+    targets: list[str] = []
     try:
         if spec.key == "website":
             site_pages = crawler(
@@ -489,15 +516,32 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
                 "news": ("company-sitemap", "google-news", "bing-news"),
                 "market": ("company-sitemap", "google-news", "bing-news", "wikipedia"),
                 "competitors": ("google-news-competitors", "bing-news-competitors"),
-                "customer_voice": ("google-news-reviews", "bing-news-reviews"),
+                "customer_voice": (
+                    "google-news-reviews",
+                    "bing-news-reviews",
+                    "google-news-voice",
+                    "bing-news-voice",
+                ),
             }.get(spec.key, ())
             if pool.discovery is not None and provider_sources:
                 targets = pool.discovery.urls_for(*provider_sources) + targets
             if spec.key == "competitors" and not targets and pool.discovery is not None:
-                # Last resort: any external discovery source beats no research.
-                targets = pool.discovery.urls[:MAX_EXTERNAL_PER_AGENT]
+                # Last resort: any external discovery source beats no research,
+                # but never steal review/community sources from Customer Voice.
+                targets = [
+                    url
+                    for url in pool.discovery.urls
+                    if not any(domain in url for domain in REVIEW_DOMAINS)
+                ][:MAX_EXTERNAL_PER_AGENT]
                 if not targets:
                     detail = "No competitor sources were discoverable from the site or external discovery."
+            # Deduplicate and apply company-identity relevance before fetching.
+            targets = list(dict.fromkeys(targets))
+            targets = [
+                target
+                for target in targets
+                if pool.is_company_host(target) or pool.relevance(target) != "low"
+            ]
             for target in targets:
                 if not pool.has_budget():
                     detail = "Time or page budget exhausted."
@@ -525,13 +569,40 @@ def _run_agent(spec: AgentSpec, pool: _Pool, crawler) -> AgentOutcome:
             vision_detail=vision_detail,
         )
 
-    images, vision_detail = _vision_summary(pool, spec.key)
+    agent_pages = pool.pages_for(spec.key)
+    attempted = len(agent_pages)
+    scanned_pages = [page for page in agent_pages if page.status == "scanned"]
+    failed_pages = [page for page in agent_pages if page.status == "failed"]
+    first_failure = (failed_pages[0].status_detail if failed_pages else None) or "unknown failure"
+
     if fetched == 0:
-        status = "skipped"
+        if attempted == 0:
+            status = "skipped"
+            if detail is None:
+                if targets:
+                    detail = "All candidate sources were already collected by other agents."
+                elif spec.key == "customer_voice":
+                    detail = (
+                        "No credible customer-voice sources (reviews, testimonials or community "
+                        "discussions) were discovered."
+                    )
+                else:
+                    detail = "No credible sources were discovered for this agent."
+        elif scanned_pages:
+            status = "partial"
+            detail = "No new sources were scanned; previously collected pages were reused."
+        else:
+            status = "partial"
+            detail = f"{attempted} source(s) attempted, none could be scanned. First failure: {first_failure}"
+    elif failed_pages:
+        status = "partial"
+        detail = detail or f"{len(failed_pages)} of {attempted} source(s) could not be scanned: {first_failure}"
     elif detail is not None:
         status = "partial"
     else:
         status = "completed"
+
+    images, vision_detail = _vision_summary(pool, spec.key)
     return AgentOutcome(
         spec.key,
         spec.label,

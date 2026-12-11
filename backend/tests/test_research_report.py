@@ -11,6 +11,7 @@ from app.research.report import (
     ReportGenerationError,
     ReportValidationError,
     SECTION_NAMES,
+    WITHHELD_SECTION_TEXT,
     build_prompt,
     collect_evidence,
     generate_run_report,
@@ -178,18 +179,69 @@ def test_single_domain_evidence_caps_confidence(db):
     assert any("single source domain" in item for item in report.ai_usage_json["evidence_limitations"])
 
 
-def test_unsupported_numeric_claim_in_a_section_is_rejected(db):
+def test_unsupported_numeric_claim_in_a_section_is_withheld(db):
     _company, run, rows = make_run_with_evidence(db)
     sections = {name: "Covered by evidence." for name in SECTION_NAMES}
     sections["market_context"] = "The total market is worth $92 billion."
     client = FakeAIClient(draft([rows[0].id], sections=sections))
 
-    with pytest.raises(ReportValidationError) as error:
-        generate_run_report(db, run, client=client, retries=1)
-    assert reports_for(db, run.id) == []
-    assert error.value.fingerprints == [
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.sections["market_context"] == WITHHELD_SECTION_TEXT
+    assert report.ai_usage_json["partial"] is True
+    audit = report.ai_usage_json["grounding"]
+    assert audit["withheldSections"] == ["market_context"]
+    assert audit["claimFingerprints"] == [
         {"scope": "section:market_context", "claimClass": "numeric", "numericTokens": ["9e+01|b"]}
     ]
+    assert "$92" not in str(report.sections)
+
+
+def test_report_with_no_grounded_content_is_rejected(db):
+    _company, run, rows = make_run_with_evidence(db)
+    sections = {name: "The total market is worth $92 billion." for name in SECTION_NAMES}
+    bad_finding = [
+        {
+            "title": "Invented market",
+            "kind": "fact",
+            "description": "The total market is worth $92 billion.",
+            "evidence_ids": [rows[0].id],
+            "confidence": 0.7,
+        }
+    ]
+    client = FakeAIClient(
+        draft(
+            [rows[0].id],
+            findings=bad_finding,
+            sections=sections,
+        )
+    )
+    client.payload["executive_summary"] = "The total market is worth $92 billion."
+
+    with pytest.raises(ReportValidationError, match="no section or finding"):
+        generate_run_report(db, run, client=client, retries=1)
+    assert reports_for(db, run.id) == []
+
+
+def test_unsupported_pricing_is_withheld_instead_of_failing_the_run_report(db):
+    _company, run, rows = make_run_with_evidence(db, count=1)
+    rows[0].extracted_statement = "Growth costs $299 per month."
+    db.commit()
+    sections = {name: "Covered by evidence." for name in SECTION_NAMES}
+    sections["business_model"] = (
+        "Sherpa publishes Pro at $49 per month and Growth at $299 per month."
+    )
+    client = FakeAIClient(draft([rows[0].id], sections=sections))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.id
+    assert report.sections["business_model"] == WITHHELD_SECTION_TEXT
+    assert "$49" not in str(report.sections)
+    assert report.ai_usage_json["partial"] is True
+    audit = report.ai_usage_json["grounding"]
+    assert audit["withheldSections"] == ["business_model"]
+    assert audit["claimFingerprints"][0]["numericTokens"] == ["5e+01|mo"]
 
 
 def test_evidence_meta_statement_in_a_section_is_not_rejected(db):
@@ -205,15 +257,16 @@ def test_evidence_meta_statement_in_a_section_is_not_rejected(db):
     assert report.sections["market_context"] == "The only evidence supplied is a self-published company statement."
 
 
-def test_company_uniqueness_claim_is_still_rejected(db):
+def test_company_uniqueness_claim_is_withheld(db):
     _company, run, rows = make_run_with_evidence(db, count=1)
     sections = {name: "Covered by evidence." for name in SECTION_NAMES}
     sections["market_context"] = "Acme is the only provider of launch software."
     client = FakeAIClient(draft([rows[0].id], sections=sections))
 
-    with pytest.raises(ReportValidationError):
-        generate_run_report(db, run, client=client, retries=1)
-    assert reports_for(db, run.id) == []
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.sections["market_context"] == WITHHELD_SECTION_TEXT
+    assert report.ai_usage_json["partial"] is True
 
 
 def test_fact_backed_only_by_image_interpretation_is_rejected(db):

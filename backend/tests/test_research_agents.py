@@ -157,6 +157,112 @@ def test_scanned_pdf_is_recorded_as_failed_with_reason():
 
 
 
+def test_customer_voice_explains_when_no_sources_exist():
+    harness = Harness(crawler=lambda url, **kwargs: [make_page("https://acme.test/", [])])
+    outcome = harness.run()
+
+    voice = next(agent for agent in outcome.agents if agent.key == "customer_voice")
+    assert voice.status == "skipped"
+    assert voice.pages == 0
+    assert "No credible customer-voice sources" in (voice.detail or "")
+
+
+def test_customer_voice_is_partial_when_all_sources_are_blocked():
+    harness = Harness(robots_deny=("g2.com",))
+    outcome = harness.run()
+
+    voice = next(agent for agent in outcome.agents if agent.key == "customer_voice")
+    assert voice.status == "partial"
+    assert voice.pages == 1
+    assert voice.external == 1
+    assert "robots.txt" in (voice.detail or "")
+
+
+def test_customer_voice_follows_a_discovered_review_source():
+    hit = SearchHit(
+        "https://www.trustpilot.com/review/acme.test",
+        "Acme Reviews",
+        "google-news-voice",
+        "Acme",
+    )
+    harness = Harness(crawler=lambda url, **kwargs: [make_page("https://acme.test/", [])])
+    outcome = harness.run(discover=lambda name, url: DiscoveryResult(hits=[hit]))
+
+    voice = next(agent for agent in outcome.agents if agent.key == "customer_voice")
+    assert voice.status == "completed", voice.detail
+    assert voice.pages == 1
+    assert hit.url in harness.fetched
+
+
+def test_unrelated_namesake_discovery_is_not_followed():
+    from app.research.discovery import discover_sources
+
+    sherpa_page = CrawledPage(
+        url="https://www.withsherpa.ai/",
+        status="scanned",
+        status_detail=None,
+        title="Sherpa",
+        text=(
+            "Sherpa is an AI website builder for marketing teams. "
+            "Build and manage websites with AI agents, Claude and ChatGPT."
+        ),
+        word_count=20,
+        duration_ms=4,
+        summary="AI website builder for marketing teams.",
+        links=[],
+    )
+    fetched: list[str] = []
+
+    def fetch(url: str):
+        fetched.append(url)
+        return "<html><body>Page</body></html>", url
+
+    def extractor(raw: str, url: str):
+        return SimpleNamespace(
+            title="Page",
+            text="Sherpa builds AI websites for marketing teams. " * 10,
+            summary="Sherpa builds AI websites for marketing teams.",
+            links=[],
+        )
+
+    def discovery_fetch(url: str) -> str:
+        if "news.google.com" in url:
+            return (
+                '<?xml version="1.0"?><rss><channel>'
+                "<item><title>Sherpa expedition backpack review</title>"
+                "<link>https://mountaineering.example/sherpa-gear</link></item>"
+                "<item><title>Sherpa launches an AI website builder</title>"
+                "<link>https://tech.example/sherpa-ai-builder</link></item>"
+                "</channel></rss>"
+            )
+        if "bing.com" in url:
+            return '<?xml version="1.0"?><rss><channel></channel></rss>'
+        if "wikipedia.org" in url:
+            return '["Sherpa",[],["Sherpa"],["https://en.wikipedia.org/wiki/Sherpa"]]'
+        return '<?xml version="1.0"?><urlset></urlset>'
+
+    outcome = run_research(
+        "https://www.withsherpa.ai/",
+        company_name="Sherpa",
+        fetcher=fetch,
+        robots=lambda url: SimpleNamespace(allows=lambda target: True),
+        extractor=extractor,
+        crawler=lambda url, **kwargs: [sherpa_page],
+        discover=lambda name, url, company_context="": discover_sources(
+            name,
+            url,
+            company_context=company_context,
+            fetch=discovery_fetch,
+            validator=lambda target: True,
+        ),
+    )
+
+    assert "https://mountaineering.example/sherpa-gear" not in fetched
+    assert "https://tech.example/sherpa-ai-builder" in fetched
+    news = next(agent for agent in outcome.agents if agent.key == "news")
+    assert news.status == "completed"
+
+
 def test_discovered_urls_are_followed_and_keep_provenance():
     site = [make_page("https://acme.test/")]
     hit = SearchHit(
