@@ -30,11 +30,15 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.exceptions import DuplicateError
 from app.db import session as session_module
-from app.models import ResearchRun, UsageRecord, utc_now
+from app.models import ResearchRun, UsageRecord, User, utc_now
 
 WINDOW = timedelta(hours=24)
 
 OPERATION_RESEARCH_RUN = "research_run"
+#: Audit-only operation for admin runs. It is deliberately excluded from the
+#: rolling research counters so an admin's runs never consume another user's
+#: workspace quota.
+OPERATION_RESEARCH_RUN_ADMIN = "research_run_admin"
 OPERATION_RESEARCH_RESUME = "research_resume"
 OPERATION_AI_REQUEST = "ai_request"
 
@@ -148,6 +152,25 @@ def _as_utc(value: datetime) -> datetime:
 
 def _window_start(now: datetime) -> datetime:
     return now - WINDOW
+
+
+def _is_verified_admin(db: Session, workspace_id: str, user_id: str | None) -> bool:
+    """True only for an active user of this workspace on the server allowlist.
+
+    Admin status is resolved from the persisted user record and the
+    server-side ``ADMIN_EMAILS`` setting. No request parameter, frontend flag
+    or client-supplied role can influence it.
+    """
+    if not user_id:
+        return False
+    email = db.execute(
+        select(User.email).where(
+            User.id == user_id,
+            User.workspace_id == workspace_id,
+            User.is_active.is_(True),
+        )
+    ).scalar_one_or_none()
+    return settings.is_admin(email)
 
 
 def _used(db: Session, column, value: str, operation: str, since: datetime) -> int:
@@ -268,6 +291,11 @@ def enforce_research_start(
     count when ``research_run_id`` is supplied. When ``company_id`` is given,
     the one-active-run-per-company rule is re-checked under the same lock, so
     two processes cannot both create an active run for one company.
+
+    Verified workspace admins are exempt from the rolling workspace/user
+    run-count caps only. Concurrency, duplicate-run prevention, ownership and
+    every other safeguard still apply. Their runs are recorded under an
+    audit-only operation so they do not consume the shared workspace quota.
     """
     now = utc_now()
     with _serialized(db, f"{workspace_id}:research"):
@@ -280,24 +308,26 @@ def enforce_research_start(
                 duplicate = duplicate.where(ResearchRun.id != research_run_id)
             if db.execute(duplicate.limit(1)).scalar_one_or_none() is not None:
                 raise DuplicateError("A research run is already in progress for this company.")
-        _check_daily(
-            db,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            operation=OPERATION_RESEARCH_RUN,
-            workspace_limit=(
-                settings.research_runs_per_workspace_per_day
-                if ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP
-                else None
-            ),
-            user_limit=(
-                settings.research_runs_per_user_per_day
-                if ENFORCE_USER_RESEARCH_DAILY_CAP
-                else None
-            ),
-            quantity=1,
-            now=now,
-        )
+        is_admin = _is_verified_admin(db, workspace_id, user_id)
+        if not is_admin:
+            _check_daily(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                operation=OPERATION_RESEARCH_RUN,
+                workspace_limit=(
+                    settings.research_runs_per_workspace_per_day
+                    if ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP
+                    else None
+                ),
+                user_limit=(
+                    settings.research_runs_per_user_per_day
+                    if ENFORCE_USER_RESEARCH_DAILY_CAP
+                    else None
+                ),
+                quantity=1,
+                now=now,
+            )
         query = select(func.count(ResearchRun.id)).where(
             ResearchRun.workspace_id == workspace_id,
             ResearchRun.status.in_(_ACTIVE_RESEARCH_STATUSES),
@@ -318,7 +348,7 @@ def enforce_research_start(
             db,
             workspace_id=workspace_id,
             user_id=user_id,
-            operation=OPERATION_RESEARCH_RUN,
+            operation=OPERATION_RESEARCH_RUN_ADMIN if is_admin else OPERATION_RESEARCH_RUN,
             research_run_id=research_run_id,
         )
 

@@ -24,21 +24,26 @@ class Answer(BaseModel):
     value: int
 
 
-def _workspace_user(db) -> tuple[Workspace, User]:
-    workspace = Workspace(name="Limits", slug=f"limits-{uuid4().hex[:10]}")
-    db.add(workspace)
-    db.flush()
+def _add_user(db, workspace: Workspace, email: str, *, is_active: bool = True) -> User:
     user = User(
         workspace_id=workspace.id,
-        email=f"user-{uuid4().hex[:8]}@example.com",
+        email=email,
         display_name="Limit Tester",
         auth_provider="local",
         password_hash="not-used",
-        is_active=True,
+        is_active=is_active,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
+    return user
+
+
+def _workspace_user(db, email: str | None = None, *, is_active: bool = True) -> tuple[Workspace, User]:
+    workspace = Workspace(name="Limits", slug=f"limits-{uuid4().hex[:10]}")
+    db.add(workspace)
+    db.flush()
+    user = _add_user(db, workspace, email or f"user-{uuid4().hex[:8]}@example.com", is_active=is_active)
     return workspace, user
 
 
@@ -326,6 +331,193 @@ def test_resume_respects_the_concurrency_ceiling(db, monkeypatch):
     with pytest.raises(limits.LimitExceeded):
         limits.enforce_research_resume(db, workspace_id=workspace.id, user_id=user.id, research_run_id=paused.id)
     db.rollback()
+
+
+# --- admin exemption --------------------------------------------------------
+
+
+def test_verified_admin_is_exempt_from_user_and_workspace_research_limits(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, admin = _workspace_user(db, "Admin@Example.com")
+
+    for _ in range(3):
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=admin.id)
+        db.commit()
+
+    assert _usage(db, limits.OPERATION_RESEARCH_RUN) == 0
+    assert _usage(db, limits.OPERATION_RESEARCH_RUN_ADMIN) == 3
+
+
+def test_admin_runs_do_not_consume_regular_workspace_quota(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 10)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, admin = _workspace_user(db, "admin@example.com")
+    regular = _add_user(db, workspace, "regular@example.com")
+
+    for _ in range(2):
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=admin.id)
+        db.commit()
+
+    limits.enforce_research_start(db, workspace_id=workspace.id, user_id=regular.id)
+    db.commit()
+    with pytest.raises(limits.LimitExceeded) as error:
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=regular.id)
+    db.rollback()
+
+    assert error.value.scope == "workspace"
+
+
+def test_admin_exemption_does_not_bypass_concurrency(db, monkeypatch):
+    monkeypatch.setattr(settings, "max_concurrent_research", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, admin = _workspace_user(db, "admin@example.com")
+    _run(db, workspace.id)
+
+    with pytest.raises(limits.LimitExceeded) as error:
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=admin.id)
+    db.rollback()
+
+    assert error.value.scope == "concurrency"
+
+
+def test_admin_exemption_still_prevents_duplicate_runs_for_a_company(db, monkeypatch):
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, admin = _workspace_user(db, "admin@example.com")
+    run = _run(db, workspace.id)
+
+    with pytest.raises(DuplicateError):
+        limits.enforce_research_start(
+            db,
+            workspace_id=workspace.id,
+            user_id=admin.id,
+            company_id=run.company_id,
+        )
+    db.rollback()
+
+
+def test_admin_exemption_is_scoped_to_the_admin_workspace(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", False)
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    _admin_workspace, admin = _workspace_user(db, "admin@example.com")
+    other = Workspace(name="Other", slug=f"other-{uuid4().hex[:8]}")
+    db.add(other)
+    db.commit()
+
+    record = limits.enforce_research_start(db, workspace_id=other.id, user_id=admin.id)
+    db.commit()
+    assert record.operation == limits.OPERATION_RESEARCH_RUN
+    with pytest.raises(limits.LimitExceeded) as error:
+        limits.enforce_research_start(db, workspace_id=other.id, user_id=admin.id)
+    db.rollback()
+
+    assert error.value.scope == "user"
+
+
+def test_inactive_admin_is_not_exempt(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, admin = _workspace_user(db, "admin@example.com", is_active=False)
+
+    record = limits.enforce_research_start(db, workspace_id=workspace.id, user_id=admin.id)
+    db.commit()
+    assert record.operation == limits.OPERATION_RESEARCH_RUN
+    with pytest.raises(limits.LimitExceeded):
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=admin.id)
+    db.rollback()
+
+
+def test_non_admin_is_not_exempt_by_display_name(db, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    workspace, user = _workspace_user(db, "regular@example.com")
+    user.display_name = "Admin"
+    db.commit()
+
+    limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
+    db.commit()
+    with pytest.raises(limits.LimitExceeded):
+        limits.enforce_research_start(db, workspace_id=workspace.id, user_id=user.id)
+    db.rollback()
+
+
+def test_concurrent_admin_starts_are_exempt_and_serialized(tmp_path, monkeypatch):
+    monkeypatch.setattr(limits, "ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(limits, "ENFORCE_USER_RESEARCH_DAILY_CAP", True)
+    monkeypatch.setattr(settings, "research_runs_per_workspace_per_day", 1)
+    monkeypatch.setattr(settings, "research_runs_per_user_per_day", 1)
+    monkeypatch.setattr(settings, "admin_emails", frozenset({"admin@example.com"}))
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'admin-limits.db'}", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(engine)
+    LocalSession = sessionmaker(autoflush=False, autocommit=False, bind=engine)
+    setup = LocalSession()
+    workspace = Workspace(name="Admin Concurrent", slug=f"admin-concurrent-{uuid4().hex[:6]}")
+    setup.add(workspace)
+    setup.flush()
+    admin = User(
+        workspace_id=workspace.id,
+        email="admin@example.com",
+        display_name="Admin",
+        auth_provider="local",
+        password_hash="not-used",
+        is_active=True,
+    )
+    setup.add(admin)
+    setup.commit()
+    workspace_id, admin_id = workspace.id, admin.id
+    setup.close()
+
+    results: list[str] = []
+    errors: list[Exception] = []
+    barrier = threading.Barrier(4)
+
+    def worker() -> None:
+        session = LocalSession()
+        try:
+            barrier.wait(timeout=10)
+            limits.enforce_research_start(session, workspace_id=workspace_id, user_id=admin_id)
+            session.commit()
+            results.append("admitted")
+        except limits.LimitExceeded:
+            session.rollback()
+            results.append("limited")
+        except Exception as exc:  # pragma: no cover - surfaced by the assertion
+            session.rollback()
+            errors.append(exc)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    verify = LocalSession()
+    try:
+        admin_usage = verify.execute(
+            select(func.count(UsageRecord.id)).where(
+                UsageRecord.operation == limits.OPERATION_RESEARCH_RUN_ADMIN
+            )
+        ).scalar_one()
+    finally:
+        verify.close()
+    engine.dispose()
+
+    assert errors == []
+    assert results.count("admitted") == 4
+    assert admin_usage == 4
 
 
 # --- concurrency ------------------------------------------------------------
