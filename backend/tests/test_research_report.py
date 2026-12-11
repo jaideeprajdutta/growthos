@@ -244,6 +244,53 @@ def test_unsupported_pricing_is_withheld_instead_of_failing_the_run_report(db):
     assert audit["claimFingerprints"][0]["numericTokens"] == ["5e+01|mo"]
 
 
+def test_finding_with_unknown_evidence_is_dropped_but_report_persists(db):
+    _company, run, rows = make_run_with_evidence(db)
+    findings = [
+        {
+            "title": "Launch focus",
+            "kind": "fact",
+            "description": "Acme sells launch software.",
+            "evidence_ids": [rows[0].id],
+            "confidence": 0.7,
+        },
+        {
+            "title": "Hallucinated source",
+            "kind": "hypothesis",
+            "description": "Acme has a secret product.",
+            "evidence_ids": ["00000000-0000-0000-0000-000000000000"],
+            "confidence": 0.4,
+        },
+    ]
+    client = FakeAIClient(draft([rows[0].id], findings=findings))
+
+    report = generate_run_report(db, run, client=client, retries=1)
+
+    assert report.id
+    assert report.findings_count == 1
+    limitations = report.ai_usage_json["evidence_limitations"]
+    assert any("unknown evidence" in limitation for limitation in limitations)
+    assert "Hallucinated source" not in str(report.sections)
+
+
+def test_report_is_rejected_when_every_finding_cites_unknown_evidence(db):
+    _company, run, _rows = make_run_with_evidence(db)
+    findings = [
+        {
+            "title": "Hallucinated source",
+            "kind": "fact",
+            "description": "Acme has a secret product.",
+            "evidence_ids": ["00000000-0000-0000-0000-000000000000"],
+            "confidence": 0.4,
+        }
+    ]
+    client = FakeAIClient(draft([], findings=findings))
+
+    with pytest.raises(ReportValidationError, match="unknown evidence"):
+        generate_run_report(db, run, client=client, retries=1)
+    assert reports_for(db, run.id) == []
+
+
 def test_evidence_meta_statement_in_a_section_is_not_rejected(db):
     """Regression: 'the only evidence supplied is...' describes the evidence corpus."""
     _company, run, rows = make_run_with_evidence(db, count=1)

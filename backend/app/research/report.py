@@ -212,20 +212,35 @@ def build_prompt(company: Company | None, run: ResearchRun, evidence_rows: list[
     return "\n".join(lines)
 
 
-def validate_draft(draft: IntelligenceReportDraft, evidence_by_id: dict[str, Evidence]) -> None:
-    """Reject the whole draft on any invalid or missing citation."""
+def validate_draft(draft: IntelligenceReportDraft, evidence_by_id: dict[str, Evidence]) -> list[str]:
+    """Drop findings with invalid citations; reject only if nothing survives.
+
+    A single hallucinated evidence id must not discard an otherwise valid
+    report. Problems are returned so the caller can record them as explicit
+    evidence limitations on the persisted (partial) report.
+    """
     problems: list[str] = []
+    kept = []
     for index, finding in enumerate(draft.findings, start=1):
         if not finding.evidence_ids:
-            problems.append(f"finding {index} ({finding.title!r}) cites no evidence")
+            problems.append(f"finding {index} ({finding.title!r}) cited no evidence and was dropped")
             continue
-        for evidence_id in finding.evidence_ids:
-            if evidence_id not in evidence_by_id:
-                problems.append(f"finding {index} ({finding.title!r}) cites unknown evidence {evidence_id!r}")
-    if draft.findings and not any(finding.kind == "fact" for finding in draft.findings):
-        problems.append("no finding is marked as a fact")
-    if problems:
+        valid = [evidence_id for evidence_id in finding.evidence_ids if evidence_id in evidence_by_id]
+        unknown = [evidence_id for evidence_id in finding.evidence_ids if evidence_id not in evidence_by_id]
+        if unknown:
+            problems.append(
+                f"finding {index} ({finding.title!r}) cited {len(unknown)} unknown evidence id(s) and was dropped"
+            )
+        if not valid or unknown:
+            continue
+        finding.evidence_ids = valid
+        kept.append(finding)
+    if draft.findings and not kept:
         raise ReportValidationError("Report rejected: " + "; ".join(problems[:6]))
+    draft.findings = kept
+    if draft.findings and not any(finding.kind == "fact" for finding in draft.findings):
+        raise ReportValidationError("Report rejected: no finding is marked as a fact")
+    return problems
 
 
 def find_run_report(db: Session, run: ResearchRun) -> IntelligenceReport | None:
@@ -370,7 +385,9 @@ def generate_run_report(
     draft = result.result
     usage = result.usage
     evidence_by_id = {row.id: row for row in evidence_rows}
-    validate_draft(draft, evidence_by_id)
+    for problem in validate_draft(draft, evidence_by_id):
+        if problem not in draft.evidence_limitations:
+            draft.evidence_limitations.append(problem)
 
     # Correct unsupported wording deterministically before validating: a
     # repeated "led by" must not fail the same report over and over.
@@ -384,6 +401,17 @@ def generate_run_report(
     # deleted). Warnings become explicit evidence limitations.
     issues = report_validation.validate_citations(draft, evidence_rows)
     errors = [issue for issue in issues if issue.severity == "error"]
+    # A contradictory finding is dropped individually; only errors that cannot
+    # be attributed to one finding still reject the whole draft.
+    dropped = {issue.finding_index for issue in errors if issue.finding_index is not None}
+    if dropped:
+        for issue in errors:
+            if issue.finding_index is not None and issue.message not in draft.evidence_limitations:
+                draft.evidence_limitations.append(f"Dropped finding: {issue.message}")
+        draft.findings = [
+            finding for index, finding in enumerate(draft.findings) if index not in dropped
+        ]
+        errors = [issue for issue in errors if issue.finding_index is None]
     if errors:
         raise ReportValidationError(
             "Report rejected: " + "; ".join(issue.message for issue in errors[:5])
