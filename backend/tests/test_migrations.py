@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEAD = "20261215_research_durability"
+HEAD = "20261216_platform_admins"
 OWNERSHIP = "20261207_research_run_ownership"
 PRIOR = "20261204_fix_report_links"
 STAGE6 = "20261214_intelligence_quality"
@@ -66,6 +66,8 @@ def test_upgrade_head_creates_usage_table_and_unique_report_index(tmp_path):
         assert {"workflow_audits", "workflows", "workflow_steps", "workflow_findings", "workflow_improvements"} <= tables
         assert {"execution_tasks", "execution_task_dependencies", "execution_task_activities"} <= tables
         assert {"metrics", "metric_observations", "experiment_outcomes"} <= tables
+        assert {"platform_admins", "platform_admin_bootstrap"} <= tables
+        assert _indexes(conn, "platform_admins").get("uq_platform_admins_active_user") == 1
         research_page_columns = {row[1] for row in conn.execute("PRAGMA table_info('research_pages')")}
         assert {"agent_key", "links_json"} <= research_page_columns
         assert _indexes(conn, "research_pages").get("uq_research_pages_run_url") == 1  # unique

@@ -35,6 +35,7 @@ from app.models import (  # noqa: E402
     Evidence,
     IntelligenceFinding,
     IntelligenceReport,
+    PlatformAdmin,
     ResearchPage,
     ResearchRun,
     Workflow,
@@ -416,6 +417,27 @@ def cmd_intelligence_report(args) -> None:
         db.close()
 
 
+def cmd_platform_admin(args) -> None:
+    """Grant platform-admin access to one E2E user (idempotent)."""
+    db = SessionLocal()
+    try:
+        existing = db.execute(
+            select(PlatformAdmin).where(
+                PlatformAdmin.user_id == args.user_id,
+                PlatformAdmin.revoked_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            print(existing.id)
+            return
+        grant = PlatformAdmin(user_id=args.user_id, granted_at=utc_now(), reason="E2E platform admin")
+        db.add(grant)
+        db.commit()
+        print(grant.id)
+    finally:
+        db.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -456,6 +478,9 @@ def main() -> None:
     intelligence_parser.add_argument("--company-id", required=True)
     intelligence_parser.add_argument("--json", required=True)
 
+    platform_admin_parser = sub.add_parser("platform-admin", help="Grant platform-admin access to a user")
+    platform_admin_parser.add_argument("--user-id", required=True)
+
     args = parser.parse_args()
     {
         "run": cmd_run,
@@ -465,6 +490,7 @@ def main() -> None:
         "report": cmd_report,
         "audit": cmd_audit,
         "intelligence-report": cmd_intelligence_report,
+        "platform-admin": cmd_platform_admin,
     }[args.command](args)
 
 

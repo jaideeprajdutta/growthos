@@ -5,10 +5,9 @@ for the documented variables. No secrets are read from code or committed files.
 """
 
 import os
-import re
 
 
-_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
 
 
 def _positive_int(name: str, default: int, minimum: int = 1) -> int:
@@ -57,15 +56,6 @@ class Settings:
             raise ValueError("SESSION_TTL_HOURS must be between 1 and 720.")
 
         self.allow_registration = os.getenv("ALLOW_REGISTRATION", "true").strip().lower() != "false"
-
-        admin_emails = {
-            email.strip().lower()
-            for email in os.getenv("ADMIN_EMAILS", "").split(",")
-            if email.strip()
-        }
-        if any(not _EMAIL_PATTERN.fullmatch(email) for email in admin_emails):
-            raise ValueError("ADMIN_EMAILS must be a comma-separated list of valid email addresses.")
-        self.admin_emails = frozenset(admin_emails)
 
         self.ai_provider_names = (
             "gemini",
@@ -140,12 +130,6 @@ class Settings:
         self.research_runs_per_user_per_day = _positive_int("RESEARCH_RUNS_PER_USER_PER_DAY", 5)
         self.ai_requests_per_workspace_per_day = _positive_int("AI_REQUESTS_PER_WORKSPACE_PER_DAY", 100)
         self.max_concurrent_research = _positive_int("MAX_CONCURRENT_RESEARCH", 2)
-
-    def is_admin(self, email: str | None) -> bool:
-        """Return true when an email is on the server-side admin allowlist."""
-        if not email:
-            return False
-        return email.strip().lower() in self.admin_emails
 
 
 settings = Settings()

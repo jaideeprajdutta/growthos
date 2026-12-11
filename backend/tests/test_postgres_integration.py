@@ -18,7 +18,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
-from app.models import Base, ResearchPage, ResearchRun, UsageRecord, Workspace, utc_now
+from app.models import Base, ResearchPage, ResearchRun, UsageRecord, User, Workspace, utc_now
 from app.repositories import evidence_repository
 from app.research import ownership
 from app.services import limits
@@ -511,6 +511,69 @@ def test_retry_takeover_discards_write_on_postgres(pg_session, monkeypatch):
         assert check.get(ResearchRun, run_id).worker_id == "worker-b"
     finally:
         check.close()
+
+
+def test_concurrent_platform_admin_bootstrap_on_postgres(pg_session):
+    """The advisory lock + singleton marker admit exactly one bootstrap."""
+    from app.core.exceptions import DomainValidationError
+    from app.models import PlatformAdmin, PlatformAdminBootstrap
+    from app.repositories import platform_admin_repository as admins
+
+    _session, factory = pg_session
+    setup = factory()
+    try:
+        workspace = Workspace(name="Admin Boot", slug=f"admin-boot-{os.urandom(3).hex()}")
+        setup.add(workspace)
+        setup.flush()
+        users = [
+            User(
+                workspace_id=workspace.id,
+                email=f"admin-{index}@example.test",
+                display_name=f"Admin {index}",
+                auth_provider="local",
+                password_hash="not-used",
+                is_active=True,
+            )
+            for index in range(2)
+        ]
+        setup.add_all(users)
+        setup.commit()
+        user_ids = [user.id for user in users]
+    finally:
+        setup.close()
+
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def worker(user_id: str) -> None:
+        session = factory()
+        try:
+            barrier.wait(timeout=10)
+            admins.bootstrap_platform_admin(session, user_id)
+            results.append("granted")
+        except DomainValidationError:
+            session.rollback()
+            results.append("refused")
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=worker, args=(user_id,)) for user_id in user_ids]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    verify = factory()
+    try:
+        grants = verify.query(PlatformAdmin).count()
+        markers = verify.query(PlatformAdminBootstrap).count()
+    finally:
+        verify.close()
+
+    assert results.count("granted") == 1
+    assert results.count("refused") == 1
+    assert grants == 1
+    assert markers == 1
 
 
 def test_migrations_upgrade_head_on_postgres(pg_engine):

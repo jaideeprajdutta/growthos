@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { authHeaders } from "./auth-state";
-import { seedCompany, seedOpportunity } from "./api";
+import { grantPlatformAdmin, seedCompany, seedOpportunity } from "./api";
 import type { AdminAnalytics, AdminFeedback } from "@/types";
 
 const API = "http://localhost:8301/api/v1";
@@ -18,8 +18,14 @@ async function registerOrLoginAdmin(request: APIRequestContext): Promise<string>
     });
   }
   expect(response.ok(), `admin authentication failed with ${response.status()}`).toBeTruthy();
-  const body = (await response.json()) as { token: string; user: { isAdmin: boolean } };
-  expect(body.user.isAdmin).toBe(true);
+  const body = (await response.json()) as { token: string; user: { id: string; isAdmin: boolean } };
+  const headers = { Authorization: `Bearer ${body.token}` };
+  if (!body.user.isAdmin) {
+    grantPlatformAdmin(request, body.user.id);
+    const verified = await request.get(`${API}/auth/me`, { headers });
+    expect(verified.ok()).toBeTruthy();
+    expect(((await verified.json()) as { isAdmin: boolean }).isAdmin).toBe(true);
+  }
   return body.token;
 }
 

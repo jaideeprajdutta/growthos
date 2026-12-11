@@ -7,10 +7,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.security import hash_session_token
 from app.db.session import get_db
 from app.models import AuthSession, User, Workspace, utc_now
+from app.repositories import platform_admin_repository
 
 bearer_scheme = HTTPBearer(auto_error=False, description="Bearer token returned by /auth/login or /auth/register")
 
@@ -65,8 +65,11 @@ def get_workspace(
     return workspace
 
 
-def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    """Allow only allowlisted product-owner accounts to reach internal views."""
-    if not settings.is_admin(current_user.email):
+def require_admin(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Allow only active platform administrators from the database."""
+    if not platform_admin_repository.is_platform_admin(db, current_user.id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required.")
     return current_user

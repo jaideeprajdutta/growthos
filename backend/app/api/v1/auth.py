@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.security import InMemoryRateLimiter
 from app.db.session import get_db
 from app.models import AuthSession, User
+from app.repositories import platform_admin_repository
 from app.schemas.auth import AuthResponse, AuthUserOut, LoginRequest, RegisterRequest, auth_user_out
 from app.services import auth_service
 
@@ -47,9 +48,18 @@ def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)) -
 
 
 @router.get("/auth/me", response_model=AuthUserOut)
-def me(current_user: User = Depends(get_current_user)) -> AuthUserOut:
+def me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AuthUserOut:
     assert current_user.email is not None
-    return auth_user_out(current_user.id, current_user.email, current_user.display_name, current_user.workspace_id)
+    return auth_user_out(
+        current_user.id,
+        current_user.email,
+        current_user.display_name,
+        current_user.workspace_id,
+        platform_admin_repository.is_platform_admin(db, current_user.id),
+    )
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)

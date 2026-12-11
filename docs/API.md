@@ -124,7 +124,7 @@ Opportunity fields: `title`, `description`, `supportingEvidence`, `expectedImpac
 | `GET` | `/admin/feedback?status=&category=` (200) | Product-owner feedback queue across workspaces. |
 | `PATCH` | `/admin/feedback/{id}/status` (200) | Set status to `new`, `reviewing`, `planned`, `resolved`, or `rejected`. |
 
-Admin routes check the authenticated user's email against the backend `ADMIN_EMAILS` allowlist on every request. See [Product analytics and feedback](PRODUCT_ANALYTICS.md) for event names, metadata allowlists and privacy boundaries.
+Admin routes require an active platform-administrator grant for the authenticated user's UUID in the database, checked server-side on every request. See [Product analytics and feedback](PRODUCT_ANALYTICS.md) for event names, metadata allowlists and privacy boundaries.
 
 ## AI configuration and failure behaviour
 

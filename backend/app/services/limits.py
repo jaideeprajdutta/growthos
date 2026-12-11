@@ -31,6 +31,7 @@ from app.core.config import settings
 from app.core.exceptions import DuplicateError
 from app.db import session as session_module
 from app.models import ResearchRun, UsageRecord, User, utc_now
+from app.repositories import platform_admin_repository
 
 WINDOW = timedelta(hours=24)
 
@@ -155,22 +156,24 @@ def _window_start(now: datetime) -> datetime:
 
 
 def _is_verified_admin(db: Session, workspace_id: str, user_id: str | None) -> bool:
-    """True only for an active user of this workspace on the server allowlist.
+    """True only for an active workspace member with an active UUID grant.
 
     Admin status is resolved from the persisted user record and the
-    server-side ``ADMIN_EMAILS`` setting. No request parameter, frontend flag
-    or client-supplied role can influence it.
+    ``platform_admins`` table. No request parameter, frontend flag, email
+    string or client-supplied role can influence it.
     """
     if not user_id:
         return False
-    email = db.execute(
-        select(User.email).where(
+    member_id = db.execute(
+        select(User.id).where(
             User.id == user_id,
             User.workspace_id == workspace_id,
             User.is_active.is_(True),
         )
     ).scalar_one_or_none()
-    return settings.is_admin(email)
+    if member_id is None:
+        return False
+    return platform_admin_repository.is_platform_admin(db, member_id)
 
 
 def _used(db: Session, column, value: str, operation: str, since: datetime) -> int:

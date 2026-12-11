@@ -37,7 +37,7 @@ These identifiers are public metadata; no credentials are recorded here.
 | Frontend deployment | `dpl_96HTb1RaSPkY1nsvFmir6mwEP5wR` (`Ready`, production alias, built from local `bfa99f3` via the Vercel CLI) |
 | Backend | Render Blueprint `growthos-backend`, service `growthos-api` (`srv-dc6iro5g1s2s73cnk5q0`), URL <https://growthos-api-l2v8.onrender.com> |
 | Backend environment deploy | Deployed from commit `ba931603683de603336e7efbe13919337f31c3d1` (auto-deployed from `master`); live health check green |
-| Admin allowlist | `ADMIN_EMAILS` is configured in Render for the product-owner account. The address is not committed to the repository. |
+| Platform administrators | UUID-based `platform_admins` database grants. Bootstrap once with `python scripts/platform_admin.py bootstrap --user-id <UUID>` from a machine with the production `DATABASE_URL`. No email is committed or used. |
 | Database | Supabase project `growthos`, ref `uwpdxeirbccffervydhp`, region `us-west-2`, observed pooler port `5432` |
 
 > **Frontend deploys are manual.** The Vercel project is not connected to Git, so pushing to `master` does not deploy the frontend. Deploy from `frontend/` with `npx vercel deploy --prod` after the local checks pass. The backend (Render) does auto-deploy from `master`.
@@ -106,7 +106,6 @@ Set the environment variables:
 | `LOG_LEVEL` | No | `INFO` (default). |
 | `SESSION_TTL_HOURS` | No | `168` (default, 7 days; allowed 1–720). |
 | `ALLOW_REGISTRATION` | No | `true` (default). Set `false` to close signups. |
-| `ADMIN_EMAILS` | No | Comma-separated product-owner emails allowed to use `/admin` analytics/feedback. Leave unset until a real admin account exists. |
 | `ENABLE_API_DOCS` | No | `false` (default in production). Set `true` only if API docs must be public. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | No | Leave unset. AI features return 503 without credentials. |
 | `<PROVIDER>_API_KEY`, `<PROVIDER>_MODEL` | No | Optional multi-provider failover (Gemini, Groq, Cloudflare, SambaNova, NVIDIA NIM, Cohere, OpenAI, Anthropic). See [AI_PROVIDERS.md](AI_PROVIDERS.md) for priority, limits and setup links. |
@@ -122,6 +121,11 @@ During Stage 1 development the workspace research cap is temporarily disabled
 in code (`ENFORCE_WORKSPACE_RESEARCH_DAILY_CAP = False`); the per-user cap,
 concurrency ceiling and AI-request meter remain enforced. Set it back to `True`
 before public release.
+
+Active platform administrators are exempt from the rolling workspace/user
+research run caps only (their runs are recorded under the audit-only
+`research_run_admin` operation). The concurrency ceiling, advisory locks,
+duplicate-run prevention and AI-request meter still apply to admins.
 
 Wait for the deploy to finish, then verify:
 
@@ -213,10 +217,10 @@ Use a real browser, not only `curl`:
 
 - Frontend production URL returned `200`; latest deployment `dpl_s1eqwB3RWf2tDa7XgfkWFK9ZicCn` reported `READY` and is aliased to <https://growthos-woad.vercel.app>.
 - The redesign deploy was verified in production: the served CSS chunk contains the new `.font-display` utility and serif token stack, confirming the new frontend build is live.
-- `GET /api/v1/health` → `{"status":"ok"}`; `GET /api/v1/health/ready` → `{"status":"ready"}` after the `ADMIN_EMAILS` environment deploy.
+- `GET /api/v1/health` → `{"status":"ok"}`; `GET /api/v1/health/ready` → `{"status":"ready"}` after deploy.
 - Unauthenticated `GET /api/v1/companies` → `401`; unauthenticated `GET /api/v1/feedback` → `401`; unauthenticated `GET /api/v1/admin/analytics` and `GET /api/v1/admin/feedback` → `401`.
 - `/docs` and `/openapi.json` → `404` in production.
-- Signed-in product-owner verification: `/admin` rendered real recorded event totals (one registered user in the selected 30-day window; unstarted steps showed `0`) and an empty feedback queue. `GET /api/v1/admin/analytics?days=30` and `GET /api/v1/admin/feedback` returned `200`. Admin authorization is enforced server-side by `ADMIN_EMAILS`; the non-admin `403` path is covered by the committed E2E admin test.
+- Signed-in product-owner verification: `/admin` rendered real recorded event totals (one registered user in the selected 30-day window; unstarted steps showed `0`) and an empty feedback queue. `GET /api/v1/admin/analytics?days=30` and `GET /api/v1/admin/feedback` returned `200`. Admin authorization is enforced server-side by active `platform_admins` UUID grants; the non-admin `403` path is covered by the committed E2E admin test.
 - Network inspection during the signed-in admin session showed only the Vercel and Render origins, no localhost or `127.0.0.1` requests, no failed requests, no 4xx responses, no console errors, and no database/AI secret values in browser-visible data.
 - The live admin view had no document-level horizontal overflow at the desktop viewport. Mobile overflow and navigation behavior are covered by the passing 375 px E2E suite.
 - The backend now reports the deployed commit (`RENDER_GIT_COMMIT`) and the applied Alembic revision (`GET /api/v1/health`, `GET /api/v1/health/ready`) so deployment and migration state can be verified from the public API without dashboard access.

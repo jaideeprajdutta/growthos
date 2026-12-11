@@ -4,8 +4,6 @@ import re
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.config import settings
-
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -65,11 +63,17 @@ class AuthResponse(BaseModel):
     user: AuthUserOut
 
 
-def auth_user_out(user_id: str, email: str, display_name: str, workspace_id: str) -> AuthUserOut:
+def auth_user_out(
+    user_id: str,
+    email: str,
+    display_name: str,
+    workspace_id: str,
+    is_admin: bool,
+) -> AuthUserOut:
     return AuthUserOut(
         id=user_id,
         email=email,
         displayName=display_name,
         workspaceId=workspace_id,
-        isAdmin=settings.is_admin(email),
+        isAdmin=is_admin,
     )

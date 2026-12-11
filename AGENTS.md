@@ -54,6 +54,6 @@ GrowthOS is an AI-powered growth operating system for digital-first businesses â
 - Production-quality UI and UX: premium, professional B2B SaaS feel â€” clean typography, strong visual hierarchy, subtle borders/shadows, responsive across devices, accessible; no generic dashboard aesthetics.
 - Fully working features, not mockups: real behavior or clearly labelled demonstration data; no fabricated metrics or invented AI results.
 - Comprehensive testing and verification: run lint, typecheck and tests, start the app and verify features work; don't mark anything complete unverified.
-- Product analytics is first-party and privacy-conscious: allowlisted event metadata only, never form contents, emails, URLs, credentials or customer business data. Admin access is enforced server-side via `ADMIN_EMAILS`.
+- Product analytics is first-party and privacy-conscious: allowlisted event metadata only, never form contents, emails, URLs, credentials or customer business data. Admin access is enforced server-side through UUID-based `platform_admins` database grants.
 - Detailed implementation and documentation.
 - Frequent, meaningful commits; write natural, human-sounding commit messages; push to the remote after milestones whenever a remote is configured.

@@ -174,6 +174,11 @@ export async function linkEvidence(
   expect(response.ok()).toBeTruthy();
 }
 
+/** Grant platform-admin access to a user in the E2E database. */
+export function grantPlatformAdmin(request: APIRequestContext, userId: string): string {
+  return runSeedScript(["platform-admin", "--user-id", userId]);
+}
+
 /** Seed a diagnostic finding via the E2E database helper; returns nothing. */
 export function seedFinding(
   request: APIRequestContext,

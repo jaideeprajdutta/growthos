@@ -6,8 +6,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.models import Feedback, ProductEvent
+from app.models import Feedback, PlatformAdmin, ProductEvent, utc_now
+
+
+def _grant_platform_admin(db: Session, user_id: str) -> None:
+    db.add(PlatformAdmin(user_id=user_id, granted_at=utc_now(), reason="test"))
+    db.commit()
 
 
 def auth_header(token: str) -> dict[str, str]:
@@ -156,13 +160,10 @@ def test_feedback_is_workspace_scoped_and_validated(auth_client: TestClient, db:
     assert stored.user_id == first["user"]["id"]
 
 
-def test_admin_views_require_server_side_allowlist(
+def test_admin_views_require_server_side_platform_admin(
     auth_client: TestClient,
     db: Session,
-    monkeypatch,
 ):
-    monkeypatch.setattr(settings, "admin_emails", frozenset({"owner@example.com"}))
-
     regular = register(auth_client, "regular@example.com")
     headers = auth_header(regular["token"])
     assert regular["user"]["isAdmin"] is False
@@ -175,8 +176,9 @@ def test_admin_views_require_server_side_allowlist(
     ).status_code == 403
 
     owner = register(auth_client, "owner@example.com", "Product Owner")
-    assert owner["user"]["isAdmin"] is True
+    _grant_platform_admin(db, owner["user"]["id"])
     owner_headers = auth_header(owner["token"])
+    assert auth_client.get("/api/v1/auth/me", headers=owner_headers).json()["isAdmin"] is True
     assert auth_client.get("/api/v1/admin/analytics", headers=owner_headers).status_code == 200
     assert auth_client.get("/api/v1/admin/feedback", headers=owner_headers).status_code == 200
 
@@ -189,9 +191,9 @@ def test_admin_views_require_server_side_allowlist(
     assert missing.status_code == 404
 
 
-def test_admin_analytics_counts_only_recorded_events(auth_client: TestClient, monkeypatch):
-    monkeypatch.setattr(settings, "admin_emails", frozenset({"analytics-owner@example.com"}))
+def test_admin_analytics_counts_only_recorded_events(auth_client: TestClient, db: Session):
     owner = register(auth_client, "analytics-owner@example.com", "Analytics Owner")
+    _grant_platform_admin(db, owner["user"]["id"])
     member = register(auth_client, "analytics-member@example.com", "Analytics Member")
     company = create_company(auth_client, owner["token"])
 
@@ -242,9 +244,9 @@ def test_admin_analytics_counts_only_recorded_events(auth_client: TestClient, mo
     assert sum(point["events"] for point in data["daily"]) > 0
 
 
-def test_admin_feedback_filters_and_status_updates(auth_client: TestClient, monkeypatch):
-    monkeypatch.setattr(settings, "admin_emails", frozenset({"feedback-owner@example.com"}))
+def test_admin_feedback_filters_and_status_updates(auth_client: TestClient, db: Session):
     owner = register(auth_client, "feedback-owner@example.com", "Feedback Owner")
+    _grant_platform_admin(db, owner["user"]["id"])
     member = register(auth_client, "feedback-member@example.com", "Feedback Member")
     owner_headers = auth_header(owner["token"])
     member_headers = auth_header(member["token"])

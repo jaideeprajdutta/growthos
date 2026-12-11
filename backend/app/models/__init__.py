@@ -21,6 +21,7 @@ from app.models.intelligence_reports import IntelligenceReport
 from app.models.metrics import ExperimentOutcome, Metric, MetricObservation
 from app.models.opportunities import Opportunity
 from app.models.opportunity_evidence import OpportunityEvidence
+from app.models.platform_admins import PlatformAdmin, PlatformAdminBootstrap
 from app.models.product_events import ProductEvent
 from app.models.research_pages import ResearchPage
 from app.models.research_runs import ResearchRun
@@ -58,6 +59,8 @@ __all__ = [
     "MetricObservation",
     "Opportunity",
     "OpportunityEvidence",
+    "PlatformAdmin",
+    "PlatformAdminBootstrap",
     "ProductEvent",
     "ResearchPage",
     "ResearchRun",

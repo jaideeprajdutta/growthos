@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.exceptions import AuthenticationError, DuplicateError
 from app.core.security import generate_session_token, hash_password, hash_session_token, verify_password
 from app.models import AuthSession, User, Workspace, utc_now
+from app.repositories import platform_admin_repository
 from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, auth_user_out
 from app.services import analytics_service
 
@@ -27,11 +28,17 @@ def _create_session(db: Session, user_id: str) -> str:
     return token
 
 
-def _response(user: User, token: str) -> AuthResponse:
+def _response(db: Session, user: User, token: str) -> AuthResponse:
     assert user.email is not None, "An authenticated user must have an email."
     return AuthResponse(
         token=token,
-        user=auth_user_out(user.id, user.email, user.display_name, user.workspace_id),
+        user=auth_user_out(
+            user.id,
+            user.email,
+            user.display_name,
+            user.workspace_id,
+            platform_admin_repository.is_platform_admin(db, user.id),
+        ),
     )
 
 
@@ -64,7 +71,7 @@ def register(db: Session, data: RegisterRequest) -> AuthResponse:
         raise DuplicateError("An account with this email already exists.") from exc
     db.refresh(user)
     analytics_service.track_record(db, user, workspace.id, "user_registered", user.id)
-    return _response(user, token)
+    return _response(db, user, token)
 
 
 def login(db: Session, data: LoginRequest) -> AuthResponse:
@@ -82,7 +89,7 @@ def login(db: Session, data: LoginRequest) -> AuthResponse:
         "user_logged_in",
         dedupe_key=f"user_logged_in:{uuid4().hex}",
     )
-    return _response(user, token)
+    return _response(db, user, token)
 
 
 def logout(db: Session, session: AuthSession) -> None:
