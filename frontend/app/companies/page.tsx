@@ -231,7 +231,7 @@ function CompanyCard({
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge color={BUSINESS_MODEL_COLORS[company.businessModel]}>{BUSINESS_MODEL_LABELS[company.businessModel]}</Badge>
         <Badge color={isSelected ? "blue" : "default"}>{isSelected ? "Active" : "Not active"}</Badge>
-        {company.industry ? <Badge>{company.industry}</Badge> : null}
+        {company.industry ? <Badge className="max-w-full whitespace-normal break-words">{company.industry}</Badge> : null}
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3">
