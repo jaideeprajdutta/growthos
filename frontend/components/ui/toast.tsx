@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 top-3 z-[60] flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:top-4 sm:w-full sm:max-w-sm"
+        className="pointer-events-none fixed inset-x-3 top-3 z-[1000] flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:top-4 sm:w-full sm:max-w-sm"
       >
         {list.map((item) => (
           <ToastView key={item.id} item={item} onClose={() => dismiss(item.id)} />

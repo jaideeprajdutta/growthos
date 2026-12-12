@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { motion } from "@/lib/motion";
 import { usePresence } from "@/lib/use-presence";
+import { isTopOverlay, registerOverlay, unregisterOverlay, OVERLAY_Z_BASE } from "@/lib/overlay-stack";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/scroll-lock";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
@@ -19,26 +20,19 @@ interface DialogProps {
   "aria-label"?: string;
 }
 
-// One shared stack for every dialog. Only the topmost dialog reacts to
-// Escape/Tab, so a confirmation opened from another dialog never closes both.
-const modalStack: string[] = [];
-
-function pushModal(id: string) {
-  modalStack.push(id);
-}
-
-function popModal(id: string) {
-  const index = modalStack.lastIndexOf(id);
-  if (index >= 0) modalStack.splice(index, 1);
-}
-
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const subscribeNoop = () => () => {};
 
+// A dialog rendered inside another dialog's children is one layer deeper, so
+// its overlay and backdrop always paint above its parent.
+const OverlayDepthContext = createContext(0);
+
 export function Dialog({ open, onClose, title, description, children, className, "aria-label": ariaLabel }: DialogProps) {
   const id = useId();
+  const depth = useContext(OverlayDepthContext);
+  const zIndex = OVERLAY_Z_BASE + depth;
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -53,7 +47,7 @@ export function Dialog({ open, onClose, title, description, children, className,
 
   useEffect(() => {
     if (!open || !mounted) return;
-    pushModal(id);
+    registerOverlay(id, depth);
     lockBodyScroll();
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
@@ -61,7 +55,7 @@ export function Dialog({ open, onClose, title, description, children, className,
     (focusable.find((element) => element.getAttribute("aria-label") === "Close") ?? focusable[0] ?? panel)?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (modalStack[modalStack.length - 1] !== id) return;
+      if (!isTopOverlay(id)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
@@ -88,18 +82,20 @@ export function Dialog({ open, onClose, title, description, children, className,
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      popModal(id);
+      unregisterOverlay(id);
       unlockBodyScroll();
       previousFocusRef.current?.focus();
     };
-  }, [open, mounted, id]);
+  }, [open, mounted, id, depth]);
 
   if (!present || !mounted) return null;
 
   return createPortal(
-    <div
-      className={cn("fixed inset-0 z-50", exiting && "pointer-events-none")}
-      role="dialog"
+    <OverlayDepthContext.Provider value={depth + 1}>
+      <div
+        style={{ zIndex }}
+        className={cn("fixed inset-0 z-50", exiting && "pointer-events-none")}
+        role="dialog"
       aria-modal="true"
       aria-hidden={exiting || undefined}
       aria-label={ariaLabel ?? title ?? "Dialog"}
@@ -141,7 +137,8 @@ export function Dialog({ open, onClose, title, description, children, className,
           </div>
         </div>
       </div>
-    </div>,
+      </div>
+    </OverlayDepthContext.Provider>,
     document.body
   );
 }

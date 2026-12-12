@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, growthosApi } from "@/lib/api";
 import { motion } from "@/lib/motion";
+import { isTopOverlay, registerOverlay, unregisterOverlay, OVERLAY_Z_BASE } from "@/lib/overlay-stack";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/scroll-lock";
 import { usePresence } from "@/lib/use-presence";
 import { cn } from "@/lib/utils";
@@ -525,7 +526,9 @@ function MobileNav({
   userEmail: string;
 }) {
   const pathname = usePathname();
+  const id = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
   const { present, exiting } = usePresence(open);
   const groups = [
     { label: "Workspace", items: WORKSPACE_NAV },
@@ -534,7 +537,12 @@ function MobileNav({
   ];
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     if (!open) return;
+    registerOverlay(id);
     lockBodyScroll();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
@@ -544,8 +552,9 @@ function MobileNav({
       'a[href], button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTopOverlay(id)) return;
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -564,15 +573,16 @@ function MobileNav({
     window.addEventListener("keydown", onKeyDown);
     return () => {
       unlockBodyScroll();
+      unregisterOverlay(id);
       window.removeEventListener("keydown", onKeyDown);
       previousFocus?.focus();
     };
-  }, [open, onClose]);
+  }, [open, id]);
 
   if (!present) return null;
 
   return (
-    <div className="fixed inset-0 z-50 lg:hidden">
+    <div style={{ zIndex: OVERLAY_Z_BASE }} className="fixed inset-0 z-50 lg:hidden">
       <div
         className={cn("absolute inset-0 bg-black/80", exiting ? motion.backdropExit : motion.backdrop)}
         onClick={onClose}
