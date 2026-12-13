@@ -1,6 +1,6 @@
 # GrowthOS
 
-**AI-powered Growth Intelligence and Execution Platform** for digital-first businesses.
+**AI native Growth Intelligence and Execution Platform** for digital first businesses.
 
 GrowthOS turns company research into evidence-backed growth decisions and measurable execution. It is not a chatbot, a dashboard template, or a collection of automation scripts: it is a structured operating system that carries a company from public-source research through diagnosis, prioritisation, experiment design, execution, measurement and outcome review.
 
