@@ -189,48 +189,67 @@ Record relationships in one line: a workspace owns companies; a company owns res
 ## 6. Architecture
 
 ```mermaid
-flowchart LR
-    subgraph Client
-        B[Browser]
+flowchart TB
+    subgraph EXPERIENCE["PRODUCT EXPERIENCE"]
+        UI["Next.js workspace<br/>Research · BI · Diagnosis<br/>Opportunities · Experiments<br/>Execution · Analytics"]
+        API_CLIENT["Typed API client<br/>frontend/lib/api.ts"]
+        UI --> API_CLIENT
     end
-    subgraph Vercel
-        N[Next.js App Router frontend]
-        N1[lib/api.ts client]
-        N --> N1
+
+    subgraph PLATFORM["GROWTHOS BACKEND · FASTAPI"]
+        ROUTER["API layer<br/>Authentication · Validation<br/>Workspace isolation"]
+        ORCHESTRATOR["Research orchestrator<br/>Shared discovery and page pool<br/>Budgets · Deduplication · Agent status"]
+        subgraph AGENTS["FIVE SPECIALISED RESEARCH AGENTS"]
+            WEBSITE["Website agent<br/>Company-owned pages"]
+            NEWS["News agent<br/>Press and announcements"]
+            MARKET["Market agent<br/>Industry and customer context"]
+            COMPETITORS["Competitor agent<br/>Alternatives and comparisons"]
+            VOICE["Customer voice agent<br/>Testimonials and public reviews"]
+        end
+        EVIDENCE["Evidence and intelligence layer<br/>Source attribution · Reliability metadata<br/>Citation checks · Grounding · Withholding"]
+        GROWTH["Growth decision engine<br/>Diagnosis → Prioritisation<br/>Experiment design → Execution"]
+        MEASURE["Measurement and learning<br/>Metrics · Outcomes · Analytics"]
+        AI["AI provider registry<br/>Structured generation · Fallbacks<br/>Retries · Circuit breakers"]
+
+        ROUTER --> ORCHESTRATOR
+        ORCHESTRATOR --> WEBSITE
+        ORCHESTRATOR --> NEWS
+        ORCHESTRATOR --> MARKET
+        ORCHESTRATOR --> COMPETITORS
+        ORCHESTRATOR --> VOICE
+        WEBSITE --> EVIDENCE
+        NEWS --> EVIDENCE
+        MARKET --> EVIDENCE
+        COMPETITORS --> EVIDENCE
+        VOICE --> EVIDENCE
+        EVIDENCE --> GROWTH
+        GROWTH --> MEASURE
+        AI -. supports analysis .-> EVIDENCE
+        AI -. supports generation .-> GROWTH
     end
-    subgraph Render
-        F[FastAPI app]
-        A[api/v1 routers]
-        D[services and repositories]
-        R[research jobs and agents]
-        AI[ai service and provider registry]
-        F --> A --> D
-        A --> R
-        A --> AI
+
+    subgraph DATA["PERSISTENCE"]
+        DB[("PostgreSQL<br/>Supabase")]
     end
-    subgraph Data
-        P[(PostgreSQL / Supabase)]
+
+    subgraph SOURCES["EXTERNAL INPUTS"]
+        WEB["Company websites<br/>Sitemaps and public pages"]
+        DISCOVERY["Public discovery<br/>Google News · Bing News<br/>Wikipedia"]
+        PROVIDERS["AI providers<br/>Gemini → Groq → Cloudflare"]
     end
-    subgraph External
-        S1[Company website and sitemap]
-        S2[Google News RSS]
-        S3[Bing News RSS]
-        S4[Wikipedia API]
-        P1[Gemini]
-        P2[Groq]
-        P3[Cloudflare]
-    end
-    B --> N1
-    N1 -->|HTTPS JSON /api/v1| F
-    D --> P
-    R --> S1
-    R --> S2
-    R --> S3
-    R --> S4
-    AI --> P1
-    AI --> P2
-    AI --> P3
+
+    API_CLIENT -->|"HTTPS · JSON /api/v1"| ROUTER
+    ORCHESTRATOR --> WEB
+    ORCHESTRATOR --> DISCOVERY
+    AI --> PROVIDERS
+    ROUTER <--> DB
+    ORCHESTRATOR <--> DB
+    EVIDENCE <--> DB
+    GROWTH <--> DB
+    MEASURE <--> DB
 ```
+
+
 
 **Frontend responsibilities.** The Next.js App Router application renders the workspace shell, pages and forms. All data access goes through `frontend/lib/api.ts` (`growthosApi`); UI components do not contain business logic. Server Components handle layout and initial rendering; client components handle interactive workflows. Types in `frontend/types/index.ts` mirror the API's camelCase JSON.
 
@@ -331,52 +350,56 @@ PostgreSQL in production, SQLite for local development and the default test suit
 | Operations | `integrations`, `activity_log`, `usage_records`, `product_events`, `feedback` | Provider records, audit trail, limits, first-party analytics, feedback. |
 
 ```mermaid
-erDiagram
-    WORKSPACES ||--o{ USERS : "has"
-    WORKSPACES ||--o{ COMPANIES : "owns"
-    USERS ||--o{ AUTH_SESSIONS : "authenticates"
-    USERS ||--o| PLATFORM_ADMINS : "may be granted"
-    COMPANIES ||--o| COMPANY_PROFILES : "has"
-    COMPANIES ||--o{ GROWTH_OBJECTIVES : "sets"
-    COMPANIES ||--o{ RESEARCH_RUNS : "runs"
-    RESEARCH_RUNS ||--o{ RESEARCH_PAGES : "fetches"
-    RESEARCH_RUNS ||--o{ EVIDENCE : "produces"
-    COMPANIES ||--o{ EVIDENCE : "owns"
-    RESEARCH_RUNS ||--o{ INTELLIGENCE_REPORTS : "may scope"
-    COMPANIES ||--o{ INTELLIGENCE_REPORTS : "owns"
-    INTELLIGENCE_REPORTS ||--o{ INTELLIGENCE_FINDINGS : "contains"
-    COMPANIES ||--o{ DIAGNOSTIC_RUNS : "runs"
-    DIAGNOSTIC_RUNS ||--o{ DIAGNOSTIC_FINDINGS : "produces"
-    COMPANIES ||--o{ OPPORTUNITIES : "owns"
-    DIAGNOSTIC_FINDINGS ||--o{ OPPORTUNITIES : "may inform"
-    OPPORTUNITIES ||--o{ OPPORTUNITY_EVIDENCE : "cites"
-    EVIDENCE ||--o{ OPPORTUNITY_EVIDENCE : "linked"
-    OPPORTUNITIES ||--o{ EXPERIMENTS : "hands off"
-    COMPANIES ||--o{ EXPERIMENTS : "owns"
-    EXPERIMENTS ||--o{ EXPERIMENT_RESULTS : "measures"
-    EXPERIMENTS ||--o{ EXPERIMENT_TASKS : "plans"
-    EXPERIMENTS ||--o| EXPERIMENT_LEARNINGS : "learns"
-    EXPERIMENTS ||--o{ METRICS : "links"
-    METRICS ||--o{ METRIC_OBSERVATIONS : "observes"
-    EXPERIMENTS ||--o{ EXPERIMENT_OUTCOMES : "classifies"
-    COMPANIES ||--o{ EXECUTION_TASKS : "owns"
-    EXECUTION_TASKS ||--o{ EXECUTION_TASK_DEPENDENCIES : "depends on"
-    EXECUTION_TASKS ||--o{ EXECUTION_TASK_ACTIVITIES : "records"
-    COMPANIES ||--o{ GROWTH_STRATEGIES : "owns"
-    GROWTH_STRATEGIES ||--o{ STRATEGY_VERSIONS : "snapshots"
-    COMPANIES ||--o{ WORKFLOW_AUDITS : "audits"
-    WORKFLOW_AUDITS ||--o{ WORKFLOWS : "maps"
-    WORKFLOWS ||--o{ WORKFLOW_STEPS : "contains"
-    WORKFLOW_AUDITS ||--o{ WORKFLOW_FINDINGS : "finds"
-    WORKFLOW_FINDINGS ||--o{ WORKFLOW_IMPROVEMENTS : "improves"
-    COMPANIES ||--o{ INTEGRATIONS : "configures"
-    COMPANIES ||--o{ ACTIVITY_LOG : "records"
-    WORKSPACES ||--o{ PRODUCT_EVENTS : "analytics"
-    USERS ||--o{ PRODUCT_EVENTS : "emits"
-    WORKSPACES ||--o{ FEEDBACK : "receives"
-    USERS ||--o{ FEEDBACK : "submits"
-    WORKSPACES ||--o{ USAGE_RECORDS : "meters"
+flowchart TB
+    WORKSPACE["WORKSPACE<br/>Users · Sessions · Admin grants"]
+    COMPANY["COMPANY<br/>Profile · Objectives · Business context"]
+
+    subgraph INTELLIGENCE["1 · RESEARCH AND UNDERSTANDING"]
+        RUN["Research run"]
+        PAGES["Scanned pages"]
+        EVIDENCE["Evidence<br/>URL · Excerpt · Source type<br/>Reliability · Provenance"]
+        REPORT["Intelligence report<br/>Findings and citations"]
+        DIAGNOSIS["Diagnostic run<br/>Evidence-linked findings"]
+        RUN --> PAGES --> EVIDENCE
+        EVIDENCE --> REPORT
+        EVIDENCE --> DIAGNOSIS
+    end
+
+    subgraph DECISIONS["2 · DECISIONS AND EXPERIMENTS"]
+        OPPORTUNITY["Prioritised opportunities<br/>Evidence links · Score · Status"]
+        EXPERIMENT["Experiments<br/>Hypothesis · Baseline · Target"]
+        LEARNING["Results and learnings<br/>Outcome classification"]
+        OPPORTUNITY --> EXPERIMENT --> LEARNING
+    end
+
+    subgraph EXECUTION["3 · EXECUTION AND MEASUREMENT"]
+        TASKS["Execution tasks<br/>Dependencies · Activity history"]
+        METRICS["Metric definitions"]
+        OBSERVATIONS["Metric observations<br/>Actuals · Periods"]
+        OUTCOMES["Experiment outcomes<br/>Success · Failure · Inconclusive"]
+        TASKS --> METRICS
+        METRICS --> OBSERVATIONS
+        OBSERVATIONS --> OUTCOMES
+        LEARNING --> OUTCOMES
+    end
+
+    WORKSPACE --> COMPANY
+    COMPANY --> RUN
+    COMPANY --> OPPORTUNITY
+    COMPANY --> EXPERIMENT
+    COMPANY --> TASKS
+    COMPANY --> METRICS
+    REPORT --> DIAGNOSIS
+    REPORT --> OPPORTUNITY
+    DIAGNOSIS --> OPPORTUNITY
+    EVIDENCE -. cited by .-> OPPORTUNITY
+    EXPERIMENT --> TASKS
+    OUTCOMES -. informs next decision .-> OPPORTUNITY
 ```
+
+*Conceptual domain model: this view shows the main records and how the growth loop connects. It intentionally omits implementation-level tables such as join tables, audit records, usage metering and individual activity tables; those remain listed above and defined in the SQLAlchemy models.*
+
+
 
 Foreign keys and indexes are declared in `backend/app/models/*.py` and applied by the 20 Alembic revisions in `backend/alembic/versions/` (head: `20261216_platform_admins`).
 
